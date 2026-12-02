@@ -249,7 +249,14 @@ public final class Renderer {
     }
 
     /// Default (unstyled) ink turns near-white over dark content so it never disappears; explicit colours are left alone.
-    private func adaptedInk(_ c: RGBA, mark: Mark, rect: SIMD4<Float>) -> RGBA {
+    /// The colour ink of `hex` (nil = default ink) would be drawn in over the current backdrop, for tests and tools.
+    public func inkColor(hex: String?, in rect: SIMD4<Float>) -> RGBA {
+        var m = Mark(do: "line")
+        m.color = hex
+        return adaptedInk(RGBA(hex: hex, fallback: .ink), mark: m, rect: rect)
+    }
+
+    func adaptedInk(_ c: RGBA, mark: Mark, rect: SIMD4<Float>) -> RGBA {
         guard let backdrop, mark.do != "highlight" else { return c }
         // Unstyled ink and any near-black ink (the prompt's default #1b1b22) flip over dark content; coloured ink does not.
         let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b

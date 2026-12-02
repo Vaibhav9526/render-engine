@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import AVFoundation
 import AppKit
 import ORE
@@ -371,6 +372,25 @@ func runSelfTests() -> Bool {
         let starts = tl.plans[0].map { $0.start }
         check("flushPending starts every undrawn mark, in order, from the given time",
               starts.allSatisfy { $0.isFinite && $0 >= 50 } && starts == starts.sorted() && Set(starts).count == 3)
+    }
+    do {
+        // Dark ink must flip to light over a dark backdrop; coloured ink and light backdrops must not change.
+        let compiled = CompiledScene(Scene(canvas: [100, 100], beats: []))
+        func renderer(_ luma: Float?) -> Renderer? {
+            guard let device = MTLCreateSystemDefaultDevice(), let r = try? Renderer(device: device, compiled: compiled, timeline: compiled.makeTimeline()) else { return nil }
+            r.backdrop = luma.map { Backdrop(uniform: $0, canvas: SIMD2(100, 100)) }
+            return r
+        }
+        if let dark = renderer(0.1), let light = renderer(0.9), let none = renderer(nil) {
+            let rect = SIMD4<Float>(10, 10, 20, 20)
+            check("dark backdrop: default and near-black ink flip to light",
+                  dark.inkColor(hex: nil, in: rect).r > 0.9 && dark.inkColor(hex: "#1b1b22", in: rect).r > 0.9)
+            check("dark backdrop: coloured ink is left alone", abs(dark.inkColor(hex: "#2d6cdf", in: rect).r - 0x2d / 255.0) < 0.01)
+            check("light backdrop and unknown backdrop keep dark ink",
+                  light.inkColor(hex: "#1b1b22", in: rect).r < 0.2 && none.inkColor(hex: nil, in: rect).r < 0.2)
+        } else {
+            check("renderer available for the ink-adaptation test", false)
+        }
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

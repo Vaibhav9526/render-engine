@@ -16,7 +16,7 @@ usage:
                                         ELEVENLABS_API_KEY in the environment overrides it. Needs the codex CLI.
   ore-demo diagnose-voice               test the ElevenLabs key and streaming voice end to end (you will hear it)
   ore-demo sounds                       play every synthesised UI sound once
-  ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
+  ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background] [--backdrop 0..1]
   ore-demo bench <scene.json> [frames]  average CPU/GPU time per frame
   ore-demo run <scene.json> [--silent | --elevenlabs]
   ore-demo ask "<question>" [--screenshot file.png] [--dry] [--oneshot] [--silent | --elevenlabs] [--mute]
@@ -139,7 +139,14 @@ case "snapshot":
     let timeline = compiled.makeTimeline()
     timeline.planOffline()
     let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
-    let bg = args.count >= 5 ? RGBA(hex: args[4]) : nil
+    let bg = args.count >= 5 && args[4].hasPrefix("#") ? RGBA(hex: args[4]) : nil
+    // Offscreen frames adapt ink exactly like the live overlay: --backdrop <0...1> sets the luminance behind the scene,
+    // otherwise it is taken from the background colour.
+    if let i = args.firstIndex(of: "--backdrop"), i + 1 < args.count, let v = Float(args[i + 1]) {
+        renderer.backdrop = Backdrop(uniform: v, canvas: scene.canvasSize)
+    } else if let bg {
+        renderer.backdrop = Backdrop(uniform: 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b, canvas: scene.canvasSize)
+    }
     try Snapshot.write(renderer: renderer, size: scene.canvasSize, scale: 2, time: t, background: bg,
                        to: URL(fileURLWithPath: args[3]))
     print("wrote \(args[3])")
