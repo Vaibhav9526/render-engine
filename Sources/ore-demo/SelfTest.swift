@@ -163,6 +163,33 @@ func runSelfTests() -> Bool {
         check("hold chord: one press when Control+Option are both down, one release when either lifts",
               ev.map { $0.map { "\($0)" } ?? "-" } == ["-", "-", "pressed", "-", "released", "-"])
     }
+    do {
+        let canvas = SIMD2<Float>(1000, 600)
+        let parser = BeatStreamParser(canvas: canvas)
+        // Deltas split mid-token, as the model streams them; a prose line and a fence are ignored.
+        let chunks = ["{\"say\":\"Hel", "lo there\",\"marks\":[{\"do\":\"circle\",\"at\":[10,", "20],\"r\":5}]}\n```\nchatter\n{\"say\":\"Second\",\"ma", "rks\":[]}\n{\"say\":\"Last no newline\",\"marks\":[]}"]
+        var got: [Beat] = []
+        for c in chunks { got += parser.feed(c) }
+        check("stream parser emits a beat only once its line is complete", got.map { $0.say } == ["Hello there", "Second"])
+        got += parser.finish()
+        check("stream parser flushes an unterminated final line and skips prose", got.map { $0.say } == ["Hello there", "Second", "Last no newline"] && parser.skipped == 1)
+        check("stream parser validates marks like the one-shot path", got.first?.marks.first?.at == [10, 20])
+    }
+    do {
+        // A beat appended mid-play is scheduled like any other and gets its own cursor stops.
+        let sc = Scene(canvas: [1000, 600], beats: [Beat(say: "one two three four five six", marks: [Mark(do: "line")])])
+        let tl = Timeline(scene: sc, naturalDurations: [[0.4]], centers: [[Point(10, 10)]])
+        tl.beginBeat(0, at: 0)
+        let b2 = Beat(say: "next beat words here now", marks: [Mark(do: "line"), Mark(do: "line")])
+        let idx = tl.appendBeat(b2, naturals: [0.4, 0.4], centers: [Point(500, 300), Point(520, 310)])
+        tl.beginBeat(idx, at: 5)
+        check("appended beat is planned after it starts, with cursor legs",
+              idx == 1 && tl.scene.beats.count == 2 && tl.plans[1].allSatisfy { $0.start >= 5 } && tl.legs[1].allSatisfy { $0 != nil })
+        check("appending leaves earlier plans untouched", tl.plans[0].count == 1 && tl.plans[0][0].start.isFinite)
+        let compiled = CompiledScene(Scene(canvas: [1000, 600], beats: []))
+        let r = compiled.append(Beat(say: "x", marks: [Mark(do: "text")]))
+        check("CompiledScene.append returns durations and centres per mark", compiled.scene.beats.count == 1 && r.naturals.count == 1 && r.centers.count == 1)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

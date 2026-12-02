@@ -15,9 +15,10 @@ usage:
   ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo run <scene.json> [--silent | --elevenlabs]
-  ore-demo ask "<question>" [--screenshot file.png] [--dry] [--silent | --elevenlabs]
-      asks Codex CLI (model ORE_CODEX_MODEL, default gpt-6.2-sol, effort ORE_CODEX_EFFORT, default medium)
-      to answer as a drawn, narrated scene, then plays it. --dry prints the scene JSON instead.
+  ore-demo ask "<question>" [--screenshot file.png] [--dry] [--oneshot] [--silent | --elevenlabs] [--mute]
+      asks Codex (app-server, model ORE_CODEX_MODEL default gpt-6.2-sol, effort ORE_CODEX_EFFORT default medium)
+      and plays the answer as it streams in: the first beat is drawn while the model writes the rest.
+      --dry prints each beat with its arrival time; --oneshot waits for the whole scene (old path).
 """
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -115,24 +116,73 @@ case "ask":
     var screenshot: URL?
     if let i = args.firstIndex(of: "--screenshot"), i + 1 < args.count { screenshot = URL(fileURLWithPath: args[i + 1]) }
     let canvas = SIMD2<Float>(Float(NSScreen.main?.frame.width ?? 1280), Float(NSScreen.main?.frame.height ?? 720))
-    let agent = CodexAgent()
-    var result: Result<Scene, Error>?
-    let done = DispatchSemaphore(value: 0)
-    Task {
-        do { result = .success(try await agent.scene(for: question, canvas: canvas, screenshot: screenshot)) } catch { result = .failure(error) }
-        done.signal()
-    }
-    done.wait()
-    switch result! {
-    case .failure(let e): fail("agent failed: \(e)")
-    case .success(let scene):
-        if args.contains("--dry") {
-            let enc = JSONEncoder()
-            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            print(String(decoding: try enc.encode(scene), as: UTF8.self))
-        } else {
-            try play(scene)
+    let dry = args.contains("--dry")
+
+    if args.contains("--oneshot") {
+        // Old path: wait for the whole scene, then play it.
+        var result: Result<Scene, Error>?
+        let done = DispatchSemaphore(value: 0)
+        Task {
+            do { result = .success(try await CodexAgent().scene(for: question, canvas: canvas, screenshot: screenshot)) } catch { result = .failure(error) }
+            done.signal()
         }
+        done.wait()
+        switch result! {
+        case .failure(let e): fail("agent failed: \(e)")
+        case .success(let scene):
+            if dry {
+                let enc = JSONEncoder()
+                enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+                print(String(decoding: try enc.encode(scene), as: UTF8.self))
+            } else {
+                try play(scene)
+            }
+        }
+    } else if dry {
+        // Streaming, printed as it arrives, with timings.
+        let server = CodexAppServer()
+        let t0 = Date()
+        let done = DispatchSemaphore(value: 0)
+        var failure: Error?
+        Task { @MainActor in
+            do {
+                let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot) { beat in
+                    print(String(format: "[+%.1fs] %@ | %@", Date().timeIntervalSince(t0), String(beat.say.prefix(70)), beat.marks.map { $0.do }.joined(separator: ",")))
+                }
+                print(String(format: "first beat %.1fs, total %.1fs, %d beats", stats.timeToFirstBeat ?? -1, stats.total, stats.beats))
+            } catch { failure = error }
+            done.signal()
+        }
+        while done.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        server.stop()
+        if let f = failure { fail("agent failed: \(f)") }
+        exit(0)
+    } else {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        guard let screen = NSScreen.main else { fail("no screen") }
+        let clock = SystemClock()
+        let speech: SpeechProvider
+        if args.contains("--silent") {
+            speech = SilentSpeech(clock: clock)
+        } else if args.contains("--elevenlabs") {
+            guard let config = ElevenLabsConfig.fromEnvironment() else { fail("set ELEVENLABS_API_KEY") }
+            speech = ElevenLabsSpeech(config: config, clock: clock)
+        } else {
+            speech = SystemSpeech(clock: clock)
+        }
+        let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speech,
+                                    sounds: args.contains("--mute") ? nil : SoundPlayer())
+        live.onFinish = { live.hideOverlay(); NSApp.terminate(nil) }
+        let server = CodexAppServer()
+        Task { @MainActor in
+            do {
+                let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot) { live.append($0) }
+                print(String(format: "first beat %.1fs, total %.1fs, %d beats", stats.timeToFirstBeat ?? -1, stats.total, stats.beats))
+                live.end()
+            } catch { fail("agent failed: \(error)") }
+        }
+        app.run()
     }
 
 default:
