@@ -250,7 +250,10 @@ public final class Renderer {
 
     /// Default (unstyled) ink turns near-white over dark content so it never disappears; explicit colours are left alone.
     private func adaptedInk(_ c: RGBA, mark: Mark, rect: SIMD4<Float>) -> RGBA {
-        guard let backdrop, mark.color == nil, mark.do != "highlight" else { return c }
+        guard let backdrop, mark.do != "highlight" else { return c }
+        // Unstyled ink and any near-black ink (the prompt's default #1b1b22) flip over dark content; coloured ink does not.
+        let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        guard mark.color == nil || luma < 0.2 else { return c }
         return backdrop.luminance(in: rect) < 0.42 ? RGBA(r: 0.96, g: 0.96, b: 0.97, a: c.a) : c
     }
 

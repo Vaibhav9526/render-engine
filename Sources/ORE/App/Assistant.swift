@@ -15,6 +15,7 @@ public final class Assistant {
     private let silent: Bool
     private let settings = SettingsPanel()
     private let onboarding = OnboardingWindow()
+    private var noticeWindow: CaptionWindow?
     private var notch: NotchSurface?
     private var levelTimer: Timer?
     private let hotkey = PushToTalk()
@@ -60,6 +61,7 @@ public final class Assistant {
         hotkey.onRelease = { [weak self] in self?.released() }
         hotkey.start()
         notch = NSScreen.main.map { NotchSurface(screen: $0) }
+        noticeWindow = NSScreen.main.map { CaptionWindow(screen: $0) }
         // First run: permissions first, then the key.
         if PermissionState.current().allGranted {
             if ElevenLabsConfig.load() == nil { settings.show() }
@@ -72,11 +74,23 @@ public final class Assistant {
         print("Ready. Hold Control+Option, speak, release.")
     }
 
+    /// Show a problem on screen for a few seconds (stderr is invisible in a menu-bar app) and play the error sound.
+    private func showNotice(_ message: String) {
+        FileHandle.standardError.write(Data("notice: \(message)\n".utf8))
+        sounds.play(.error)
+        noticeWindow?.update(text: message, spokenWords: 999, force: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in self?.noticeWindow?.hide() }
+    }
+
     @objc private func openSettings() { settings.show() }
 
     private func speechProvider() -> SpeechProvider {
         if silent { return SilentSpeech(clock: clock) }
-        if let c = ElevenLabsConfig.load() { return ElevenLabsSpeech(config: c, clock: clock) }
+        if let c = ElevenLabsConfig.load() {
+            let voice = ElevenLabsSpeech(config: c, clock: clock)
+            voice.onNotice = { [weak self] message in self?.showNotice(message) }
+            return voice
+        }
         return SystemSpeech(clock: clock)   // no key: fall back to the local voice
     }
 
