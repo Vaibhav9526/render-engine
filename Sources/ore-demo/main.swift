@@ -10,6 +10,7 @@ func fail(_ message: String) -> Never {
 let usage = """
 usage:
   ore-demo selftest
+  ore-demo selftest-audio               silent end-to-end playback check (engine start, events); no network or credits
   ore-demo selftest-ui                  real Command-V check in the Settings window (briefly uses the clipboard)
   ore-demo assistant [--silent]         hold Control+Option, speak, release: Codex answers by drawing.
                                         opens a Settings window for your ElevenLabs key on first run (saved in the Keychain);
@@ -81,6 +82,32 @@ if args.first == "notch-preview", args.count >= 2 {
         if let png = NotchSurface.previewPNG(state: state, mouth: mouth) { try? png.write(to: URL(fileURLWithPath: "\(args[1])-\(name).png")); print("wrote \(args[1])-\(name).png") }
     }
     exit(0)
+}
+if args.first == "selftest-audio" {
+    // Plays 0.4 s of SILENCE through the real ElevenLabsSpeech playback path (no network, no credits) and checks that the
+    // engine starts, the start/word/finish events arrive, and no notice is raised. Regression test for engine bring-up.
+    final class Probe: SpeechEvents {
+        var started = false, finished = false, words = 0
+        func speechStarted(at t: Double) { started = true }
+        func speechReachedWord(_ i: Int, at t: Double) { words += 1 }
+        func speechFinished(at t: Double) { finished = true }
+    }
+    func line() -> String {
+        let audio = Data(count: 9600 * 2).base64EncodedString()   // 0.4 s at 24 kHz
+        return "{\"audio_base64\":\"\(audio)\",\"alignment\":{\"characters\":[\"h\",\"i\",\" \",\"y\",\"o\",\"u\"],\"character_start_times_seconds\":[0,0.05,0.1,0.15,0.2,0.25],\"character_end_times_seconds\":[0.05,0.1,0.15,0.2,0.25,0.3]}}"
+    }
+    let clock = SystemClock()
+    let voice = ElevenLabsSpeech(config: ElevenLabsConfig(apiKey: "unused"), clock: clock)
+    var notices: [String] = []
+    voice.onNotice = { notices.append($0) }
+    voice.preload(text: "hi you", lines: [line()])
+    let probe = Probe()
+    voice.speak("hi you", events: probe)
+    let t0 = Date()
+    while !probe.finished, Date().timeIntervalSince(t0) < 5 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+    let ok = probe.started && probe.finished && probe.words == 2 && notices.isEmpty
+    print(ok ? "PASS" : "FAIL", "playback engine: started=\(probe.started) words=\(probe.words) finished=\(probe.finished) notices=\(notices)")
+    exit(ok ? 0 : 1)
 }
 if args.first == "sounds" {
     let player = SoundPlayer()

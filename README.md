@@ -44,6 +44,8 @@ Other commands:
 
     swift run ore-demo selftest                                   # scheduler, parser, keychain, notch, onboarding checks
     swift run ore-demo selftest-ui                                # real Cmd+V check in Settings (briefly uses the clipboard)
+    swift run ore-demo selftest-audio                             # silent end-to-end playback check (engine start, events); no network
+    swift run ore-demo diagnose-voice                             # test your ElevenLabs key and streaming voice end to end (you will hear it)
     swift run ore-demo snapshot Samples/demo.json 28 out/a.png "#fbf7ee"   # render one frame to PNG
     swift run ore-demo bench Samples/demo.json                    # CPU/GPU time per frame, frames skipped
     swift run -c release ore-demo run Samples/demo.json --silent  # play a scene file on the overlay

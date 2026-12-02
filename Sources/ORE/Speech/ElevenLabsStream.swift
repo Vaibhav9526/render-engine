@@ -59,6 +59,14 @@ final class TTSStream {
         self.config = config
     }
 
+    /// A finished stream built from lines already in hand: lets tests exercise playback with no network and no credits.
+    static func preloaded(text: String, config: ElevenLabsConfig, lines: [String]) -> TTSStream {
+        let s = TTSStream(text: text, config: config)
+        for l in lines { s.handle(l) }
+        s.finished = true
+        return s
+    }
+
     func start() {
         Task { [weak self] in
             guard let self else { return }
@@ -110,10 +118,46 @@ final class TTSStream {
     private func fail(_ message: String) { failure = message; finished = true; onUpdate?() }
 }
 
+/// How much of a phrase has actually been heard. Counts buffers the output reports as played back, and interpolates
+/// inside the buffer being played using wall-clock time, capped at that buffer's length. An underrun (nothing queued)
+/// therefore stops progress instead of letting words and the finish event run ahead of the sound.
+public struct PlayedPosition {
+    public let sampleRate: Double
+    private var queue: [Int] = []
+    private var headStart: Double?
+    public private(set) var completed = 0
+    public private(set) var completedBuffers = 0
+
+    public init(sampleRate: Double) { self.sampleRate = sampleRate }
+
+    public mutating func scheduled(frames: Int, at now: Double) {
+        if queue.isEmpty { headStart = now }
+        queue.append(frames)
+    }
+
+    public mutating func playedBack(at now: Double) {
+        guard !queue.isEmpty else { return }
+        completed += queue.removeFirst()
+        completedBuffers += 1
+        headStart = queue.isEmpty ? nil : now
+    }
+
+    /// After the output was rebuilt: the queued audio starts again from the first unplayed buffer.
+    public mutating func restart(frames: [Int], at now: Double) {
+        queue = frames
+        headStart = frames.isEmpty ? nil : now
+    }
+
+    public func seconds(at now: Double) -> Double {
+        let head = queue.first.map { min(Double($0) / sampleRate, max(0, now - (headStart ?? now))) } ?? 0
+        return Double(completed) / sampleRate + head
+    }
+}
+
 /// ElevenLabs voice that streams: audio starts on the first chunk (a few hundred milliseconds), word times arrive with
 /// the audio, and drawing is released the moment sound starts. Every failure is audible and visible: if ElevenLabs or the
-/// audio output fails, the system voice speaks instead and `onNotice` says why. Each phrase has its own player node, so its
-/// timeline starts at zero, and word and finish events follow the sound that has actually been rendered, not a timer.
+/// audio output fails, the system voice speaks instead and `onNotice` says why. Each phrase has its own player node, and
+/// word and finish events follow the sound the output reports as played back (plus the device's latency), not timers.
 public final class ElevenLabsSpeech: SpeechProvider {
     private let config: ElevenLabsConfig
     private let clock: MediaClock
@@ -140,6 +184,11 @@ public final class ElevenLabsSpeech: SpeechProvider {
 
     deinit { if let o = configObserver { NotificationCenter.default.removeObserver(o) } }
 
+    /// Test seam: speak from a stream that is already loaded (silent audio), without touching the network.
+    public func preload(text: String, lines: [String]) {
+        streams[text] = TTSStream.preloaded(text: text, config: config, lines: lines)
+    }
+
     public func prefetch(_ text: String) {
         guard streams[text] == nil else { return }
         let s = TTSStream(text: text, config: config)
@@ -149,13 +198,27 @@ public final class ElevenLabsSpeech: SpeechProvider {
 
     private final class Playback {
         let node = AVAudioPlayerNode()
+        var stream: TTSStream?
+        var position = PlayedPosition(sampleRate: TTSChunkParser.sampleRate)
         var started: Double?          // clock time at which the first sample is expected to be heard
-        var played = 0
+        var scheduled = 0             // buffers handed to the node
         var wordsSent = 0
         var finishSent = false
         var gaveUp = false
+        var dead = false
         var timer: Timer?
-        var scheduledAt: Double?
+        var silentSince: Double?
+        var warnedSilent = false
+        /// Free everything that could keep this phrase alive: the stream's callback (a retain cycle otherwise), the timer, the node.
+        func release(_ engine: AVAudioEngine) {
+            dead = true
+            stream?.onUpdate = nil
+            stream = nil
+            timer?.invalidate()
+            timer = nil
+            node.stop()
+            if node.engine != nil { engine.detach(node) }
+        }
     }
 
     /// Start (or restart) the engine. Returns false, with a notice, if the audio output cannot run.
@@ -168,15 +231,28 @@ public final class ElevenLabsSpeech: SpeechProvider {
         }
     }
 
+    /// The output changed under us (headphones, Bluetooth): reconnect, restart, and queue the unplayed audio again.
     private func rebuildOutput() {
         onNotice?("Audio device changed; reconnecting the output.")
-        for p in active {
-            engine.connect(p.node, to: engine.mainMixerNode, format: TTSStream.format)
+        let live = active.filter { $0.started != nil && !$0.dead }
+        for p in live { engine.connect(p.node, to: engine.mainMixerNode, format: TTSStream.format) }
+        guard (try? engine.start()) != nil else { onNotice?("Audio output could not restart after the device change."); return }
+        for p in live {
+            guard let stream = p.stream else { continue }
+            p.node.stop()
+            p.node.play()
+            let pending = Array(stream.buffers[min(p.position.completedBuffers, stream.buffers.count)..<min(p.scheduled, stream.buffers.count)])
+            p.position.restart(frames: pending.map { Int($0.frameLength) }, at: clock.now())
+            for b in pending { schedule(b, on: p) }
         }
-        if (try? engine.start()) != nil {
-            for p in active where !p.gaveUp { p.node.play() }
-        } else {
-            onNotice?("Audio output could not restart after the device change.")
+    }
+
+    private func schedule(_ buffer: AVAudioPCMBuffer, on pb: Playback) {
+        pb.node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak pb, weak self] _ in
+            DispatchQueue.main.async {
+                guard let pb, let self, !pb.dead else { return }
+                pb.position.playedBack(at: self.clock.now())
+            }
         }
     }
 
@@ -187,70 +263,72 @@ public final class ElevenLabsSpeech: SpeechProvider {
         prefetch(text)
         let stream = streams[text]!
         let pb = Playback()
+        pb.stream = stream
         active.append(pb)
 
-        func teardown() {
-            pb.timer?.invalidate()
-            pb.timer = nil
-            pb.node.stop()
-            if pb.node.engine != nil { engine.detach(pb.node) }
+        func finishPlayback() {
+            pb.release(engine)
             active.removeAll { $0 === pb }
         }
 
         func giveUp(_ why: String) {
             guard !pb.gaveUp, pb.started == nil, generation == mine else { return }
             pb.gaveUp = true
-            teardown()
+            finishPlayback()
             streams[text] = nil
             onNotice?("ElevenLabs voice unavailable: \(why). Using the system voice.")
             fallback.speak(text, events: events)
         }
 
-        /// Seconds of this phrase's audio the output has actually rendered.
-        func playedSeconds() -> Double? {
-            guard let last = pb.node.lastRenderTime, let t = pb.node.playerTime(forNodeTime: last), t.sampleTime >= 0 else { return nil }
-            return Double(t.sampleTime) / t.sampleRate
-        }
-
         func tick() {
-            guard generation == mine, !pb.gaveUp, let t0 = pb.started else { return }
-            var played = playedSeconds()
-            if played == nil, let at = pb.scheduledAt, clock.now() - at > 2.0 {
-                // The output is not rendering: say so once and keep the phrase moving on wall-clock time.
-                if pb.scheduledAt != nil { onNotice?("Audio output is not playing; the voice may be silent."); pb.scheduledAt = nil }
-                played = max(0, clock.now() - t0)
+            guard generation == mine, !pb.gaveUp, !pb.dead, let t0 = pb.started else { return }
+            let now = clock.now()
+            let heard = pb.position.seconds(at: now)
+            // Notice (once) if nothing has been rendered for a while although audio was queued.
+            if heard <= 0.001, now - t0 > 2.0, !pb.warnedSilent {
+                pb.warnedSilent = true
+                onNotice?("Audio output is not playing; the voice may be silent.")
             }
-            guard let now = played else { return }
+            // What the listener hears is `latency` behind what the output has rendered, so events are stamped in the future.
+            let latency = engine.outputNode.presentationLatency
             let words = stream.words
-            while pb.wordsSent < words.count, words[pb.wordsSent].start <= now {
-                events.speechReachedWord(pb.wordsSent, at: clock.now())
+            while pb.wordsSent < words.count, words[pb.wordsSent].start <= heard {
+                events.speechReachedWord(pb.wordsSent, at: now + latency)
                 pb.wordsSent += 1
             }
-            if stream.finished, !pb.finishSent, now >= stream.duration - 0.02 {
+            if stream.finished, !pb.finishSent, heard >= stream.duration - 0.02 {
                 pb.finishSent = true
                 if let f = stream.failure { onNotice?("ElevenLabs stream ended early: \(f)") }
-                events.speechFinished(at: clock.now())
-                teardown()
+                events.speechFinished(at: now + latency)
+                finishPlayback()
                 streams[text] = nil
             }
         }
 
         func pump() {
-            guard generation == mine, !pb.gaveUp else { return }
-            if stream.buffers.count > pb.played {
+            guard generation == mine, !pb.gaveUp, !pb.dead else { return }
+            if stream.buffers.count > pb.scheduled {
                 if pb.started == nil {
-                    guard ensureEngine() else { giveUp("the audio output is not available"); return }
+                    // The graph must exist before the engine is prepared: preparing an engine with nothing attached
+                    // raises an Objective-C exception that cannot be caught and ends the process.
                     engine.attach(pb.node)
                     engine.connect(pb.node, to: engine.mainMixerNode, format: TTSStream.format)
+                    guard ensureEngine() else {
+                        engine.detach(pb.node)
+                        giveUp("the audio output is not available")
+                        return
+                    }
                     pb.node.play()
                 }
-                for b in stream.buffers[pb.played...] { pb.node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil) }
-                pb.played = stream.buffers.count
+                for b in stream.buffers[pb.scheduled...] {
+                    pb.position.scheduled(frames: Int(b.frameLength), at: clock.now())
+                    schedule(b, on: pb)
+                }
+                pb.scheduled = stream.buffers.count
                 if pb.started == nil {
                     // Audible after the output device's own latency (large on Bluetooth).
                     let t0 = clock.now() + 0.03 + engine.outputNode.presentationLatency
                     pb.started = t0
-                    pb.scheduledAt = clock.now()
                     events.speechStarted(at: t0)
                     pb.timer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in tick() }
                 }
@@ -268,12 +346,9 @@ public final class ElevenLabsSpeech: SpeechProvider {
 
     public func stop() {
         generation += 1
-        for p in active {
-            p.timer?.invalidate()
-            p.node.stop()
-            if p.node.engine != nil { engine.detach(p.node) }
-        }
+        for p in active { p.release(engine) }
         active.removeAll()
+        for s in streams.values { s.onUpdate = nil }
         streams.removeAll()
         fallback.stop()
     }

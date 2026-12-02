@@ -401,6 +401,19 @@ func runSelfTests() -> Bool {
         check("mascot body, both eye states and six mouths load",
               UIAssets.body != nil && UIAssets.eyesOpen != nil && UIAssets.eyesClosed != nil && UIAssets.mouths.count == 6)
     }
+    do {
+        // Heard-position accounting: progress follows playback, stops on an underrun, and resumes with new audio.
+        var pos = PlayedPosition(sampleRate: 24000)
+        pos.scheduled(frames: 2400, at: 10)   // 0.1 s
+        check("played position interpolates inside the buffer being played", abs(pos.seconds(at: 10.05) - 0.05) < 1e-9)
+        check("played position never runs past the buffer that is playing", abs(pos.seconds(at: 12) - 0.1) < 1e-9)
+        pos.playedBack(at: 10.1)
+        check("an underrun stops progress instead of letting events run ahead", abs(pos.seconds(at: 11) - 0.1) < 1e-9 && abs(pos.seconds(at: 20) - 0.1) < 1e-9)
+        pos.scheduled(frames: 2400, at: 20)
+        check("progress resumes from where it stopped when more audio arrives", abs(pos.seconds(at: 20.05) - 0.15) < 1e-9)
+        pos.restart(frames: [2400, 2400], at: 30)
+        check("after an output rebuild the queue restarts from the played offset", abs(pos.seconds(at: 30.05) - 0.15) < 1e-9 && pos.completedBuffers == 1)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
