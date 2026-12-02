@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import ORE
 
 private func scene(words: Int, marks: Int) -> Scene {
@@ -149,6 +150,105 @@ func runSelfTests() -> Bool {
         let none = tl.marksStarting(after: 100, through: 200)
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
+    }
+    do {
+        let wav = WAV.encode([0, 1, -1, 32767], sampleRate: 16000)
+        let ok = wav.count == 44 + 8 && String(decoding: wav.prefix(4), as: UTF8.self) == "RIFF"
+            && String(decoding: wav[8..<12], as: UTF8.self) == "WAVE"
+            && wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 24, as: UInt32.self) } == 16000
+            && wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 40, as: UInt32.self) } == 8
+        check("WAV header: RIFF/WAVE, 16 kHz, data length matches samples", ok)
+        var d = HoldDetector()
+        let seq: [UInt] = [0, 1 << 18, (1 << 18) | (1 << 19), (1 << 18) | (1 << 19) | 1, 1 << 19, 0]
+        let ev = seq.map { d.update(flags: $0) }
+        check("hold chord: one press when Control+Option are both down, one release when either lifts",
+              ev.map { $0.map { "\($0)" } ?? "-" } == ["-", "-", "pressed", "-", "released", "-"])
+    }
+    do {
+        let canvas = SIMD2<Float>(1000, 600)
+        let parser = BeatStreamParser(canvas: canvas)
+        // Deltas split mid-token, as the model streams them; a prose line and a fence are ignored.
+        let chunks = ["{\"say\":\"Hel", "lo there\",\"marks\":[{\"do\":\"circle\",\"at\":[10,", "20],\"r\":5}]}\n```\nchatter\n{\"say\":\"Second\",\"ma", "rks\":[]}\n{\"say\":\"Last no newline\",\"marks\":[]}"]
+        var got: [Beat] = []
+        for c in chunks { got += parser.feed(c) }
+        check("stream parser emits a beat only once its line is complete", got.map { $0.say } == ["Hello there", "Second"])
+        got += parser.finish()
+        check("stream parser flushes an unterminated final line and skips prose", got.map { $0.say } == ["Hello there", "Second", "Last no newline"] && parser.skipped == 1)
+        check("stream parser validates marks like the one-shot path", got.first?.marks.first?.at == [10, 20])
+    }
+    do {
+        // A beat appended mid-play is scheduled like any other and gets its own cursor stops.
+        let sc = Scene(canvas: [1000, 600], beats: [Beat(say: "one two three four five six", marks: [Mark(do: "line")])])
+        let tl = Timeline(scene: sc, naturalDurations: [[0.4]], centers: [[Point(10, 10)]])
+        tl.beginBeat(0, at: 0)
+        let b2 = Beat(say: "next beat words here now", marks: [Mark(do: "line"), Mark(do: "line")])
+        let idx = tl.appendBeat(b2, naturals: [0.4, 0.4], centers: [Point(500, 300), Point(520, 310)])
+        tl.beginBeat(idx, at: 5)
+        check("appended beat is planned after it starts, with cursor legs",
+              idx == 1 && tl.scene.beats.count == 2 && tl.plans[1].allSatisfy { $0.start >= 5 } && tl.legs[1].allSatisfy { $0 != nil })
+        check("appending leaves earlier plans untouched", tl.plans[0].count == 1 && tl.plans[0][0].start.isFinite)
+        let compiled = CompiledScene(Scene(canvas: [1000, 600], beats: []))
+        let r = compiled.append(Beat(say: "x", marks: [Mark(do: "text")]))
+        check("CompiledScene.append returns durations and centres per mark", compiled.scene.beats.count == 1 && r.naturals.count == 1 && r.centers.count == 1)
+    }
+    do {
+        let sc = scene(words: 12, marks: 2)
+        let tl = Timeline(scene: sc, naturalDurations: [[0.5, 0.5]], centers: [[Point(100, 100), Point(400, 100)]])
+        tl.beginBeat(0, at: 0)
+        tl.endBeat(0, at: 4.6)
+        let never: (Int, Int) -> Bool = { _, _ in false }
+        let end = tl.plans[0].map { $0.start + $0.duration }.max()!
+        check("animating while a stroke is being inked", tl.isAnimating(at: tl.plans[0][0].start + 0.1, isStage: never))
+        check("settled between the last stroke and the cursor fade-out", !tl.isAnimating(at: end + 0.5, isStage: never))
+        check("cursor fade-out counts as animating, then settles for good",
+              tl.isAnimating(at: end + 1.2, isStage: never) && !tl.isAnimating(at: end + 3, isStage: never))
+        check("a 3D stage never settles", tl.isAnimating(at: end + 30, isStage: { i, k in i == 0 && k == 1 }))
+        let v = tl.version
+        check("version is stable while nothing changes and bumps when a plan is refit", tl.version == v && { tl.wordSpoken(beat: 0, index: 1, at: 5); return tl.version > v }())
+    }
+    do {
+        let t = "Watch the blue piston move"
+        let a = CaptionText.split(t, spokenWords: -1), b = CaptionText.split(t, spokenWords: 0)
+        let c = CaptionText.split(t, spokenWords: 2), d = CaptionText.split(t, spokenWords: 99)
+        check("caption split: nothing, first word, third word, past the end",
+              a == ("", t) && b == ("Watch ", "the blue piston move") && c == ("Watch the blue ", "piston move") && d == (t, ""))
+        check("caption split tolerates repeated spaces", CaptionText.split("a  b   c", spokenWords: 1) == ("a  b   ", "c"))
+    }
+    do {
+        let old = KeyStore.service
+        KeyStore.service = "dev.ore.selftest.\(UUID().uuidString)"
+        defer { KeyStore.delete("probe"); KeyStore.service = old }
+        check("keychain: nothing stored reads as nil", KeyStore.read("probe") == nil)
+        try? KeyStore.write("sk_test_1234567890", account: "probe")
+        try? KeyStore.write("sk_test_updated_9999", account: "probe")
+        check("keychain: write then overwrite round-trips", KeyStore.read("probe") == "sk_test_updated_9999")
+        KeyStore.delete("probe")
+        check("keychain: delete removes it", KeyStore.read("probe") == nil)
+        check("masked key shows only the ends", KeyStore.masked("sk_abcdefghijkl1234") == "sk_••••••1234" && KeyStore.masked("abc") == "•••")
+        KeyStore.service = "dev.ore.selftest.cfg.\(UUID().uuidString)"
+        check("config prefers the environment, then Keychain, else nil",
+              ElevenLabsConfig.load(["ELEVENLABS_API_KEY": "envkey"])?.apiKey == "envkey" && ElevenLabsConfig.load([:]) == nil)
+        try? KeyStore.write("kc_key", account: ElevenLabsConfig.keyAccount)
+        try? KeyStore.write("voice123", account: ElevenLabsConfig.voiceAccount)
+        let c = ElevenLabsConfig.load([:])
+        check("config reads key and voice from the Keychain", c?.apiKey == "kc_key" && c?.voiceID == "voice123")
+        KeyStore.delete(ElevenLabsConfig.keyAccount); KeyStore.delete(ElevenLabsConfig.voiceAccount)
+    }
+    do {
+        // The Paste button must work without relying on any keyboard shortcut. A private pasteboard keeps the real clipboard untouched.
+        _ = NSApplication.shared
+        let panel = SettingsPanel()
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.ore.selftest.\(UUID().uuidString)"))
+        panel.pasteboard = pb
+        pb.clearContents()
+        pb.setString("  sk_dev_key_with_whitespace \n", forType: .string)
+        panel.pasteClipboard()
+        check("Paste button fills the key field with the trimmed clipboard text", panel.enteredKey == "sk_dev_key_with_whitespace")
+        pb.clearContents()
+        panel.pasteClipboard()
+        check("Paste button leaves the field alone when the clipboard has no text", panel.enteredKey == "sk_dev_key_with_whitespace")
+        check("an Edit menu with Paste exists for the accessory app",
+              NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")?.keyEquivalent == "v")
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

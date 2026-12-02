@@ -50,7 +50,7 @@ public enum SceneValidator {
         return scene
     }
 
-    static func clean(_ beat: Beat, canvas: SIMD2<Float>) -> Beat? {
+    public static func clean(_ beat: Beat, canvas: SIMD2<Float>) -> Beat? {
         let say = beat.say.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !say.isEmpty else { return nil }
         let maxX = Double(canvas.x), maxY = Double(canvas.y)
