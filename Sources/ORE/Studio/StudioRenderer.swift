@@ -4,12 +4,15 @@ import simd
 struct StudioTargets {
     let color: MTLTexture
     let depth: MTLTexture
+    let ao: StudioAOTargets
 
     init?(device: MTLDevice, width: Int, height: Int) {
         guard let color = Self.texture(device, .bgra8Unorm, width, height),
-              let depth = Self.texture(device, .depth32Float, width, height, read: false) else { return nil }
+              let depth = Self.texture(device, .depth32Float, width, height, read: false),
+              let ao = StudioAOTargets(device: device, width: width, height: height) else { return nil }
         self.color = color
         self.depth = depth
+        self.ao = ao
     }
 
     static func texture(_ device: MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
@@ -26,7 +29,7 @@ struct StudioImage {
     let viewport: StudioViewport
 }
 
-private struct StudioFrameUniforms {
+struct StudioFrameUniforms {
     var viewProjection: float4x4
     var lightProjection: float4x4
     var eye: SIMD4<Float>
@@ -43,6 +46,7 @@ private struct StudioObjectUniforms {
 
 final class StudioRenderer {
     private let device: MTLDevice
+    private let ambientOcclusion: StudioAmbientOcclusion
     private let shadowPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
     private let surfacePipeline: MTLRenderPipelineState
@@ -54,6 +58,7 @@ final class StudioRenderer {
     init(device: MTLDevice) throws {
         self.device = device
         let library = try device.makeLibrary(source: StudioShaders.source, options: nil)
+        ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
         shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
         groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
@@ -116,11 +121,15 @@ final class StudioRenderer {
         lightEncoder.label = "Studio shadow map"
         lightEncoder.setRenderPipelineState(shadowPipeline)
         lightEncoder.setDepthStencilState(depthOn)
-        setFrame(&uniforms, on: lightEncoder, fragment: false)
+        Self.setFrame(&uniforms, on: lightEncoder, fragment: false)
         for object in frame.objects where object.opaque && object.color.w >= 1 {
-            draw(object, on: lightEncoder, fragment: false)
+            Self.draw(object, on: lightEncoder, fragment: false)
         }
         lightEncoder.endEncoding()
+
+        var ao = StudioAOUniforms(frame: frame, width: viewport.width, height: viewport.height)
+        guard ambientOcclusion.render(targets.ao, frame: frame, frameUniforms: &uniforms, uniforms: &ao,
+                                      depthOn: depthOn, commandBuffer: commandBuffer) else { return nil }
 
         let colorPass = MTLRenderPassDescriptor()
         colorPass.colorAttachments[0].texture = targets.color
@@ -133,14 +142,17 @@ final class StudioRenderer {
         colorPass.depthAttachment.storeAction = .dontCare
         guard let colorEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: colorPass) else { return nil }
         colorEncoder.label = "Studio ground and parts"
-        setFrame(&uniforms, on: colorEncoder, fragment: true)
+        Self.setFrame(&uniforms, on: colorEncoder, fragment: true)
         colorEncoder.setFragmentTexture(shadowMap, index: 0)
         colorEncoder.setRenderPipelineState(groundPipeline)
         colorEncoder.setDepthStencilState(depthOff)
         colorEncoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         colorEncoder.setRenderPipelineState(surfacePipeline)
         colorEncoder.setDepthStencilState(depthOn)
-        for object in frame.objects { draw(object, on: colorEncoder, fragment: true) }
+        colorEncoder.setFragmentTexture(targets.ao.distance, index: 1)
+        colorEncoder.setFragmentTexture(targets.ao.blurred, index: 2)
+        ao.bind(to: colorEncoder)
+        for object in frame.objects { Self.draw(object, on: colorEncoder, fragment: true) }
         colorEncoder.endEncoding()
         return StudioImage(texture: targets.color, viewport: viewport)
     }
@@ -159,13 +171,13 @@ final class StudioRenderer {
                                         znear: 0, zfar: 1))
     }
 
-    private func setFrame(_ uniforms: inout StudioFrameUniforms, on encoder: MTLRenderCommandEncoder, fragment: Bool) {
+    static func setFrame(_ uniforms: inout StudioFrameUniforms, on encoder: MTLRenderCommandEncoder, fragment: Bool) {
         let size = MemoryLayout<StudioFrameUniforms>.stride
         encoder.setVertexBytes(&uniforms, length: size, index: 1)
         if fragment { encoder.setFragmentBytes(&uniforms, length: size, index: 1) }
     }
 
-    private func draw(_ object: StudioObject, on encoder: MTLRenderCommandEncoder, fragment: Bool) {
+    static func draw(_ object: StudioObject, on encoder: MTLRenderCommandEncoder, fragment: Bool) {
         var u = StudioObjectUniforms(model: object.model, normal: object.normal, color: object.color)
         let size = MemoryLayout<StudioObjectUniforms>.stride
         encoder.setVertexBuffer(object.mesh.vertexBuffer, offset: 0, index: 0)

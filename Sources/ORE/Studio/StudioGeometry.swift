@@ -71,7 +71,8 @@ final class StudioStage {
             return StudioObject(mesh: part.mesh, model: model, normal: rot * Mat.scale(inverseScale),
                                 color: color, opaque: part.color.a == 1)
         }
-        return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye,
+        let forward = -SIMD3(view.columns.0.z, view.columns.1.z, view.columns.2.z)
+        return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye, forward: forward,
                            shadow: shadow, objects: objects)
     }
 }
@@ -95,6 +96,7 @@ struct StudioObject {
 struct StudioFrame {
     var viewProjection: float4x4
     var eye: SIMD3<Float>
+    var forward: SIMD3<Float>
     var shadow: StudioShadowFrame
     var objects: [StudioObject]
 }

@@ -1,5 +1,7 @@
 enum StudioShaders {
-    static let source = """
+    static let source = base + "\n" + ambientOcclusion + "\n" + surface
+
+    private static let base = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -104,20 +106,27 @@ enum StudioShaders {
         return float4(srgbEncode(float3(0.2, 0.25, 0.36)) * alpha, alpha);
     }
 
+    """
+
+    private static let surface = """
     fragment float4 studio_surface(Surface in [[stage_in]], constant Frame& frame [[buffer(1)]],
-                                   constant Object& object [[buffer(2)]], depth2d<float> map [[texture(0)]]) {
+                                   constant Object& object [[buffer(2)]], depth2d<float> map [[texture(0)]],
+                                   texture2d<float> cameraDepth [[texture(1)]], texture2d<float> occlusion [[texture(2)]],
+                                   constant AOFrame& aoFrame [[buffer(3)]]) {
         float3 n = normalize(in.normal);
         float3 l = frame.light.xyz;
         float3 v = normalize(frame.eye.xyz - in.world);
-        float visibility = shadowVisibility(in.world, n, frame, map);
-        float key = mix(0.55, 1.0, visibility);
+        bool opaque = object.color.a >= 1;
+        float visibility = opaque ? shadowVisibility(in.world, n, frame, map) : 1;
+        float ao = opaque ? resolveAO(in.position.xy, in.world, cameraDepth, occlusion, aoFrame) : 1;
+        float key = mix(0.55, 1.0, visibility) * mix(0.7, 1.0, ao);
         float diffuse = saturate(dot(n, l));
         float hemi = 0.5 + 0.5 * n.y;
         float3 base = object.color.rgb;
         float3 ambient = mix(base * 0.35, base * 0.60 + float3(0.05, 0.06, 0.09), hemi);
         float spec = pow(saturate(dot(n, normalize(l + v))), 48.0) * 0.35;
         float rim = pow(1 - saturate(dot(n, v)), 3.0) * 0.18;
-        float3 c = ambient * mix(0.6, 1.0, visibility) + (base * diffuse * 0.75 + spec) * key + rim;
+        float3 c = ambient * mix(0.6, 1.0, visibility) * ao + (base * diffuse * 0.75 + spec) * key + rim;
         c = c / (1 + 0.15 * c);
         return float4(c * object.color.a, object.color.a);
     }

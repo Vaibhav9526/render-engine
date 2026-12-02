@@ -171,6 +171,24 @@ func runSelfTests() -> Bool {
         check("studio light frustum centers the scene and covers the ground",
               simd_distance(center, SIMD4(0, 0, 0.5, 1)) < 1e-5 && covered)
     }
+    do {
+        // Perspective looking down -Z with the left quarter of the viewport cropped.
+        let clipped = StudioViewport(rect: SIMD4(-30, 0, 120, 100), offset: .zero, scale: 1,
+                                     targetWidth: 200, targetHeight: 100)!
+        let projection = float4x4(columns: (SIMD4(2, 0, 0, 0), SIMD4(0, 2, 0, 0),
+                                            SIMD4(0, 0, -1.01, -1), SIMD4(0, 0, -0.101, 0)))
+        let vp = clipped.crop * projection
+        let eye = SIMD3<Float>(1, 2, 3)
+        var view = matrix_identity_float4x4
+        view.columns.3 = SIMD4(-eye, 1)
+        let rays = StudioCameraRays(viewProjection: vp * view, eye: eye, forward: SIMD3(0, 0, -1))
+        let u: Float = 0.17, v: Float = 0.65, z: Float = 4
+        let p = eye + (rays.origin + u * rays.x + v * rays.y) * z
+        let clip = vp * view * SIMD4(p, 1)
+        let xy = SIMD2(clip.x, clip.y) / clip.w
+        check("studio rays recover camera-forward depth and pixel coordinates after viewport clipping",
+              abs((eye.z - p.z) - z) < 1e-5 && simd_distance(xy, SIMD2(2 * u - 1, 1 - 2 * v)) < 1e-4)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
