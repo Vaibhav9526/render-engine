@@ -292,6 +292,20 @@ public final class Timeline {
         return t > lastEnd + 1.0 && t < lastEnd + 1.6 + 0.05                // cursor fading out
     }
 
+    /// Draw everything that never got to start (an audio event was lost, or the voice failed). Pending marks start one
+    /// after another from `t`, at half their natural pace, so no mark is ever left invisible.
+    public func flushPending(at t: Double) {
+        var cursor = t
+        for i in plans.indices {
+            for k in plans[i].indices where !plans[i][k].started {
+                plans[i][k].start = cursor
+                plans[i][k].duration = max(plans[i][k].natural * 0.5, 0.04)
+                cursor += plans[i][k].duration + 0.05
+            }
+        }
+        version += 1
+    }
+
     /// Cursor flights that begin in `(from, to]` and last at least `minimum` seconds. Drives the whoosh.
     public func flightsDeparting(after from: Double, through to: Double, minimum: Double = 0.2) -> [Double] {
         var out: [Double] = []
