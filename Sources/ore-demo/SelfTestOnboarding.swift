@@ -33,6 +33,9 @@ func runOnboardingTests() -> Bool {
     let onboarding = OnboardingWindow()
     check("constructing OnboardingWindow does not crash", onboarding.onFinished == nil)
 
+    let hearing = PermissionState(microphone: .granted, screenRecording: .granted, inputMonitoring: .denied)
+    check("microphone and screen recording are enough to continue without the hotkey", hearing.canUseWithoutHotkey && !hearing.allGranted)
+    check("a missing microphone blocks continuing", !PermissionState(microphone: .denied, screenRecording: .granted, inputMonitoring: .granted).canUseWithoutHotkey)
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

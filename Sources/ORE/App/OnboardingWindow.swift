@@ -143,7 +143,9 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
             marks[kind.rawValue].textColor = granted ? .systemGreen : .tertiaryLabelColor
         }
         summary.stringValue = PermissionState.summary(state)
-        done.isEnabled = state.allGranted
+        // Input Monitoring only powers the global hotkey; the menu bar can start listening without it.
+        done.isEnabled = state.canUseWithoutHotkey
+        done.title = state.allGranted ? "Done" : "Continue without hotkey"
     }
 
     @objc private func allow(_ sender: NSButton) {

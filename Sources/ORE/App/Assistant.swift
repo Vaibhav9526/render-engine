@@ -18,6 +18,7 @@ public final class Assistant {
     private var noticeWindow: CaptionWindow?
     private var notch: NotchSurface?
     private var levelTimer: Timer?
+    private var talkItem: NSMenuItem?
     private let hotkey = PushToTalk()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenshot: URL?
@@ -32,6 +33,7 @@ public final class Assistant {
             } else {
                 statusItem.button?.title = "\(state.rawValue) ORE"
             }
+            talkItem?.title = state == .listening ? "Stop listening" : "Start listening"
             switch state {
             case .idle: notch?.setState(.idle)
             case .listening: notch?.setState(.listening)
@@ -52,6 +54,10 @@ public final class Assistant {
         state = .idle
         let menu = NSMenu()
         menu.addItem(withTitle: "Hold ⌃⌥ and speak", action: nil, keyEquivalent: "")
+        let talk = NSMenuItem(title: "Start listening", action: #selector(toggleListening), keyEquivalent: "")
+        talk.target = self
+        talkItem = talk
+        menu.addItem(talk)
         let prefs = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         prefs.target = self
         menu.addItem(prefs)
@@ -86,6 +92,11 @@ public final class Assistant {
         sounds.play(.error)
         noticeWindow?.update(text: message, spokenWords: 999, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in self?.noticeWindow?.hide() }
+    }
+
+    /// Start or stop listening from the menu bar: works without the global hotkey (and its Input Monitoring permission).
+    @objc private func toggleListening() {
+        if state == .listening { released() } else if state == .idle || state == .speaking { pressed() }
     }
 
     @objc private func openSettings() { settings.show() }

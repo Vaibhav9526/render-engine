@@ -24,6 +24,9 @@ public struct PermissionState: Equatable {
     }
 
     /// True only when every permission is granted.
+    /// Enough to use the assistant from the menu bar: it can hear and see. The hotkey additionally needs Input Monitoring.
+    public var canUseWithoutHotkey: Bool { microphone == .granted && screenRecording == .granted }
+
     public var allGranted: Bool {
         microphone == .granted && screenRecording == .granted && inputMonitoring == .granted
     }
