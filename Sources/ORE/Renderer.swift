@@ -19,49 +19,50 @@ struct CursorUniforms { var pos: Point; var viewSize: Point; var color: SIMD4<Fl
 struct MeshUniforms { var mvp: float4x4; var model: float4x4; var color: SIMD4<Float>; var light: SIMD4<Float>; var eye: SIMD4<Float> }
 
 /// Everything geometric that can be known before audio starts: stroke paths and natural pen times.
-public struct CompiledScene {
-    public let scene: Scene
-    let paths: [[StrokePath?]]
-    public let naturals: [[Double]]
+/// Beats can be appended while a scene plays.
+public final class CompiledScene {
+    public private(set) var scene: Scene
+    fileprivate private(set) var paths: [[StrokePath?]] = []
+    public private(set) var naturals: [[Double]] = []
     /// Where the guiding cursor should land for each mark (nil: no stop, e.g. unparseable mark).
-    public let centers: [[Point?]]
+    public private(set) var centers: [[Point?]] = []
+    private var markCounter = 0
 
     public init(_ scene: Scene) {
-        var paths: [[StrokePath?]] = []
-        var naturals: [[Double]] = []
-        var centers: [[Point?]] = []
-        var counter = 0
-        for beat in scene.beats {
-            var rowPaths: [StrokePath?] = []
-            var rowNat: [Double] = []
-            var rowCenters: [Point?] = []
-            for mark in beat.marks {
-                counter += 1
-                switch mark.do {
-                case "text":
-                    rowPaths.append(nil)
-                    let size = Float(mark.size ?? 28)
-                    rowCenters.append(mark.at.flatMap(Geometry.point).map { $0 + Point(Float(mark.text?.count ?? 1) * size * 0.25, size * 0.6) })
-                    rowNat.append(min(max(0.25 + Double(mark.text?.count ?? 1) * 0.045, 0.4), 2.0))
-                case "stage3d":
-                    rowPaths.append(nil)
-                    rowNat.append(0.8)
-                    rowCenters.append(mark.rect.flatMap { $0.count == 4 ? Point(Float($0[0] + $0[2] / 2), Float($0[1] + $0[3] / 2)) : nil })
-                default:
-                    let path = Geometry.stroke(for: mark, index: counter)
-                    rowPaths.append(path)
-                    rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
-                    rowNat.append(path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
-                }
+        self.scene = Scene(canvas: scene.canvas, beats: [])
+        for beat in scene.beats { _ = append(beat) }
+    }
+
+    /// Compile one more beat; returns its natural durations and cursor stops for the timeline.
+    @discardableResult
+    public func append(_ beat: Beat) -> (naturals: [Double], centers: [Point?]) {
+        var rowPaths: [StrokePath?] = []
+        var rowNat: [Double] = []
+        var rowCenters: [Point?] = []
+        for mark in beat.marks {
+            markCounter += 1
+            switch mark.do {
+            case "text":
+                rowPaths.append(nil)
+                rowNat.append(min(max(0.25 + Double(mark.text?.count ?? 1) * 0.045, 0.4), 2.0))
+                let size = Float(mark.size ?? 28)
+                rowCenters.append(mark.at.flatMap(Geometry.point).map { $0 + Point(Float(mark.text?.count ?? 1) * size * 0.25, size * 0.6) })
+            case "stage3d":
+                rowPaths.append(nil)
+                rowNat.append(0.8)
+                rowCenters.append(mark.rect.flatMap { $0.count == 4 ? Point(Float($0[0] + $0[2] / 2), Float($0[1] + $0[3] / 2)) : nil })
+            default:
+                let path = Geometry.stroke(for: mark, index: markCounter)
+                rowPaths.append(path)
+                rowNat.append(path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
+                rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
             }
-            paths.append(rowPaths)
-            naturals.append(rowNat)
-            centers.append(rowCenters)
         }
-        self.scene = scene
-        self.paths = paths
-        self.naturals = naturals
-        self.centers = centers
+        scene.beats.append(beat)
+        paths.append(rowPaths)
+        naturals.append(rowNat)
+        centers.append(rowCenters)
+        return (rowNat, rowCenters)
     }
 
     public func makeTimeline(pacing: PacingConfig = PacingConfig()) -> Timeline {
@@ -158,18 +159,24 @@ public final class Renderer {
         guard scale != preparedScale else { return }
         preparedScale = scale
         prepared = []
+        try prepareNewBeats()
+    }
+
+    /// Build GPU data for beats appended since the last call (streamed scenes). Call on the render thread.
+    public func prepareNewBeats() throws {
+        guard preparedScale > 0, prepared.count < compiled.scene.beats.count else { return }
         guard let cb = queue.makeCommandBuffer() else { throw EngineError("no command buffer") }
-        for (i, beat) in compiled.scene.beats.enumerated() {
+        for i in prepared.count..<compiled.scene.beats.count {
             var row: [Prepared?] = []
-            for (k, mark) in beat.marks.enumerated() {
+            for (k, mark) in compiled.scene.beats[i].marks.enumerated() {
                 let color = RGBA(hex: mark.color, fallback: mark.do == "highlight" ? RGBA(r: 1, g: 0.86, b: 0.25, a: 0.5) : .ink)
                 switch mark.do {
                 case "text":
-                    row.append(makeTextMap(mark, color: color, scale: scale))
+                    row.append(makeTextMap(mark, color: color, scale: preparedScale))
                 case "stage3d":
                     row.append(makeStage(mark))
                 default:
-                    if let path = compiled.paths[i][k], let tex = buildMap(path, scale: scale, commandBuffer: cb) {
+                    if let path = compiled.paths[i][k], let tex = buildMap(path, scale: preparedScale, commandBuffer: cb) {
                         let b = path.bounds
                         let lo = b.lo - 2
                         let size = (b.hi + 2) - lo
