@@ -25,7 +25,7 @@ public enum AgentPrompt {
         - "rect": {"at":[x,y],"w":..,"h":..}     box outline
         - "highlight": {"at":[x,y],"w":..,"h":..,"color":"#FFE066"}   translucent marker band
         - "arrow": {"pts":[[x1,y1],[x2,y2]]}     head is at the last point
-        - "stage3d": {"rect":[x,y,w,h],"camera":{"distance":4.3,"height":1.2,"orbit":0.5},"parts":[{"kind":"box|sphere|cylinder|cone|torus|gear","pos":[x,y,z],"scale":[x,y,z],"rot":[rx,ry,rz],"color":"#hex","spin":[0,0,0],"delay":0.0,"bob":0.0}]}
+        - "stage3d": {"rect":[x,y,w,h],"camera":{"distance":4.3,"height":1.2,"orbit":0.5},"parts":[{"kind":"box|sphere|cylinder|cone|torus|gear|roundedbox|capsule|hemisphere|frustum|spring|pipe|piston|valve|vase","pos":[x,y,z],"scale":[x,y,z],"rot":[rx,ry,rz],"color":"#hex","spin":[0,0,0],"delay":0.0,"bob":0.0}]}
           Parts live in roughly [-2,2] units; each part pops in after its delay seconds.
         Colors: ink #1b1b22, blue #2d6cdf, green #2a9d6f, red #e4572e. Use at most 4 colors.
 
