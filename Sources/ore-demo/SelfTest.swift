@@ -80,6 +80,20 @@ func runSelfTests() -> Bool {
         check("ElevenLabs character alignment collapses to word timings",
               w == [WordTiming(start: 0, end: 0.2), WordTiming(start: 0.3, end: 0.8)])
     }
+    do {
+        // Flight gate: first mark holds 450ms, a short hop adds nothing, a long hop waits min(550ms, 200ms + d/2400).
+        let sc = scene(words: 40, marks: 3)
+        let centers: [[Point?]] = [[Point(100, 100), Point(150, 100), Point(2100, 100)]]
+        let tl = Timeline(scene: sc, naturalDurations: [[0.3, 0.3, 0.3]], centers: centers)
+        tl.beginBeat(0, at: 0)
+        let l = tl.legs[0].map { $0! }
+        check("first mark holds the cursor 450 ms", abs((l[0].arrive - l[0].depart) - 0.45) < 1e-9)
+        check("moves under 110 units add no hold", abs(l[1].arrive - l[1].depart) < 1e-9)
+        check("long moves wait min(550 ms, 200 ms + d/2400)", abs((l[2].arrive - l[2].depart) - 0.55) < 1e-9)
+        check("ink never starts before the cursor lands", (0..<3).allSatisfy { tl.plans[0][$0].start >= l[$0].arrive - 1e-9 })
+        let mid = tl.cursorState(at: (l[0].depart + l[0].arrive) / 2)
+        if case .flying? = mid.map({ $0.phase }) { check("cursor flies before the first stroke", true) } else { check("cursor flies before the first stroke", false) }
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
