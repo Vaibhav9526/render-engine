@@ -115,12 +115,13 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
             status.bottomAnchor.constraint(equalTo: statusRow.bottomAnchor),
         ])
 
-        let remove = NSButton(title: "Remove key", target: self, action: #selector(remove))
-        remove.bezelStyle = .rounded
-        remove.attributedTitle = NSAttributedString(string: "Remove key", attributes: [.foregroundColor: NSColor.systemRed])
+        let remove = WindowStyle.secondaryButton("Remove key", textColor: .systemRed, target: self, action: #selector(remove))
         let save = WindowStyle.primaryButton("Save", target: self, action: #selector(save))
         save.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [remove, save])
+        // Remove key on the left and Save on the right, both 28 points tall and on one centre line.
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let buttons = NSStackView(views: [remove, spacer, save])
         buttons.orientation = .horizontal
         buttons.alignment = .centerY
         buttons.spacing = WindowStyle.grid
