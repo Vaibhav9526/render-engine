@@ -14,6 +14,7 @@ usage:
                                         needs ELEVENLABS_API_KEY (speech-to-text and voice) and the codex CLI.
   ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
+  ore-demo bench <scene.json> [frames]  average CPU/GPU time per frame
   ore-demo run <scene.json> [--silent | --elevenlabs]
   ore-demo ask "<question>" [--screenshot file.png] [--dry] [--oneshot] [--silent | --elevenlabs] [--mute]
       asks Codex (app-server, model ORE_CODEX_MODEL default gpt-6.2-sol, effort ORE_CODEX_EFFORT default medium)
@@ -107,6 +108,21 @@ case "snapshot":
     try Snapshot.write(renderer: renderer, size: scene.canvasSize, scale: 2, time: t, background: bg,
                        to: URL(fileURLWithPath: args[3]))
     print("wrote \(args[3])")
+
+case "bench":
+    // ore-demo bench <scene.json> [frames]  -- CPU encode and GPU time per frame over the whole scene.
+    let scene = loadScene(args[1])
+    let compiled = CompiledScene(scene)
+    let timeline = compiled.makeTimeline()
+    let end = timeline.planOffline()
+    let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
+    // Simulate a 120 Hz display over the whole scene plus the 4 s linger the overlay keeps it on screen.
+    let span = end + 4
+    let frames = args.count >= 3 ? Int(args[2]) ?? Int(span * 120) : Int(span * 120)
+    let st = try Bench.run(renderer: renderer, size: scene.canvasSize, scale: 2, from: 0, to: span, frames: frames)
+    print(String(format: "%d frames over %.1fs @ %.0fx%.0f px: drew %d, skipped %d (%.0f%%); per drawn frame CPU %.3f ms, GPU %.3f ms avg, %.3f ms worst (120 Hz budget 8.33 ms)",
+                 st.frames, span, Double(scene.canvasSize.x * 2), Double(scene.canvasSize.y * 2), st.frames - st.skipped, st.skipped,
+                 100 * Double(st.skipped) / Double(st.frames), st.cpuMillis, st.gpuMillis, st.worstGPUMillis))
 
 case "run":
     try play(loadScene(args[1]))

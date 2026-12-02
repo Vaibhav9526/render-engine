@@ -190,6 +190,21 @@ func runSelfTests() -> Bool {
         let r = compiled.append(Beat(say: "x", marks: [Mark(do: "text")]))
         check("CompiledScene.append returns durations and centres per mark", compiled.scene.beats.count == 1 && r.naturals.count == 1 && r.centers.count == 1)
     }
+    do {
+        let sc = scene(words: 12, marks: 2)
+        let tl = Timeline(scene: sc, naturalDurations: [[0.5, 0.5]], centers: [[Point(100, 100), Point(400, 100)]])
+        tl.beginBeat(0, at: 0)
+        tl.endBeat(0, at: 4.6)
+        let never: (Int, Int) -> Bool = { _, _ in false }
+        let end = tl.plans[0].map { $0.start + $0.duration }.max()!
+        check("animating while a stroke is being inked", tl.isAnimating(at: tl.plans[0][0].start + 0.1, isStage: never))
+        check("settled between the last stroke and the cursor fade-out", !tl.isAnimating(at: end + 0.5, isStage: never))
+        check("cursor fade-out counts as animating, then settles for good",
+              tl.isAnimating(at: end + 1.2, isStage: never) && !tl.isAnimating(at: end + 3, isStage: never))
+        check("a 3D stage never settles", tl.isAnimating(at: end + 30, isStage: { i, k in i == 0 && k == 1 }))
+        let v = tl.version
+        check("version is stable while nothing changes and bumps when a plan is refit", tl.version == v && { tl.wordSpoken(beat: 0, index: 1, at: 5); return tl.version > v }())
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
