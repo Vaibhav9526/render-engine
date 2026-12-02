@@ -107,6 +107,8 @@ public final class Renderer {
     private var preparedScale: Float = 0
     private var meshes: [String: GPUMesh] = [:]
     private var depthTexture: MTLTexture?
+    private var settledVersion = -1
+    private var settledScale: Float = 0
 
     public init(device: MTLDevice, compiled: CompiledScene, timeline: Timeline) throws {
         self.device = device
@@ -304,10 +306,26 @@ public final class Renderer {
         return depthTexture
     }
 
+    /// True when drawing this frame would reproduce the last one: nothing is animating and no plan has changed
+    /// since the last settled frame was drawn. The overlay then skips encoding and presenting entirely.
+    public func canSkipFrame(at time: Double, scale: Float) -> Bool {
+        let animating = timeline.isAnimating(at: time) { [prepared] i, k in
+            if i < prepared.count, k < prepared[i].count, case .stage? = prepared[i][k] { return true }
+            return false
+        }
+        return !animating && settledVersion == timeline.version && settledScale == scale
+    }
+
     /// Encode one frame at session time `time`. The caller presents and commits the returned buffer.
     public func encodeFrame(target: MTLTexture, viewSize: Point, scale: Float, time: Double,
                             clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)) -> MTLCommandBuffer? {
         guard let cb = queue.makeCommandBuffer(), let depth = ensureDepth(width: target.width, height: target.height) else { return nil }
+        let animating = timeline.isAnimating(at: time) { [prepared] i, k in
+            if i < prepared.count, k < prepared[i].count, case .stage? = prepared[i][k] { return true }
+            return false
+        }
+        // Remember the plan this frame was drawn from, but only if nothing on it is still moving.
+        if !animating { settledVersion = timeline.version; settledScale = scale } else { settledVersion = -1 }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear

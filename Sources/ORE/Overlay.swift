@@ -15,6 +15,8 @@ public final class OverlayWindow {
     /// When set, a pen scratch plays as each stroke starts.
     public var sounds: SoundPlayer?
     private var lastTime = -Double.infinity
+    public private(set) var framesDrawn = 0
+    public private(set) var framesSkipped = 0
 
     public init(screen: NSScreen, renderer: Renderer, clock: MediaClock, level: NSWindow.Level = .screenSaver) {
         self.renderer = renderer
@@ -54,6 +56,9 @@ public final class OverlayWindow {
     }
 
     public func hide() {
+        if ProcessInfo.processInfo.environment["ORE_STATS"] != nil {
+            FileHandle.standardError.write(Data("overlay frames: drawn \(framesDrawn), skipped \(framesSkipped)\n".utf8))
+        }
         link?.invalidate()
         link = nil
         panel.orderOut(nil)
@@ -69,12 +74,15 @@ public final class OverlayWindow {
             }
         }
         lastTime = time
+        let scale = Float(metalLayer.contentsScale)
+        // Nothing changed since the last frame: keep what is on screen and spare the GPU, the compositor and the battery.
+        if renderer.canSkipFrame(at: time, scale: scale) { framesSkipped += 1; return }
         guard let drawable = metalLayer.nextDrawable() else { return }
         let size = metalLayer.bounds.size
-        let scale = Float(metalLayer.contentsScale)
         guard let cb = renderer.encodeFrame(target: drawable.texture, viewSize: Point(Float(size.width), Float(size.height)),
                                             scale: scale, time: time) else { return }
         cb.present(drawable)
         cb.commit()
+        framesDrawn += 1
     }
 }
