@@ -63,6 +63,48 @@ enum Shaders {
         return float4(u.color.rgb * alpha, alpha);
     }
 
+    // ---- Guiding cursor ----------------------------------------------------------------------------
+    // A pointer arrow whose tip sits exactly on `pos`, with a white keyline and a soft shadow.
+
+    struct CursorU { float2 pos; float2 viewSize; float4 color; float alpha; float scale; float2 pad; };
+    struct CursorOut { float4 position [[position]]; float2 local; };
+
+    vertex CursorOut cursor_vertex(uint vid [[vertex_id]], constant CursorU& u [[buffer(0)]]) {
+        float2 c = float2(vid & 1u, (vid >> 1u) & 1u);
+        float2 local = mix(float2(-12.0, -12.0), float2(44.0, 52.0), c) * u.scale;
+        float2 p = u.pos + local;
+        CursorOut o;
+        o.position = float4(p.x / u.viewSize.x * 2.0 - 1.0, 1.0 - p.y / u.viewSize.y * 2.0, 0.0, 1.0);
+        o.local = local / u.scale;
+        return o;
+    }
+
+    static float sd_triangle(float2 p, float2 a, float2 b, float2 c) {
+        float2 e0 = b - a, e1 = c - b, e2 = a - c;
+        float2 v0 = p - a, v1 = p - b, v2 = p - c;
+        float2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+        float2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+        float2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+        float s = sign(e0.x * e2.y - e0.y * e2.x);
+        float2 d = min(min(float2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+                           float2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
+                       float2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
+        return -sqrt(d.x) * sign(d.y);
+    }
+
+    fragment float4 cursor_fragment(CursorOut in [[stage_in]], constant CursorU& u [[buffer(0)]]) {
+        const float2 a = float2(0.0, 0.0), b = float2(0.0, 25.0), c = float2(17.0, 18.0);
+        float d = sd_triangle(in.local, a, b, c);
+        float fill = 1.0 - smoothstep(-0.5, 0.5, d);
+        float keyline = 1.0 - smoothstep(-0.5, 0.5, d - 1.8);
+        float ds = sd_triangle(in.local - float2(1.5, 3.0), a, b, c);
+        float shadow = (1.0 - smoothstep(-1.0, 6.0, ds)) * 0.28;
+        float4 r = float4(0.0, 0.0, 0.0, shadow);
+        r = float4(float3(1.0) * keyline, keyline) + r * (1.0 - keyline);
+        r = float4(u.color.rgb * fill, fill) + r * (1.0 - fill);
+        return r * u.alpha;
+    }
+
     // ---- 3D parts --------------------------------------------------------------------------------
 
     struct U3 { float4x4 mvp; float4x4 model; float4 color; float4 light; float4 eye; };
