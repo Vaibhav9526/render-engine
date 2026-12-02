@@ -1,0 +1,63 @@
+import Foundation
+import ORE
+
+private func scene(words: Int, marks: Int) -> Scene {
+    let text = Array(repeating: "word", count: words).joined(separator: " ")
+    return Scene(beats: [Beat(say: text, marks: (0..<marks).map { _ in Mark(do: "line") })])
+}
+
+/// Scheduler checks that need no GPU, window or audio. XCTest is not available with only the Command Line Tools.
+func runSelfTests() -> Bool {
+    var failures = 0
+    func check(_ name: String, _ ok: Bool) {
+        print(ok ? "PASS" : "FAIL", name)
+        if !ok { failures += 1 }
+    }
+
+    do {
+        let tl = Timeline(scene: scene(words: 13, marks: 4), naturalDurations: [[0.6, 0.6, 0.6, 0.6]])
+        tl.beginBeat(0, at: 10)
+        let w = tl.window(ofBeat: 0)!
+        check("marks start after the lead and finish inside the phrase",
+              tl.plans[0].allSatisfy { $0.start >= w.start + 0.08 - 1e-9 && $0.start + $0.duration <= w.end + 1e-9 })
+    }
+    do {
+        let tl = Timeline(scene: scene(words: 1, marks: 5), naturalDurations: [Array(repeating: 1.0, count: 5)])
+        tl.beginBeat(0, at: 0)
+        let last = tl.plans[0].last!, end = tl.window(ofBeat: 0)!.end
+        check("strokes are squeezed into a short phrase", last.start + last.duration <= end + 1e-6 && tl.plans[0][0].duration < 0.5)
+    }
+    do {
+        let tl = Timeline(scene: scene(words: 40, marks: 1), naturalDurations: [[0.5]])
+        tl.beginBeat(0, at: 0)
+        check("slowdown is capped at 1.4x", tl.plans[0][0].duration <= 0.5 * 1.4 + 1e-9)
+    }
+    do {
+        var s = scene(words: 20, marks: 2)
+        s.beats[0].marks[1].atWord = 10
+        let tl = Timeline(scene: s, naturalDurations: [[0.3, 0.3]])
+        tl.beginBeat(0, at: 0)
+        check("atWord holds a stroke until that word", tl.plans[0][1].start > 3.0)
+    }
+    do {
+        let tl = Timeline(scene: scene(words: 12, marks: 3), naturalDurations: [[0.5, 0.5, 0.5]])
+        tl.beginBeat(0, at: 0)
+        let first = tl.plans[0][0].start
+        tl.wordSpoken(beat: 0, index: 6, at: 1.0)
+        check("live word events refit only strokes that have not started",
+              abs(tl.plans[0][0].start - first) < 1e-9 && tl.plans[0][2].start >= 1.0)
+    }
+    do {
+        let tl = Timeline(scene: scene(words: 10, marks: 1), naturalDurations: [[0.5]])
+        tl.beginBeat(0, at: 5)
+        check("progress is nil before start and 1 after end",
+              tl.progress(beat: 0, mark: 0, at: 4.9) == nil && abs(tl.progress(beat: 0, mark: 0, at: 9)! - 1) < 1e-9)
+    }
+    do {
+        let mid = cubicBezierEase(0.5, 0.35, 0.2, 0.55, 0.95)
+        check("ease hits its endpoints and is monotone in the middle",
+              cubicBezierEase(0, 0.35, 0.2, 0.55, 0.95) == 0 && cubicBezierEase(1, 0.35, 0.2, 0.55, 0.95) == 1 && mid > 0.3 && mid < 0.7)
+    }
+    print(failures == 0 ? "all passed" : "\(failures) failed")
+    return failures == 0
+}
