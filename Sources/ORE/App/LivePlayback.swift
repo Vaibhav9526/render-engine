@@ -58,6 +58,9 @@ public final class LivePlayback {
     /// Shift every scene coordinate (centre a fixed canvas on a bigger screen).
     public func setOffset(_ o: SIMD2<Float>) { renderer.offset = o }
 
+    /// Let default ink adapt to what is on screen (call before the first beat).
+    public func setBackdrop(_ b: Backdrop?) { renderer.backdrop = b }
+
     /// No more beats are coming.
     public func end() { director.endStream() }
 

@@ -312,6 +312,10 @@ func runSelfTests() -> Bool {
               roughness.first == 0 && roughness.last == 1 && roughness[3] == 0.5
               && zip(roughness, roughness.dropFirst()).allSatisfy { $0 < $1 })
     }
+    do {
+        let bright = Backdrop(uniform: 0.9, canvas: SIMD2(100, 100)), dark = Backdrop(uniform: 0.1, canvas: SIMD2(100, 100))
+        check("backdrop reports luminance over any rect", abs(bright.luminance(in: SIMD4(10, 10, 20, 20)) - 0.9) < 1e-6 && abs(dark.luminance(in: SIMD4(0, 0, 100, 100)) - 0.1) < 1e-6)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

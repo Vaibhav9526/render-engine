@@ -116,6 +116,7 @@ public final class Assistant {
             self.playback = nil
             self.state = .idle
         }
+        if let shot = screenshot { live.setBackdrop(Backdrop(imageURL: shot, canvas: canvas)) }
         playback = live
         do {
             let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot) { [weak self] beat in
