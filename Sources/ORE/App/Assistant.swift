@@ -25,7 +25,13 @@ public final class Assistant {
     public private(set) var state: State = .idle {
         didSet {
             if oldValue == .thinking && state == .speaking { sounds.play(.notchOpen) }
-            statusItem.button?.title = "\(state.rawValue) ORE"
+            let name = ["○": "idle", "●": "listening", "…": "thinking", "♪": "speaking"][state.rawValue] ?? "idle"
+            if let icon = UIAssets.menubar(name) {
+                statusItem.button?.image = icon
+                statusItem.button?.title = ""
+            } else {
+                statusItem.button?.title = "\(state.rawValue) ORE"
+            }
             switch state {
             case .idle: notch?.setState(.idle)
             case .listening: notch?.setState(.listening)
@@ -155,6 +161,7 @@ public final class Assistant {
         guard let screen = NSScreen.main else { throw EngineError("no screen") }
         let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speechProvider(), sounds: sounds)
         live.onNotice = { [weak self] message in self?.showNotice(message) }
+        live.onWord = { [weak self] word in self?.notch?.speakWord(word) }
         live.onFinish = { [weak self] in
             guard let self, self.generation == mine else { return }
             self.playback?.hideOverlay()

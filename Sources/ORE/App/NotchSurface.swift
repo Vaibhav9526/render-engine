@@ -7,7 +7,7 @@ public final class NotchSurface {
 
     /// Seconds for a size or appearance change to finish.
     private static let duration = 0.18
-    private static let height: CGFloat = 34
+    private static let height: CGFloat = 46
 
     private let screen: NSScreen
     private let panel: NSPanel
@@ -52,9 +52,39 @@ public final class NotchSurface {
         tick()
     }
 
+    /// Show the mouth shape for a word as it is spoken (it relaxes to closed shortly after).
+    public func speakWord(_ word: String) {
+        view.mouth = UIAssets.Mouth.forWord(word)
+        view.mouthSetAt = ProcessInfo.processInfo.systemUptime
+    }
+
     /// Feed the current loudness, 0...1, that drives the listening bars.
     public func setLevel(_ l: Float) {
         view.level = l
+    }
+
+    /// Render the pill in `state` (with the given mouth) into a PNG at 4x, with no window involved. For previews and docs.
+    public static func previewPNG(state: State, mouth: UIAssets.Mouth, time: Double = 1, level: Float = 0.7) -> Data? {
+        let size = Self.size(for: state)
+        guard size.width > 0 else { return nil }
+        let view = NotchView(frame: NSRect(origin: .zero, size: size))
+        view.mode = state
+        view.mouth = mouth
+        view.mouthSetAt = time
+        view.time = time + 0.05
+        view.level = level
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        let scale: CGFloat = 4
+        rep.size = size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let big = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: big)
+        NSGraphicsContext.current?.cgContext.scaleBy(x: scale, y: scale)
+        view.displayIgnoringOpacity(view.bounds, in: NSGraphicsContext.current!)
+        NSGraphicsContext.restoreGraphicsState()
+        return big.representation(using: .png, properties: [:])
     }
 
     /// Hide immediately, with no animation.
@@ -69,8 +99,8 @@ public final class NotchSurface {
     private static func size(for s: State) -> NSSize {
         switch s {
         case .idle: return .zero
-        case .listening, .speaking: return NSSize(width: 150, height: height)
-        case .thinking: return NSSize(width: 120, height: height)
+        case .listening, .speaking: return NSSize(width: 200, height: height)
+        case .thinking: return NSSize(width: 160, height: height)
         }
     }
 
@@ -110,6 +140,10 @@ final class NotchView: NSView {
     var mode: NotchSurface.State = .idle
     var level: Float = 0
     var time: Double = 0
+    var mouth: UIAssets.Mouth = .closed
+    var mouthSetAt: Double = 0
+    private var nextBlink: Double = 0
+    private var blinkUntil: Double = 0
 
     private let corner: CGFloat = 14
     private let barCount = 5
@@ -130,6 +164,8 @@ final class NotchView: NSView {
         NSColor.black.setFill()
         pill.fill()
 
+        guard mode != .idle else { return }
+        drawMascot()
         switch mode {
         case .idle: break
         case .listening: drawBars(level: level)
@@ -138,11 +174,24 @@ final class NotchView: NSView {
         }
     }
 
+    /// Pen Buddy on a paper-coloured badge at the left of the pill; blinks every few seconds, mouth follows the words.
+    private func drawMascot() {
+        let size: CGFloat = 34
+        let rect = NSRect(x: 8, y: bounds.midY - size / 2, width: size, height: size)
+        NSColor(red: 0.984, green: 0.969, blue: 0.933, alpha: 0.96).setFill()
+        NSBezierPath(ovalIn: rect.insetBy(dx: -2, dy: -2)).fill()
+        if nextBlink == 0 { nextBlink = time + 2 }   // first blink after a couple of seconds, not on the first frame
+        if time >= nextBlink { blinkUntil = time + 0.12; nextBlink = time + Double.random(in: 2.5...5) }
+        var shown = mouth
+        if mode != .speaking || time - mouthSetAt > 0.22 { shown = mode == .thinking ? .flat : .closed }
+        UIAssets.drawMascot(in: rect, mouth: shown, blinking: time < blinkUntil)
+    }
+
     private func drawBars(level: Float) {
         let barWidth: CGFloat = 4, gap: CGFloat = 5, padding: CGFloat = 8
         let heights = WaveformMath.barHeights(count: barCount, time: time, level: level)
         let totalWidth = CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * gap
-        var x = (bounds.width - totalWidth) / 2
+        var x = 52 + (bounds.width - 52 - totalWidth) / 2
         let maxHeight = bounds.height - padding * 2
         NSColor.white.setFill()
         for unit in heights {
@@ -157,7 +206,7 @@ final class NotchView: NSView {
         let diameter: CGFloat = 6, gap: CGFloat = 6
         let opacities = WaveformMath.dotPulse(count: dotCount, time: time)
         let totalWidth = CGFloat(dotCount) * diameter + CGFloat(dotCount - 1) * gap
-        var x = (bounds.width - totalWidth) / 2
+        var x = 52 + (bounds.width - 52 - totalWidth) / 2
         for opacity in opacities {
             NSColor.white.withAlphaComponent(CGFloat(opacity)).setFill()
             NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - diameter / 2, width: diameter, height: diameter)).fill()

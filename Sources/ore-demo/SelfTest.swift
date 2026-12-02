@@ -392,6 +392,15 @@ func runSelfTests() -> Bool {
             check("renderer available for the ink-adaptation test", false)
         }
     }
+    do {
+        let M = UIAssets.Mouth.self
+        check("mouth shapes follow the mascot README mapping",
+              M.forWord("map") == .wide && M.forWord("book") == .round && M.forWord("this") == .small
+              && M.forWord("feel") == .smile && M.forWord("the") == .small && M.forWord("") == .closed && M.forWord("mm") == .closed)
+        check("all four menu-bar icons load as template images", ["idle", "listening", "thinking", "speaking"].allSatisfy { UIAssets.menubar($0)?.isTemplate == true })
+        check("mascot body, both eye states and six mouths load",
+              UIAssets.body != nil && UIAssets.eyesOpen != nil && UIAssets.eyesClosed != nil && UIAssets.mouths.count == 6)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

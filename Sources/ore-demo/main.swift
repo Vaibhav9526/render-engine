@@ -73,6 +73,15 @@ if args.first == "diagnose-voice" {
     print(events.done ? "voice OK" : "voice did not finish in 25 s")
     exit(events.done ? 0 : 3)
 }
+if args.first == "notch-preview", args.count >= 2 {
+    // Renders the notch pill for each state and mouth shape to PNGs (offscreen; no window, no screen capture).
+    _ = NSApplication.shared
+    for (name, state, mouth) in [("listening", NotchSurface.State.listening, UIAssets.Mouth.closed), ("thinking", .thinking, .flat),
+                                 ("speaking-wide", .speaking, .wide), ("speaking-round", .speaking, .round), ("speaking-smile", .speaking, .smile)] {
+        if let png = NotchSurface.previewPNG(state: state, mouth: mouth) { try? png.write(to: URL(fileURLWithPath: "\(args[1])-\(name).png")); print("wrote \(args[1])-\(name).png") }
+    }
+    exit(0)
+}
 if args.first == "sounds" {
     let player = SoundPlayer()
     for sound in UISound.allCases {

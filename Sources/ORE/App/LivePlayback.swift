@@ -16,6 +16,8 @@ public final class LivePlayback {
     private let caption: CaptionWindow?
     private var started = false
     public private(set) var beatCount = 0
+    /// Fires with each word as it is spoken (drives the mascot's mouth).
+    public var onWord: ((String) -> Void)?
     /// Problems the playback had to work around (audio that never started, an output that died).
     public var onNotice: ((String) -> Void)? { didSet { director.onNotice = onNotice } }
     /// Fires once everything has been drawn and spoken (after a short linger).
@@ -35,7 +37,13 @@ public final class LivePlayback {
         overlay.sounds = sounds
         director = Director(timeline: timeline, clock: clock, speech: speech, streaming: true)
         caption = captions ? CaptionWindow(screen: screen) : nil
-        director.onCaption = { [weak caption] text, word in caption?.update(text: text, spokenWords: word, force: word < 0) }
+        director.onCaption = { [weak self, weak caption] text, word in
+            caption?.update(text: text, spokenWords: word, force: word < 0)
+            if word >= 0 {
+                let words = text.split(whereSeparator: { $0.isWhitespace })
+                if word < words.count { self?.onWord?(String(words[word])) }
+            }
+        }
         director.onBeatAppended = { [weak self] in try? self?.renderer.prepareNewBeats() }
         director.onFinish = { [weak self] in
             self?.sounds?.play(.done)
