@@ -21,6 +21,11 @@ extension StudioShaders {
         uint id = opaque.read(uint2(p)).r;
         uint clearID = frame.hasTransparency ? clear.read(uint2(p)).r : 0;
         float4 stage = color.read(uint2(p));
+        // Ground shadow is cut by the stage viewport; fade everything that is not an object towards the edge
+        // (48 px) so it dissolves instead of ending in a hard line.
+        float2 toEdge = min(float2(p), float2(size - 1 - p));
+        float edgeFade = id == 0 ? smoothstep(0.0, 48.0, min(toEdge.x, toEdge.y)) : 1.0;
+        stage *= edgeFade;
         float silhouette = 0, seam = 0;
 
         for (uint i = 0; i < frame.count; ++i) {
