@@ -2,19 +2,27 @@ import Foundation
 
 /// Plays a scene: speaks each beat in order and feeds the real audio events into the timeline,
 /// so strokes are always scheduled against what the listener is hearing.
+/// Beats may keep arriving while it plays (`appendBeat`); it waits for the next one if it runs dry.
 public final class Director: SpeechEvents {
     public let timeline: Timeline
     public let clock: MediaClock
     private let speech: SpeechProvider
     private var beat = -1
+    private var waiting = false
+    private var streamOpen = false
     public var beatGap = 0.35
     public private(set) var finished = false
     public var onFinish: (() -> Void)?
+    /// Caption feed: the sentence being spoken and the index of the word being said (-1 before the first word).
+    public var onCaption: ((String, Int) -> Void)?
+    /// Called after a beat is appended so the renderer can build GPU data for it.
+    public var onBeatAppended: (() -> Void)?
 
-    public init(timeline: Timeline, clock: MediaClock, speech: SpeechProvider) {
+    public init(timeline: Timeline, clock: MediaClock, speech: SpeechProvider, streaming: Bool = false) {
         self.timeline = timeline
         self.clock = clock
         self.speech = speech
+        self.streamOpen = streaming
     }
 
     public func start() {
@@ -23,25 +31,54 @@ public final class Director: SpeechEvents {
         advance()
     }
 
-    public func stop() { speech.stop() }
+    public func stop() {
+        streamOpen = false
+        waiting = false
+        speech.stop()
+    }
+
+    /// A new beat arrived from the model. Compile it into the timeline and speak it when its turn comes.
+    public func appendBeat(_ b: Beat, naturals: [Double], centers: [Point?]) {
+        timeline.appendBeat(b, naturals: naturals, centers: centers)
+        onBeatAppended?()
+        if waiting {
+            waiting = false
+            advance()
+        }
+    }
+
+    /// The model has finished writing; nothing more will be appended.
+    public func endStream() {
+        streamOpen = false
+        if waiting {
+            waiting = false
+            advance()
+        }
+    }
 
     private func advance() {
-        beat += 1
-        guard beat < timeline.scene.beats.count else {
+        let next = beat + 1
+        guard next < timeline.scene.beats.count else {
+            if streamOpen { waiting = true; return }
             finished = true
             onFinish?()
             return
         }
+        beat = next
         speech.speak(timeline.scene.beats[beat].say, events: self)
     }
 
     public func speechStarted(at t: Double) {
         timeline.beginBeat(beat, at: t)
+        onCaption?(timeline.scene.beats[beat].say, -1)
         // Fetch the next phrase's audio while this one plays so there is no gap between beats.
         if beat + 1 < timeline.scene.beats.count { speech.prefetch(timeline.scene.beats[beat + 1].say) }
     }
 
-    public func speechReachedWord(_ index: Int, at t: Double) { timeline.wordSpoken(beat: beat, index: index, at: t) }
+    public func speechReachedWord(_ index: Int, at t: Double) {
+        timeline.wordSpoken(beat: beat, index: index, at: t)
+        onCaption?(timeline.scene.beats[beat].say, index)
+    }
 
     public func speechFinished(at t: Double) {
         timeline.endBeat(beat, at: t)

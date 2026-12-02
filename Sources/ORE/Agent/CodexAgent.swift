@@ -8,7 +8,7 @@ public struct CodexConfig {
     public var timeout: TimeInterval
 
     public init(executable: String = CodexConfig.locate() ?? "codex", model: String = "gpt-6.2-sol",
-                reasoningEffort: String = "medium", timeout: TimeInterval = 120) {
+                reasoningEffort: String = "low", timeout: TimeInterval = 120) {
         self.executable = executable
         self.model = model
         self.reasoningEffort = reasoningEffort
@@ -22,7 +22,7 @@ public struct CodexConfig {
     }
 
     public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> CodexConfig {
-        CodexConfig(model: env["ORE_CODEX_MODEL"] ?? "gpt-6.2-sol", reasoningEffort: env["ORE_CODEX_EFFORT"] ?? "medium")
+        CodexConfig(model: env["ORE_CODEX_MODEL"] ?? "gpt-6.2-sol", reasoningEffort: env["ORE_CODEX_EFFORT"] ?? "low")
     }
 }
 
@@ -80,7 +80,7 @@ public final class CodexAgent {
         }
         defer { deadline.cancel() }
 
-        let data = try await Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
+        let data = await Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
         p.waitUntilExit()
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
         guard let text = CodexEvents.finalMessage(from: lines) else {
