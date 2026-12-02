@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import ORE
 
 private func scene(words: Int, marks: Int) -> Scene {
@@ -232,6 +233,22 @@ func runSelfTests() -> Bool {
         let c = ElevenLabsConfig.load([:])
         check("config reads key and voice from the Keychain", c?.apiKey == "kc_key" && c?.voiceID == "voice123")
         KeyStore.delete(ElevenLabsConfig.keyAccount); KeyStore.delete(ElevenLabsConfig.voiceAccount)
+    }
+    do {
+        // The Paste button must work without relying on any keyboard shortcut. A private pasteboard keeps the real clipboard untouched.
+        _ = NSApplication.shared
+        let panel = SettingsPanel()
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.ore.selftest.\(UUID().uuidString)"))
+        panel.pasteboard = pb
+        pb.clearContents()
+        pb.setString("  sk_dev_key_with_whitespace \n", forType: .string)
+        panel.pasteClipboard()
+        check("Paste button fills the key field with the trimmed clipboard text", panel.enteredKey == "sk_dev_key_with_whitespace")
+        pb.clearContents()
+        panel.pasteClipboard()
+        check("Paste button leaves the field alone when the clipboard has no text", panel.enteredKey == "sk_dev_key_with_whitespace")
+        check("an Edit menu with Paste exists for the accessory app",
+              NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")?.keyEquivalent == "v")
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
