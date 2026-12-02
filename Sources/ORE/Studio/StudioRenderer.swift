@@ -1,5 +1,6 @@
 import Metal
 import simd
+import Foundation
 
 struct StudioTargets {
     let color: MTLTexture
@@ -41,6 +42,7 @@ struct StudioFrameUniforms {
     var light: SIMD4<Float>
     var ground: SIMD4<Float>
     var shadow: SIMD4<Float>
+    var environment: SIMD4<Float>
 }
 
 private struct StudioObjectUniforms {
@@ -53,6 +55,7 @@ final class StudioRenderer {
     private let device: MTLDevice
     private let ambientOcclusion: StudioAmbientOcclusion
     private let outline: StudioOutline
+    private let room: StudioRoomLighting
     private let shadowPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
     private let surfacePipeline: MTLRenderPipelineState
@@ -67,6 +70,7 @@ final class StudioRenderer {
         let library = try device.makeLibrary(source: StudioShaders.source, options: nil)
         ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
         outline = try StudioOutline(device: device, library: library)
+        room = try StudioRoomLighting(device: device, library: library)
         shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
         groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
@@ -83,6 +87,10 @@ final class StudioRenderer {
         depthOn = on
         depthOff = off
         depthRead = read
+    }
+
+    func prepare(on queue: MTLCommandQueue) throws {
+        try room.prepare(on: queue)
     }
 
     static func pipeline(_ device: MTLDevice, _ library: MTLLibrary, _ vertex: String, _ fragment: String?,
@@ -117,12 +125,14 @@ final class StudioRenderer {
             let size = StudioShadowFrame.mapSize
             shadowMap = StudioTargets.texture(device, .depth32Float, size, size)
         }
-        guard let targets = stage.targets, let shadowMap else { return nil }
+        guard let targets = stage.targets, let shadowMap,
+              let radiance = room.radiance, let irradiance = room.irradiance else { return nil }
 
         var uniforms = StudioFrameUniforms(viewProjection: frame.viewProjection,
                                            lightProjection: frame.shadow.viewProjection, eye: SIMD4(frame.eye, 1),
                                            light: SIMD4(frame.shadow.direction, frame.shadow.radius), ground: frame.shadow.ground,
-                                           shadow: SIMD4(frame.shadow.depthRange, 1.6, 0, 0))
+                                           shadow: SIMD4(frame.shadow.depthRange, 1.6, 0, 0),
+                                           environment: SIMD4(cos(frame.yaw), sin(frame.yaw), 0, 0))
         let lightPass = MTLRenderPassDescriptor()
         lightPass.depthAttachment.texture = shadowMap
         lightPass.depthAttachment.loadAction = .clear
@@ -162,6 +172,8 @@ final class StudioRenderer {
         colorEncoder.setDepthStencilState(depthOn)
         colorEncoder.setFragmentTexture(targets.ao.distance, index: 1)
         colorEncoder.setFragmentTexture(targets.ao.blurred, index: 2)
+        colorEncoder.setFragmentTexture(radiance, index: 3)
+        colorEncoder.setFragmentTexture(irradiance, index: 4)
         ao.bind(to: colorEncoder)
         for object in frame.objects where object.opaque { Self.draw(object, on: colorEncoder, fragment: true) }
         if stage.hasTransparency {

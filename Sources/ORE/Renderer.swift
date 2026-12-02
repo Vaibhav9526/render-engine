@@ -136,8 +136,7 @@ public final class Renderer {
 
     public func prepare(scale: Float) throws {
         guard scale != preparedScale else { return }
-        preparedScale = scale
-        prepared = []
+        var next: [[Prepared?]] = []
         guard let cb = queue.makeCommandBuffer() else { throw EngineError("no command buffer") }
         for (i, beat) in compiled.scene.beats.enumerated() {
             var row: [Prepared?] = []
@@ -147,7 +146,9 @@ public final class Renderer {
                 case "text":
                     row.append(makeTextMap(mark, color: color, scale: scale))
                 case "stage3d":
-                    row.append(makeStage(mark))
+                    let stage = makeStage(mark)
+                    if stage != nil { try studio.prepare(on: queue) }
+                    row.append(stage)
                 default:
                     if let path = compiled.paths[i][k], let tex = buildMap(path, scale: scale, commandBuffer: cb) {
                         let b = path.bounds
@@ -161,10 +162,12 @@ public final class Renderer {
                     }
                 }
             }
-            prepared.append(row)
+            next.append(row)
         }
         cb.commit()
         cb.waitUntilCompleted()
+        prepared = next
+        preparedScale = scale
     }
 
     private func buildMap(_ path: StrokePath, scale: Float, commandBuffer: MTLCommandBuffer) -> MTLTexture? {

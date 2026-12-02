@@ -196,6 +196,16 @@ func runSelfTests() -> Bool {
               && zip(taps, taps.dropFirst()).allSatisfy { $0.distance <= $1.distance }
               && taps.allSatisfy { $0.delta != .zero && $0.distance <= 2 })
     }
+    do {
+        let mips = 0..<StudioProbeLayout.radianceLevels
+        check("studio probes use a 128-to-2 radiance mip chain and 16px diffuse faces",
+              mips.map { StudioProbeLayout.extent(level: $0) } == [128, 64, 32, 16, 8, 4, 2]
+              && StudioProbeLayout.irradianceSize == 16)
+        let roughness = mips.map { StudioProbeLayout.roughness(level: $0) }
+        check("studio radiance roughness spans the full range uniformly",
+              roughness.first == 0 && roughness.last == 1 && roughness[3] == 0.5
+              && zip(roughness, roughness.dropFirst()).allSatisfy { $0 < $1 })
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

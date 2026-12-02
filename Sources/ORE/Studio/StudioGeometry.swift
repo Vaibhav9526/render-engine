@@ -74,7 +74,7 @@ final class StudioStage {
                                 color: color, opaque: part.color.a == 1, id: part.id)
         }
         let forward = -SIMD3(view.columns.0.z, view.columns.1.z, view.columns.2.z)
-        return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye, forward: forward,
+        return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye, forward: forward, yaw: angle,
                            shadow: shadow, objects: objects)
     }
 }
@@ -101,6 +101,7 @@ struct StudioFrame {
     var viewProjection: float4x4
     var eye: SIMD3<Float>
     var forward: SIMD3<Float>
+    var yaw: Float
     var shadow: StudioShadowFrame
     var objects: [StudioObject]
 }
