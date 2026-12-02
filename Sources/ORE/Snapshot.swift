@@ -34,3 +34,40 @@ public enum Snapshot {
         guard CGImageDestinationFinalize(dest) else { throw EngineError("png write failed") }
     }
 }
+
+public struct FrameStats {
+    public var frames: Int
+    public var cpuMillis: Double      // average time to encode a frame on the CPU
+    public var gpuMillis: Double      // average GPU execution time
+    public var worstGPUMillis: Double
+    /// Frames the idle-skip would not have drawn at all.
+    public var skipped: Int = 0
+}
+
+public enum Bench {
+    /// Render `frames` frames spread over `[from, to]` and report average CPU encode and GPU times.
+    public static func run(renderer: Renderer, size: Point, scale: Float, from: Double, to: Double, frames: Int) throws -> FrameStats {
+        try renderer.prepare(scale: scale)
+        let w = Int(size.x * scale), h = Int(size.y * scale)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        desc.usage = [.renderTarget]
+        desc.storageMode = .private
+        guard let tex = renderer.device.makeTexture(descriptor: desc) else { throw EngineError("no texture") }
+        var cpu = 0.0, gpu = 0.0, worst = 0.0, skipped = 0, drawn = 0
+        for n in 0..<frames {
+            let t = from + (to - from) * Double(n) / Double(max(frames - 1, 1))
+            if renderer.canSkipFrame(at: t, scale: scale) { skipped += 1; continue }
+            drawn += 1
+            let c0 = CFAbsoluteTimeGetCurrent()
+            guard let cb = renderer.encodeFrame(target: tex, viewSize: size, scale: scale, time: t) else { throw EngineError("encode failed") }
+            cpu += CFAbsoluteTimeGetCurrent() - c0
+            cb.commit()
+            cb.waitUntilCompleted()
+            let g = (cb.gpuEndTime - cb.gpuStartTime) * 1000
+            gpu += g
+            worst = max(worst, g)
+        }
+        let d = Double(max(drawn, 1))
+        return FrameStats(frames: frames, cpuMillis: cpu / d * 1000, gpuMillis: gpu / d, worstGPUMillis: worst, skipped: skipped)
+    }
+}
