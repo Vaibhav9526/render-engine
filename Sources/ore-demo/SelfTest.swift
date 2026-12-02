@@ -189,6 +189,13 @@ func runSelfTests() -> Bool {
         check("studio rays recover camera-forward depth and pixel coordinates after viewport clipping",
               abs((eye.z - p.z) - z) < 1e-5 && simd_distance(xy, SIMD2(2 * u - 1, 1 - 2 * v)) < 1e-4)
     }
+    do {
+        let taps = StudioInkOffset.neighbors(radius: 2)
+        check("studio ink searches the closest nonzero offsets first",
+              taps.count == 12 && taps.prefix(4).allSatisfy { $0.distance == 1 }
+              && zip(taps, taps.dropFirst()).allSatisfy { $0.distance <= $1.distance }
+              && taps.allSatisfy { $0.delta != .zero && $0.distance <= 2 })
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

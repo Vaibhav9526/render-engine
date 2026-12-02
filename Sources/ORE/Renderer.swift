@@ -256,11 +256,11 @@ public final class Renderer {
             guard let a, a.count >= 3 else { return SIMD3(repeating: d) }
             return SIMD3(Float(a[0]), Float(a[1]), Float(a[2]))
         }
-        let parts: [StudioPart] = (mark.parts ?? []).compactMap { p in
+        let parts: [StudioPart] = (mark.parts ?? []).enumerated().compactMap { index, p in
             guard let m = mesh(p.kind) else { return nil }
             return StudioPart(mesh: m, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
                              color: RGBA(hex: p.color, fallback: RGBA(r: 0.45, g: 0.6, b: 0.95, a: 1)),
-                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0))
+                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0), id: UInt32(index + 1))
         }
         let cam = mark.camera ?? Camera3D()
         return .stage(StudioStage(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam))
@@ -279,9 +279,11 @@ public final class Renderer {
 
     /// Encode one frame at session time `time`. The caller presents and commits the returned buffer.
     public func encodeFrame(target: MTLTexture, viewSize: Point, scale: Float, time: Double,
-                            clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)) -> MTLCommandBuffer? {
+                            clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0),
+                            pick: StudioPickRequest? = nil) -> MTLCommandBuffer? {
         guard let cb = queue.makeCommandBuffer(), let depth = ensureDepth(width: target.width, height: target.height) else { return nil }
         var stages: [ObjectIdentifier: StudioImage] = [:]
+        var pickCandidates: [StudioPickCandidate] = []
         for i in prepared.indices {
             for k in prepared[i].indices {
                 guard case .stage(let stage)? = prepared[i][k],
@@ -291,7 +293,9 @@ public final class Renderer {
                                                     targetWidth: target.width, targetHeight: target.height)
                 else { continue }
                 let age = Float(time - timeline.plans[i][k].start)
-                stages[ObjectIdentifier(stage)] = studio.render(stage, in: viewport, at: age, commandBuffer: cb)
+                guard let image = studio.render(stage, in: viewport, at: age, commandBuffer: cb) else { continue }
+                stages[ObjectIdentifier(stage)] = image
+                if pick != nil { pickCandidates.append(.init(beat: i, mark: k, image: image)) }
             }
         }
         let pass = MTLRenderPassDescriptor()
@@ -326,6 +330,7 @@ public final class Renderer {
         }
         drawCursor(enc: enc, viewSize: viewSize, time: time)
         enc.endEncoding()
+        if let pick { StudioPicking.encode(pick, candidates: pickCandidates, into: cb) }
         return cb
     }
 

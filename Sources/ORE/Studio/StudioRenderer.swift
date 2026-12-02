@@ -5,14 +5,18 @@ struct StudioTargets {
     let color: MTLTexture
     let depth: MTLTexture
     let ao: StudioAOTargets
+    let ids: StudioIDTargets
 
-    init?(device: MTLDevice, width: Int, height: Int) {
+    init?(device: MTLDevice, width: Int, height: Int, hasTransparency: Bool) {
         guard let color = Self.texture(device, .bgra8Unorm, width, height),
               let depth = Self.texture(device, .depth32Float, width, height, read: false),
-              let ao = StudioAOTargets(device: device, width: width, height: height) else { return nil }
+              let ao = StudioAOTargets(device: device, width: width, height: height),
+              let ids = StudioIDTargets(device: device, width: width, height: height,
+                                        hasTransparency: hasTransparency) else { return nil }
         self.color = color
         self.depth = depth
         self.ao = ao
+        self.ids = ids
     }
 
     static func texture(_ device: MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
@@ -27,6 +31,7 @@ struct StudioTargets {
 struct StudioImage {
     let texture: MTLTexture
     let viewport: StudioViewport
+    let ids: StudioIDTargets
 }
 
 struct StudioFrameUniforms {
@@ -47,18 +52,21 @@ private struct StudioObjectUniforms {
 final class StudioRenderer {
     private let device: MTLDevice
     private let ambientOcclusion: StudioAmbientOcclusion
+    private let outline: StudioOutline
     private let shadowPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
     private let surfacePipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
     private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
+    private let depthRead: MTLDepthStencilState
     private var shadowMap: MTLTexture?
 
     init(device: MTLDevice) throws {
         self.device = device
         let library = try device.makeLibrary(source: StudioShaders.source, options: nil)
         ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
+        outline = try StudioOutline(device: device, library: library)
         shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
         groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
@@ -68,11 +76,13 @@ final class StudioRenderer {
         ds.depthCompareFunction = .less
         ds.isDepthWriteEnabled = true
         guard let on = device.makeDepthStencilState(descriptor: ds) else { throw EngineError("no studio depth state") }
-        ds.depthCompareFunction = .always
         ds.isDepthWriteEnabled = false
+        guard let read = device.makeDepthStencilState(descriptor: ds) else { throw EngineError("no studio read depth state") }
+        ds.depthCompareFunction = .always
         guard let off = device.makeDepthStencilState(descriptor: ds) else { throw EngineError("no studio overlay depth state") }
         depthOn = on
         depthOff = off
+        depthRead = read
     }
 
     static func pipeline(_ device: MTLDevice, _ library: MTLLibrary, _ vertex: String, _ fragment: String?,
@@ -100,7 +110,8 @@ final class StudioRenderer {
         let frame = stage.frame(at: time, viewport: viewport)
         guard !frame.objects.isEmpty else { return nil }
         if stage.targets?.color.width != viewport.width || stage.targets?.color.height != viewport.height {
-            stage.targets = StudioTargets(device: device, width: viewport.width, height: viewport.height)
+            stage.targets = StudioTargets(device: device, width: viewport.width, height: viewport.height,
+                                          hasTransparency: stage.hasTransparency)
         }
         if shadowMap == nil {
             let size = StudioShadowFrame.mapSize
@@ -152,20 +163,28 @@ final class StudioRenderer {
         colorEncoder.setFragmentTexture(targets.ao.distance, index: 1)
         colorEncoder.setFragmentTexture(targets.ao.blurred, index: 2)
         ao.bind(to: colorEncoder)
-        for object in frame.objects { Self.draw(object, on: colorEncoder, fragment: true) }
+        for object in frame.objects where object.opaque { Self.draw(object, on: colorEncoder, fragment: true) }
+        if stage.hasTransparency {
+            let forward = SIMD4(frame.forward, 0)
+            let transparent = frame.objects.filter { !$0.opaque }.sorted {
+                simd_dot(forward, $0.model.columns.3) > simd_dot(forward, $1.model.columns.3)
+            }
+            colorEncoder.setDepthStencilState(depthRead)
+            for object in transparent { Self.draw(object, on: colorEncoder, fragment: true) }
+        }
         colorEncoder.endEncoding()
-        return StudioImage(texture: targets.color, viewport: viewport)
+        guard outline.render(targets.ids, objects: frame.objects, frame: &uniforms, depthState: depthOn,
+                             commandBuffer: commandBuffer) else { return nil }
+        return StudioImage(texture: targets.color, viewport: viewport, ids: targets.ids)
     }
 
     func composite(_ image: StudioImage, on encoder: MTLRenderCommandEncoder, target: MTLTexture) {
+        guard outline.bind(image, to: encoder) else { return }
         let v = image.viewport
         encoder.setViewport(MTLViewport(originX: Double(v.x), originY: Double(v.y), width: Double(v.width),
                                         height: Double(v.height), znear: 0, zfar: 1))
         encoder.setDepthStencilState(depthOff)
         encoder.setRenderPipelineState(compositePipeline)
-        var origin = SIMD2(UInt32(v.x), UInt32(v.y))
-        encoder.setFragmentBytes(&origin, length: MemoryLayout.size(ofValue: origin), index: 0)
-        encoder.setFragmentTexture(image.texture, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(target.width), height: Double(target.height),
                                         znear: 0, zfar: 1))

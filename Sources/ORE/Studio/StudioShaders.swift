@@ -1,5 +1,5 @@
 enum StudioShaders {
-    static let source = base + "\n" + ambientOcclusion + "\n" + surface
+    static let source = [base, ambientOcclusion, surface, outline].joined(separator: "\n")
 
     private static let base = """
     #include <metal_stdlib>
@@ -48,11 +48,6 @@ enum StudioShaders {
 
     vertex float4 studio_quad(uint id [[vertex_id]]) {
         return float4(float(id & 1u) * 2 - 1, 1 - float(id >> 1u) * 2, 0, 1);
-    }
-
-    fragment float4 studio_composite(float4 position [[position]], texture2d<float> stage [[texture(0)]],
-                                     constant uint2& origin [[buffer(0)]]) {
-        return stage.read(uint2(position.xy) - origin);
     }
 
     constant float2 shadowDisk[] = {

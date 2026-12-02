@@ -7,12 +7,14 @@ final class StudioStage {
     let parts: [StudioPart]
     let camera: Camera3D
     let shadow: StudioShadowFrame
+    let hasTransparency: Bool
     var targets: StudioTargets?
 
     init(rect: SIMD4<Float>, parts: [StudioPart], camera: Camera3D) {
         self.rect = rect
         self.parts = parts
         self.camera = camera
+        hasTransparency = parts.contains { $0.color.a > 0 && $0.color.a < 1 }
         var low = SIMD3<Float>(repeating: .infinity)
         var high = -low
         var ground = Float.infinity
@@ -69,7 +71,7 @@ final class StudioStage {
             var color = part.color.simd
             color.w *= min(age / 0.2, 1)
             return StudioObject(mesh: part.mesh, model: model, normal: rot * Mat.scale(inverseScale),
-                                color: color, opaque: part.color.a == 1)
+                                color: color, opaque: part.color.a == 1, id: part.id)
         }
         let forward = -SIMD3(view.columns.0.z, view.columns.1.z, view.columns.2.z)
         return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye, forward: forward,
@@ -83,6 +85,7 @@ struct StudioPart {
     var color: RGBA
     var delay: Float
     var bob: Float
+    var id: UInt32
 }
 
 struct StudioObject {
@@ -91,6 +94,7 @@ struct StudioObject {
     var normal: float4x4
     var color: SIMD4<Float>
     var opaque: Bool
+    var id: UInt32
 }
 
 struct StudioFrame {
@@ -106,6 +110,7 @@ struct StudioFrame {
 package struct StudioViewport {
     package let x: Int, y: Int, width: Int, height: Int
     package let crop: float4x4
+    let scale: Float
 
     package init?(rect: SIMD4<Float>, offset: Point, scale: Float, targetWidth: Int, targetHeight: Int) {
         let x = ((rect.x + offset.x) * scale).rounded()
@@ -114,12 +119,13 @@ package struct StudioViewport {
         let height = (rect.w * scale).rounded()
         let left = max(x, 0), top = max(y, 0)
         let right = min(x + width, Float(targetWidth)), bottom = min(y + height, Float(targetHeight))
-        guard x.isFinite, y.isFinite, width.isFinite, height.isFinite,
+        guard scale.isFinite, scale > 0, x.isFinite, y.isFinite, width.isFinite, height.isFinite,
               right > left, bottom > top else { return nil }
         self.x = Int(left)
         self.y = Int(top)
         self.width = Int(right - left)
         self.height = Int(bottom - top)
+        self.scale = scale
         let sx = width / Float(self.width), sy = height / Float(self.height)
         let tx = sx - 1 - 2 * (left - x) / Float(self.width)
         let ty = 1 - sy + 2 * (top - y) / Float(self.height)
