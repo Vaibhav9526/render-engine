@@ -205,6 +205,14 @@ func runSelfTests() -> Bool {
         let v = tl.version
         check("version is stable while nothing changes and bumps when a plan is refit", tl.version == v && { tl.wordSpoken(beat: 0, index: 1, at: 5); return tl.version > v }())
     }
+    do {
+        let t = "Watch the blue piston move"
+        let a = CaptionText.split(t, spokenWords: -1), b = CaptionText.split(t, spokenWords: 0)
+        let c = CaptionText.split(t, spokenWords: 2), d = CaptionText.split(t, spokenWords: 99)
+        check("caption split: nothing, first word, third word, past the end",
+              a == ("", t) && b == ("Watch ", "the blue piston move") && c == ("Watch the blue ", "piston move") && d == (t, ""))
+        check("caption split tolerates repeated spaces", CaptionText.split("a  b   c", spokenWords: 1) == ("a  b   ", "c"))
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

@@ -57,17 +57,12 @@ func loadScene(_ path: String) -> Scene {
 }
 
 func play(_ scene: Scene) throws -> Never {
-    let compiled = CompiledScene(scene)
-    let timeline = compiled.makeTimeline()
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     guard let screen = NSScreen.main else { fail("no screen") }
     let clock = SystemClock()
-    let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
     let canvas = scene.canvasSize
     let size = screen.frame.size
-    renderer.offset = SIMD2(max((Float(size.width) - canvas.x) / 2, 0), max((Float(size.height) - canvas.y) / 2, 0))
-    try renderer.prepare(scale: Float(screen.backingScaleFactor))
 
     let speech: SpeechProvider
     if args.contains("--silent") {
@@ -78,20 +73,12 @@ func play(_ scene: Scene) throws -> Never {
     } else {
         speech = SystemSpeech(clock: clock)
     }
-    let director = Director(timeline: timeline, clock: clock, speech: speech)
-    let overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
-    overlay.origin = 0
-    let sounds: SoundPlayer? = args.contains("--mute") ? nil : SoundPlayer()
-    overlay.sounds = sounds
-    overlay.show()
-    director.onFinish = {
-        sounds?.play(.done)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            overlay.hide()
-            NSApp.terminate(nil)
-        }
-    }
-    director.start()
+    let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speech,
+                                sounds: args.contains("--mute") ? nil : SoundPlayer())
+    live.setOffset(SIMD2(max((Float(size.width) - canvas.x) / 2, 0), max((Float(size.height) - canvas.y) / 2, 0)))
+    live.onFinish = { live.hideOverlay(); NSApp.terminate(nil) }
+    for beat in scene.beats { live.append(beat) }
+    live.end()
     app.run()
     exit(0)
 }
