@@ -47,9 +47,10 @@ func runSelfTests() -> Bool {
         let tl = Timeline(scene: scene(words: 12, marks: 3), naturalDurations: [[0.5, 0.5, 0.5]])
         tl.beginBeat(0, at: 0)
         let first = tl.plans[0][0].start
-        tl.wordSpoken(beat: 0, index: 6, at: 1.0)
+        // At 0.2 s only the first mark has started (the reference advances 0.7x a mark's duration before the next).
+        tl.wordSpoken(beat: 0, index: 2, at: 0.2)
         check("live word events refit only strokes that have not started",
-              abs(tl.plans[0][0].start - first) < 1e-9 && tl.plans[0][2].start >= 1.0)
+              abs(tl.plans[0][0].start - first) < 1e-9 && tl.plans[0][2].start >= 0.2)
     }
     do {
         let tl = Timeline(scene: scene(words: 10, marks: 1), naturalDurations: [[0.5]])
@@ -446,6 +447,20 @@ func runSelfTests() -> Bool {
         var pos = PlayedPosition(sampleRate: 24000)
         pos.scheduled(frames: 2400, at: 10.2)   // audible 0.2 s after scheduling (output latency)
         check("heard position does not advance before the first buffer is audible", pos.seconds(at: 10.1) == 0 && abs(pos.seconds(at: 10.25) - 0.05) < 1e-9)
+    }
+    do {
+        // Reference per-kind timings: text 0.4 + 0.015 s per character; dot 0.25 with a 0.06 advance; arrow adds its head.
+        var text = Mark(do: "text"); text.at = [10, 10]; text.text = String(repeating: "a", count: 20)
+        var dot = Mark(do: "dot"); dot.at = [50, 50]
+        var arrow = Mark(do: "arrow"); arrow.pts = [[0, 0], [300, 0]]
+        var line = Mark(do: "line"); line.pts = [[0, 0], [300, 0]]
+        let c = CompiledScene(Scene(canvas: [400, 400], beats: [Beat(say: "a b c", marks: [text, dot, arrow, line])]))
+        let nat = c.naturals[0], adv = c.advances[0]
+        check("text duration is 0.4 + 0.015 per character", abs(nat[0] - 0.7) < 1e-9 && abs(adv[0] - 0.7 * (0.35 + 0.012 * 20)) < 1e-9)
+        check("a dot pops in 0.25 s and the next mark may start after 0.06 s", abs(nat[1] - 0.25) < 1e-9 && abs(adv[1] - 0.06) < 1e-9)
+        // The arrow's path includes its head, so its pen time is a little longer than the plain line's.
+        check("an arrow takes 0.16 s longer than its pen stroke and advances at pen + 0.10",
+              nat[2] - nat[3] > 0.16 && nat[2] - nat[3] < 0.24 && abs(adv[2] - (nat[2] - 0.06)) < 1e-9)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

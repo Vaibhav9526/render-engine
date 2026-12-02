@@ -28,6 +28,8 @@ public struct PacingConfig {
     public var gap = 0.12
     /// Never slow strokes down by more than this.
     public var maxSlowdown = 1.4
+    /// The pause between marks may stretch less than the marks themselves.
+    public var maxAdvanceSlowdown = 1.25
     /// Never squeeze strokes by more than this.
     public var minScale = 0.10
     /// Words per second assumed until real timing has been observed.
@@ -70,6 +72,8 @@ public struct PlannedMark {
     public var start: Double
     public var duration: Double
     public var natural: Double
+    /// How long after this mark starts the next one may start (the reference gives each kind its own, e.g. dots 0.06 s).
+    public var advance: Double
     public var started: Bool { start.isFinite }
 }
 
@@ -111,13 +115,17 @@ public final class Timeline {
     /// Bumped whenever any plan changes, so a renderer can tell a cached frame is stale.
     public private(set) var version = 0
 
-    public init(scene: Scene, naturalDurations: [[Double]], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
+    public init(scene: Scene, naturalDurations: [[Double]], advances: [[Double]] = [], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
         self.scene = scene
         self.pacing = pacing
         self.centers = centers
         self.legs = naturalDurations.map { Array(repeating: nil, count: $0.count) }
         self.observedWordsPerSecond = pacing.defaultWordsPerSecond
-        self.plans = naturalDurations.map { $0.map { PlannedMark(start: .infinity, duration: $0, natural: $0) } }
+        self.plans = naturalDurations.enumerated().map { i, row in
+            row.enumerated().map { k, d in
+                PlannedMark(start: .infinity, duration: d, natural: d, advance: (i < advances.count && k < advances[i].count) ? advances[i][k] : d * 0.7)
+            }
+        }
         self.beatStart = Array(repeating: .infinity, count: scene.beats.count)
         self.beatEnd = Array(repeating: .infinity, count: scene.beats.count)
         self.wordTimes = Array(repeating: [], count: scene.beats.count)
@@ -125,9 +133,11 @@ public final class Timeline {
 
     /// Add a beat while the scene is already playing (streamed from the model). Returns its index.
     @discardableResult
-    public func appendBeat(_ beat: Beat, naturals: [Double], centers newCenters: [Point?]) -> Int {
+    public func appendBeat(_ beat: Beat, naturals: [Double], advances: [Double]? = nil, centers newCenters: [Point?]) -> Int {
         scene.beats.append(beat)
-        plans.append(naturals.map { PlannedMark(start: .infinity, duration: $0, natural: $0) })
+        plans.append(naturals.enumerated().map { k, d in
+            PlannedMark(start: .infinity, duration: d, natural: d, advance: advances.flatMap { k < $0.count ? $0[k] : nil } ?? d * 0.7)
+        })
         legs.append(Array(repeating: nil, count: naturals.count))
         centers.append(newCenters)
         beatStart.append(.infinity)
@@ -207,7 +217,7 @@ public final class Timeline {
         var pending: [Int] = []
         for k in marks.indices {
             if plans[i][k].started, plans[i][k].start <= now {
-                cursor = max(cursor, plans[i][k].start + plans[i][k].duration + pacing.gap * 0.5)
+                cursor = max(cursor, plans[i][k].start + plans[i][k].advance)
             } else {
                 pending.append(k)
             }
@@ -215,8 +225,8 @@ public final class Timeline {
         guard !pending.isEmpty else { return }
 
         let end = beatEnd[i] - pacing.tail
-        let natural = pending.reduce(0.0) { $0 + plans[i][$1].natural }
-        let gaps = pacing.gap * Double(max(pending.count - 1, 0))
+        // Time the pending marks need at natural pace: every advance but the last, plus the last mark's own duration.
+        let need = pending.dropLast().reduce(0.0) { $0 + plans[i][$1].advance } + (pending.last.map { plans[i][$0].natural } ?? 0)
 
         // The guiding cursor must land on a mark before its ink starts; those holds come out of the phrase's time.
         var pos = chainOrigin(beat: i, before: pending[0])
@@ -232,7 +242,10 @@ public final class Timeline {
             pos = c
         }
         let available = max(end - cursor - holds.reduce(0, +), 0.05)
-        let scale = min(max(available / max(natural + gaps, 0.001), pacing.minScale), pacing.maxSlowdown)
+        let ratio = available / max(need, 0.001)
+        // Marks may slow down by up to 1.4x but the pauses between them by only 1.25x; both may be squeezed down to minScale.
+        let scale = min(max(ratio, pacing.minScale), pacing.maxSlowdown)
+        let advanceScale = min(max(ratio, pacing.minScale), pacing.maxAdvanceSlowdown)
 
         pos = chainOrigin(beat: i, before: pending[0])
         for (n, k) in pending.enumerated() {
@@ -248,7 +261,8 @@ public final class Timeline {
                 legs[i][k] = CursorLeg(from: pos ?? c + Point(-160, 120), to: c, depart: departAt, arrive: start)
                 pos = c
             }
-            cursor = start + plans[i][k].duration + pacing.gap * scale
+            plans[i][k].advance = plans[i][k].advance * advanceScale
+            cursor = start + plans[i][k].advance
         }
     }
 

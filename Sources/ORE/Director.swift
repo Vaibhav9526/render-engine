@@ -48,8 +48,8 @@ public final class Director: SpeechEvents {
     }
 
     /// A new beat arrived from the model. Compile it into the timeline and speak it when its turn comes.
-    public func appendBeat(_ b: Beat, naturals: [Double], centers: [Point?]) {
-        timeline.appendBeat(b, naturals: naturals, centers: centers)
+    public func appendBeat(_ b: Beat, naturals: [Double], advances: [Double]? = nil, centers: [Point?]) {
+        timeline.appendBeat(b, naturals: naturals, advances: advances, centers: centers)
         speech.prefetch(b.say)   // start fetching audio for every beat as soon as it exists, not one beat ahead
         onBeatAppended?()
         if waiting {

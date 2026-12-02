@@ -54,8 +54,8 @@ public final class LivePlayback {
 
     /// Queue one beat. The first call also puts the overlay on screen and starts speaking.
     public func append(_ beat: Beat) {
-        let (naturals, centers) = compiled.append(beat)
-        director.appendBeat(beat, naturals: naturals, centers: centers)
+        let (naturals, advances, centers) = compiled.append(beat)
+        director.appendBeat(beat, naturals: naturals, advances: advances, centers: centers)
         beatCount += 1
         if !started {
             started = true

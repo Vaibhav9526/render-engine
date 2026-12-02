@@ -23,6 +23,8 @@ public final class CompiledScene {
     public private(set) var scene: Scene
     fileprivate private(set) var paths: [[StrokePath?]] = []
     public private(set) var naturals: [[Double]] = []
+    /// Per-mark advance: how long after a mark starts the next may start (reference values per kind).
+    public private(set) var advances: [[Double]] = []
     /// Where the guiding cursor should land for each mark (nil: no stop, e.g. unparseable mark).
     public private(set) var centers: [[Point?]] = []
     private var markCounter = 0
@@ -34,51 +36,69 @@ public final class CompiledScene {
 
     /// Compile one more beat; returns its natural durations and cursor stops for the timeline.
     @discardableResult
-    public func append(_ beat: Beat) -> (naturals: [Double], centers: [Point?]) {
+    public func append(_ beat: Beat) -> (naturals: [Double], advances: [Double], centers: [Point?]) {
         var rowPaths: [StrokePath?] = []
         var rowNat: [Double] = []
+        var rowAdv: [Double] = []
         var rowCenters: [Point?] = []
         for mark in beat.marks {
             markCounter += 1
+            // Durations and advances follow the reference's per-kind values (how long a mark animates, and how long
+            // before the next one may start): text 0.4 + 0.015 s per character; arrow = pen + 0.16 / pen + 0.10;
+            // dot 0.25 / 0.06; card 0.45 / 0.3; 3D stage 0.35 / 0.12; everything else advances at 0.7x its duration.
+            let letters = Double(min(mark.text?.count ?? 0, 120))
             if let action = StageAction(rawValue: mark.do) {
                 // Pose, camera and label marks act on a 3D stage; they have no ink of their own.
                 rowPaths.append(nil)
                 rowCenters.append(nil)
-                rowNat.append(action.naturalDuration(mark))
+                let d = action.naturalDuration(mark)
+                rowNat.append(d)
+                rowAdv.append(action == .label3d ? 0.7 * (0.35 + 0.012 * letters) : d * 0.7)
                 continue
             }
             if let shape = PaperShape(mark) {
                 rowPaths.append(nil)
                 rowCenters.append(shape.center)
                 rowNat.append(shape.naturalDuration)
+                rowAdv.append(shape.kind == .dot ? 0.06 : shape.kind == .card ? 0.3 : shape.naturalDuration * 0.7)
                 continue
             }
             switch mark.do {
             case "text":
                 rowPaths.append(nil)
-                rowNat.append(min(max(0.25 + Double(mark.text?.count ?? 1) * 0.045, 0.4), 2.0))
+                rowNat.append(0.4 + 0.015 * letters)
+                rowAdv.append(0.7 * (0.35 + 0.012 * letters))
                 let size = Float(mark.size ?? 28)
                 rowCenters.append(mark.at.flatMap(Geometry.point).map { $0 + Point(Float(mark.text?.count ?? 1) * size * 0.25, size * 0.6) })
             case "stage3d":
                 rowPaths.append(nil)
-                rowNat.append(0.8)
+                rowNat.append(0.35)
+                rowAdv.append(0.12)
                 rowCenters.append(mark.rect.flatMap { $0.count == 4 ? Point(Float($0[0] + $0[2] / 2), Float($0[1] + $0[3] / 2)) : nil })
             default:
                 let path = Geometry.stroke(for: mark, index: markCounter)
                 rowPaths.append(path)
-                rowNat.append(mark.do == "highlight" ? 0.35 : path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
+                let pen = path.map { naturalPenDuration(length: $0.length) } ?? 0.3
+                if mark.do == "highlight" {
+                    rowNat.append(0.35); rowAdv.append(0.35 * 0.7)
+                } else if mark.do == "arrow" {
+                    rowNat.append(pen + 0.16); rowAdv.append(pen + 0.10)
+                } else {
+                    rowNat.append(pen); rowAdv.append(pen * 0.7)
+                }
                 rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
             }
         }
         scene.beats.append(beat)
         paths.append(rowPaths)
         naturals.append(rowNat)
+        advances.append(rowAdv)
         centers.append(rowCenters)
-        return (rowNat, rowCenters)
+        return (rowNat, rowAdv, rowCenters)
     }
 
     public func makeTimeline(pacing: PacingConfig = PacingConfig()) -> Timeline {
-        Timeline(scene: scene, naturalDurations: naturals, centers: centers, pacing: pacing)
+        Timeline(scene: scene, naturalDurations: naturals, advances: advances, centers: centers, pacing: pacing)
     }
 }
 
