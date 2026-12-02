@@ -10,20 +10,21 @@ public final class Assistant {
     private let sounds = SoundPlayer()
     private let mic = MicRecorder()
     private let agent: CodexAgent
+    private let server: CodexAppServer
+    private var playback: LivePlayback?
     private let transcriber: ElevenLabsTranscriber
     private let makeSpeech: (MediaClock) -> SpeechProvider
     private let hotkey = PushToTalk()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private var overlay: OverlayWindow?
-    private var director: Director?
     private var screenshot: URL?
     private var generation = 0
     public private(set) var state: State = .idle { didSet { statusItem.button?.title = "\(state.rawValue) ORE" } }
 
-    public init(device: MTLDevice, agent: CodexAgent, transcriber: ElevenLabsTranscriber,
+    public init(device: MTLDevice, agent: CodexAgent, server: CodexAppServer = CodexAppServer(), transcriber: ElevenLabsTranscriber,
                 speech: @escaping (MediaClock) -> SpeechProvider) {
         self.device = device
         self.agent = agent
+        self.server = server
         self.transcriber = transcriber
         self.makeSpeech = speech
     }
@@ -38,6 +39,8 @@ public final class Assistant {
         MicRecorder.requestPermission { ok in
             if !ok { FileHandle.standardError.write(Data("Microphone access denied: enable it in System Settings > Privacy.\n".utf8)) }
         }
+        // Start the app-server now so the first question does not pay for process and MCP start-up.
+        Task { try? await server.start() }
         hotkey.onPress = { [weak self] in self?.pressed() }
         hotkey.onRelease = { [weak self] in self?.released() }
         hotkey.start()
@@ -49,10 +52,8 @@ public final class Assistant {
     private func pressed() {
         // A new question interrupts whatever is being drawn or said.
         generation += 1
-        director?.stop()
-        overlay?.hide()
-        overlay = nil
-        director = nil
+        playback?.stop()
+        playback = nil
 
         state = .listening
         sounds.play(.listenStart)
@@ -80,40 +81,43 @@ public final class Assistant {
                 let question = try await transcriber.transcribe(wav: wav)
                 print("You: \(question)")
                 guard !question.isEmpty else { state = .idle; return }
-                let scene = try await agent.scene(for: question, canvas: canvas, screenshot: shot)
-                guard generation == mine else { return }
-                try present(scene)
+                try await answer(question, canvas: canvas, screenshot: shot, generation: mine)
             } catch {
                 fail("\(error)")
             }
         }
     }
 
+    /// Stream the answer: the first beat is drawn and spoken while the model is still writing the rest.
     @MainActor
-    private func present(_ scene: Scene) throws {
+    private func answer(_ question: String, canvas: SIMD2<Float>, screenshot: URL?, generation mine: Int) async throws {
         guard let screen = NSScreen.main else { throw EngineError("no screen") }
-        let compiled = CompiledScene(scene)
-        let timeline = compiled.makeTimeline()
-        let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
-        try renderer.prepare(scale: Float(screen.backingScaleFactor))
-        let overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
-        overlay.sounds = sounds
-        let director = Director(timeline: timeline, clock: clock, speech: makeSpeech(clock))
-        let mine = generation
-        director.onFinish = { [weak self] in
-            self?.sounds.play(.done)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                guard let self, self.generation == mine else { return }
-                self.overlay?.hide()
-                self.overlay = nil
-                self.state = .idle
-            }
+        let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: makeSpeech(clock), sounds: sounds)
+        live.onFinish = { [weak self] in
+            guard let self, self.generation == mine else { return }
+            self.playback?.hideOverlay()
+            self.playback = nil
+            self.state = .idle
         }
-        self.overlay = overlay
-        self.director = director
-        state = .speaking
-        overlay.show()
-        director.start()
+        playback = live
+        do {
+            let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot) { [weak self] beat in
+                guard let self, self.generation == mine else { return }
+                if live.beatCount == 0 { self.state = .speaking }
+                live.append(beat)
+            }
+            print(String(format: "first beat %.1fs, total %.1fs, %d beats", stats.timeToFirstBeat ?? -1, stats.total, stats.beats))
+            guard generation == mine else { return }
+            live.end()
+        } catch where live.beatCount == 0 && generation == mine {
+            // Streaming failed before anything was drawn: fall back to the one-shot path.
+            FileHandle.standardError.write(Data("streaming failed (\(error)); falling back to one-shot\n".utf8))
+            let scene = try await agent.scene(for: question, canvas: canvas, screenshot: screenshot)
+            guard generation == mine else { return }
+            state = .speaking
+            for beat in scene.beats { live.append(beat) }
+            live.end()
+        }
     }
 
     private func fail(_ message: String) {
