@@ -1,0 +1,54 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "This small function calculates an average. Let me walk through the key lines in the editor.",
+      "marks": [
+        { "do": "text", "at": [100, 64], "text": "average.js", "size": 34, "color": "#1b1b22" },
+        { "do": "rect", "at": [100, 110], "w": 600, "h": 400, "size": 3, "color": "#1b1b22" },
+        { "do": "text", "at": [112, 150], "text": "1", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 202], "text": "2", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 254], "text": "3", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 306], "text": "4", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 358], "text": "5", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 410], "text": "6", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [112, 462], "text": "7", "size": 24, "color": "#2d6cdf" },
+        { "do": "text", "at": [150, 150], "text": "function average(numbers) {", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 202], "text": "  let total = 0;", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 254], "text": "  for (const n of numbers) {", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 306], "text": "    total += n;", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 358], "text": "  }", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 410], "text": "  return total / numbers.length;", "size": 24, "color": "#1b1b22" },
+        { "do": "text", "at": [150, 462], "text": "}", "size": 24, "color": "#1b1b22" }
+      ]
+    },
+    {
+      "say": "First, the total starts at zero. That gives the loop a clean place to begin adding.",
+      "marks": [
+        { "do": "ellipse", "at": [249, 214], "rx": 120, "ry": 30, "size": 4, "color": "#e4572e", "atWord": 2 }
+      ]
+    },
+    {
+      "say": "The for loop visits each number in turn and adds it into the total, one step at a time.",
+      "marks": [
+        { "do": "underline", "pts": [[150, 288], [524, 290]], "size": 5, "color": "#2d6cdf", "atWord": 2 },
+        { "do": "arrow", "pts": [[690, 326], [480, 326]], "size": 4, "color": "#2d6cdf", "atWord": 9 }
+      ]
+    },
+    {
+      "say": "Then the return line divides that total by how many numbers there are.",
+      "marks": [
+        { "do": "underline", "pts": [[150, 444], [562, 446]], "size": 5, "color": "#e4572e", "atWord": 2 },
+        { "do": "ellipse", "at": [474, 422], "rx": 92, "ry": 30, "size": 4, "color": "#2a9d6f", "atWord": 8 }
+      ]
+    },
+    {
+      "say": "If the list is empty, that division is zero over zero, so the function returns NaN.",
+      "marks": [
+        { "do": "text", "at": [760, 200], "text": "Empty list?", "size": 34, "color": "#e4572e" },
+        { "do": "text", "at": [760, 246], "text": "0 divided by 0 gives NaN", "size": 24, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[800, 350], [572, 424]], "size": 4, "color": "#e4572e", "atWord": 3 }
+      ]
+    }
+  ]
+}

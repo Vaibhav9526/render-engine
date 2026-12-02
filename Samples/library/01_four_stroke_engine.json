@@ -1,0 +1,66 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "Almost every petrol car runs on the same four stroke cycle. Watch the piston and valves as the engine turns.",
+      "marks": [
+        { "do": "text", "at": [80, 80], "text": "Four stroke engine", "size": 52, "color": "#1b1b22" },
+        { "do": "underline", "pts": [[80, 144], [560, 148]], "size": 5, "color": "#e4572e" },
+        {
+          "do": "stage3d",
+          "rect": [760, 170, 600, 600],
+          "atWord": 10,
+          "camera": { "distance": 5.0, "height": 1.4, "orbit": 0.25 },
+          "parts": [
+            { "kind": "cylinder", "pos": [0, 0.3, 0], "scale": [0.9, 1.5, 0.9], "color": "#1b1b22" },
+            { "kind": "sphere", "pos": [0, 0.7, 0], "scale": [0.5, 0.5, 0.5], "color": "#2d6cdf", "delay": 0.2, "bob": 0.05 },
+            { "kind": "box", "pos": [0.45, 0.0, 0], "scale": [0.12, 0.9, 0.12], "rot": [0, 0, 0.5], "color": "#1b1b22", "delay": 0.3 },
+            { "kind": "gear", "pos": [0.35, -0.9, 0], "scale": [0.7, 0.7, 0.7], "rot": [1.5708, 0, 0], "color": "#2a9d6f", "spin": [0, 0, 1.2], "delay": 0.4 },
+            { "kind": "torus", "pos": [1.1, -0.9, 0], "scale": [0.9, 0.9, 0.9], "rot": [0, 1.5708, 0], "color": "#2a9d6f", "spin": [0, 0.8, 0], "delay": 0.5 },
+            { "kind": "cone", "pos": [-0.5, 1.9, 0], "scale": [0.25, 0.4, 0.25], "color": "#e4572e", "delay": 0.6 },
+            { "kind": "box", "pos": [-0.95, 1.2, 0], "scale": [0.2, 0.5, 0.2], "color": "#FFE066", "delay": 0.7 },
+            { "kind": "cylinder", "pos": [1.25, 0.9, 0], "scale": [0.2, 0.8, 0.2], "color": "#e4572e", "delay": 0.8 }
+          ]
+        }
+      ]
+    },
+    {
+      "say": "First comes intake. The piston drops and the inlet valve opens, pulling in a mix of air and fuel.",
+      "marks": [
+        { "do": "highlight", "at": [70, 226], "w": 470, "h": 64, "color": "#FFE066" },
+        { "do": "text", "at": [90, 236], "text": "1 Intake", "size": 40, "color": "#2d6cdf" },
+        { "do": "text", "at": [90, 296], "text": "Air and fuel enter", "size": 26, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[540, 268], [740, 268]], "size": 4, "color": "#2d6cdf", "atWord": 8 }
+      ]
+    },
+    {
+      "say": "Next the piston rises and squeezes the mix, which makes it hot and ready to ignite.",
+      "marks": [
+        { "do": "highlight", "at": [70, 346], "w": 470, "h": 64, "color": "#FFE066" },
+        { "do": "text", "at": [90, 356], "text": "2 Compression", "size": 40, "color": "#2d6cdf" },
+        { "do": "text", "at": [90, 416], "text": "Mix is squeezed tight", "size": 26, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[540, 388], [740, 388]], "size": 4, "color": "#2d6cdf", "atWord": 2 }
+      ]
+    },
+    {
+      "say": "Then the spark plug fires and the burning fuel pushes the piston down with force. This is the power stroke.",
+      "marks": [
+        { "do": "highlight", "at": [70, 466], "w": 470, "h": 64, "color": "#FFE066" },
+        { "do": "text", "at": [90, 476], "text": "3 Power", "size": 40, "color": "#e4572e" },
+        { "do": "text", "at": [90, 536], "text": "Spark ignites fuel", "size": 26, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[540, 508], [740, 508]], "size": 4, "color": "#e4572e", "atWord": 6 }
+      ]
+    },
+    {
+      "say": "Last, the exhaust valve opens to push out the burnt gas, and the whole cycle begins again.",
+      "marks": [
+        { "do": "highlight", "at": [70, 586], "w": 470, "h": 64, "color": "#FFE066" },
+        { "do": "text", "at": [90, 596], "text": "4 Exhaust", "size": 40, "color": "#2a9d6f" },
+        { "do": "text", "at": [90, 656], "text": "Burnt gas leaves", "size": 26, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[540, 628], [740, 628]], "size": 4, "color": "#2a9d6f", "atWord": 4 },
+        { "do": "arrow", "pts": [[40, 700], [40, 240]], "size": 3, "color": "#1b1b22", "atWord": 10 },
+        { "do": "text", "at": [90, 730], "text": "The cycle repeats", "size": 26, "color": "#1b1b22", "atWord": 10 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "Every simple circuit needs a power source, a complete loop, and something that uses energy.",
+      "marks": [
+        { "do": "text", "at": [80, 70], "text": "Simple circuit", "size": 52, "color": "#1b1b22" },
+        { "do": "line", "pts": [[262, 380], [338, 380]], "size": 7, "color": "#1b1b22" },
+        { "do": "line", "pts": [[280, 404], [320, 404]], "size": 12, "color": "#1b1b22" },
+        { "do": "text", "at": [348, 352], "text": "+", "size": 30, "color": "#e4572e" },
+        { "do": "text", "at": [80, 350], "text": "9 V battery", "size": 28, "color": "#1b1b22" }
+      ]
+    },
+    {
+      "say": "The battery pushes current around the loop, leaving from its positive terminal first.",
+      "marks": [
+        { "do": "line", "pts": [[300, 300], [300, 380]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[300, 404], [300, 700]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[300, 300], [540, 300]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[720, 300], [1000, 300]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[1000, 300], [1000, 464]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[1000, 536], [1000, 700]], "size": 5, "color": "#1b1b22" },
+        { "do": "line", "pts": [[300, 700], [1000, 700]], "size": 5, "color": "#1b1b22" },
+        { "do": "arrow", "pts": [[360, 300], [440, 300]], "size": 5, "color": "#e4572e", "atWord": 3 },
+        { "do": "arrow", "pts": [[560, 700], [420, 700]], "size": 5, "color": "#e4572e", "atWord": 8 },
+        { "do": "text", "at": [440, 735], "text": "Current flows", "size": 28, "color": "#e4572e", "atWord": 3 }
+      ]
+    },
+    {
+      "say": "The resistor slows the flow, so the current stays safe for the LED that follows.",
+      "marks": [
+        { "do": "highlight", "at": [520, 250], "w": 220, "h": 90, "color": "#FFE066" },
+        { "do": "line", "pts": [[540, 300], [565, 270], [595, 330], [625, 270], [655, 330], [685, 270], [720, 300]], "size": 5, "color": "#1b1b22" },
+        { "do": "text", "at": [580, 212], "text": "Resistor", "size": 28, "color": "#1b1b22" }
+      ]
+    },
+    {
+      "say": "The LED lights up when current passes through it, glowing red as energy escapes as light.",
+      "marks": [
+        { "do": "circle", "at": [1000, 500], "r": 36, "size": 5, "color": "#e4572e" },
+        { "do": "arrow", "pts": [[1050, 445], [1100, 395]], "size": 4, "color": "#e4572e", "atWord": 4 },
+        { "do": "arrow", "pts": [[1055, 480], [1110, 450]], "size": 4, "color": "#e4572e", "atWord": 4 },
+        { "do": "text", "at": [1130, 490], "text": "LED", "size": 30, "color": "#e4572e", "atWord": 4 }
+      ]
+    }
+  ]
+}
