@@ -1,15 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024" role="img" aria-labelledby="title">
   <title id="title">zapi macOS app icon</title>
   <defs>
-    <linearGradient id="tile" x1="14%" y1="0%" x2="85%" y2="100%">
-      <stop stop-color="#346ce7"/>
-      <stop offset=".48" stop-color="#234cba"/>
-      <stop offset="1" stop-color="#16275e"/>
+    <linearGradient id="porcelain" x1="0%" y1="0%" x2="82%" y2="100%">
+      <stop stop-color="#fff"/>
+      <stop offset=".6" stop-color="#faf9f7"/>
+      <stop offset="1" stop-color="#eae7e2"/>
     </linearGradient>
+    <linearGradient id="ink" x1="20%" y1="0%" x2="77%" y2="100%">
+      <stop stop-color="#414149"/>
+      <stop offset=".52" stop-color="#24242a"/>
+      <stop offset="1" stop-color="#17171b"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
   </defs>
-  <path d="M128 12C177 12 206 12 225 31C244 50 244 79 244 128S244 206 225 225C206 244 177 244 128 244S50 244 31 225C12 206 12 177 12 128S12 50 31 31C50 12 79 12 128 12Z" fill="url(#tile)" stroke="#7c9af0" stroke-width="1.2"/>
-  <path d="M62 78H171Q179 78 173 84L77 171Q69 178 80 178H166"
-        fill="none" stroke="#fbf7ee" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M166 164.5H185Q189 164.5 192 167L204 176Q207 178 204 180L192 189Q189 191.5 185 191.5H166Z"
-        fill="#e4572e"/>
+  <path d="M128 12C177 12 206 12 225 31C244 50 244 79 244 128S244 206 225 225C206 244 177 244 128 244S50 244 31 225C12 206 12 177 12 128S12 50 31 31C50 12 79 12 128 12Z" fill="url(#porcelain)" stroke="#dcd8d2" stroke-width="1"/>
+  <g transform="translate(0 8)">
+    <path d="M46 145C43 118 55 98 75 86C67 71 66 54 76 49C86 44 102 55 111 74C122 71 135 72 145 74C151 50 167 33 181 38C194 43 190 68 181 90C201 102 213 121 213 145C213 179 189 201 153 201H104C72 201 49 180 46 145Z
+            M102 137C99 128 101 120 107 118C113 116 119 122 122 130C124 139 122 146 116 148C110 150 105 146 102 137Z
+            M143 128C140 119 142 111 148 109C154 107 160 113 163 121C165 130 163 137 157 139C151 141 146 137 143 128Z
+            M127 157Q132 160 136 154Q138 151 141 153Q144 155 141 159Q134 168 125 163Q121 161 123 158Q125 156 127 157Z"
+          fill="#25252a" fill-rule="evenodd" opacity=".22" filter="url(#shadow)"/>
+  </g>
+  <path d="M46 145C43 118 55 98 75 86C67 71 66 54 76 49C86 44 102 55 111 74C122 71 135 72 145 74C151 50 167 33 181 38C194 43 190 68 181 90C201 102 213 121 213 145C213 179 189 201 153 201H104C72 201 49 180 46 145Z
+          M102 137C99 128 101 120 107 118C113 116 119 122 122 130C124 139 122 146 116 148C110 150 105 146 102 137Z
+          M143 128C140 119 142 111 148 109C154 107 160 113 163 121C165 130 163 137 157 139C151 141 146 137 143 128Z
+          M127 157Q132 160 136 154Q138 151 141 153Q144 155 141 159Q134 168 125 163Q121 161 123 158Q125 156 127 157Z"
+        fill="url(#ink)" fill-rule="evenodd" stroke="#1b1b22" stroke-width=".75"/>
 </svg>
