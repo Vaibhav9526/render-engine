@@ -1,5 +1,6 @@
 import Foundation
 import ORE
+import simd
 
 private func scene(words: Int, marks: Int) -> Scene {
     let text = Array(repeating: "word", count: words).joined(separator: " ")
@@ -149,6 +150,44 @@ func runSelfTests() -> Bool {
         let none = tl.marksStarting(after: 100, through: 200)
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
+    }
+    do {
+        let v = StudioViewport(rect: SIMD4(-50, 25, 100, 100), offset: .zero, scale: 2,
+                               targetWidth: 300, targetHeight: 150)
+        check("studio viewport clips in target pixels and preserves the visible projection",
+              v?.x == 0 && v?.y == 50 && v?.width == 100 && v?.height == 100
+              && v.map { $0.crop * SIMD4<Float>(0, 0, 0.5, 1) } == SIMD4(-1, -1, 0.5, 1))
+        let invisible = StudioViewport(rect: SIMD4(-200, 0, 100, 100), offset: .zero, scale: 1,
+                                       targetWidth: 300, targetHeight: 150)
+        check("fully clipped stages allocate no viewport", invisible == nil)
+        let shadow = StudioShadowFrame(center: SIMD3(2, 1, -3), radius: 2, ground: -1)
+        let center = shadow.viewProjection * SIMD4<Float>(2, 1, -3, 1)
+        let covered = [-1 as Float, 1].allSatisfy { x in
+            [-1 as Float, 1].allSatisfy { z in
+                let p = shadow.viewProjection * SIMD4(2 + x * shadow.ground.w, -1, -3 + z * shadow.ground.w, 1)
+                return abs(p.x) <= 1 && abs(p.y) <= 1 && (0...1).contains(p.z)
+            }
+        }
+        check("studio light frustum centers the scene and covers the ground",
+              simd_distance(center, SIMD4(0, 0, 0.5, 1)) < 1e-5 && covered)
+    }
+    do {
+        // Perspective looking down -Z with the left quarter of the viewport cropped.
+        let clipped = StudioViewport(rect: SIMD4(-30, 0, 120, 100), offset: .zero, scale: 1,
+                                     targetWidth: 200, targetHeight: 100)!
+        let projection = float4x4(columns: (SIMD4(2, 0, 0, 0), SIMD4(0, 2, 0, 0),
+                                            SIMD4(0, 0, -1.01, -1), SIMD4(0, 0, -0.101, 0)))
+        let vp = clipped.crop * projection
+        let eye = SIMD3<Float>(1, 2, 3)
+        var view = matrix_identity_float4x4
+        view.columns.3 = SIMD4(-eye, 1)
+        let rays = StudioCameraRays(viewProjection: vp * view, eye: eye, forward: SIMD3(0, 0, -1))
+        let u: Float = 0.17, v: Float = 0.65, z: Float = 4
+        let p = eye + (rays.origin + u * rays.x + v * rays.y) * z
+        let clip = vp * view * SIMD4(p, 1)
+        let xy = SIMD2(clip.x, clip.y) / clip.w
+        check("studio rays recover camera-forward depth and pixel coordinates after viewport clipping",
+              abs((eye.z - p.z) - z) < 1e-5 && simd_distance(xy, SIMD2(2 * u - 1, 1 - 2 * v)) < 1e-4)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
