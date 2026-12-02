@@ -12,6 +12,9 @@ public final class OverlayWindow {
     private var link: CADisplayLink?
     /// Session time zero on the shared clock; set when the scene starts.
     public var origin: Double = 0
+    /// When set, a pen scratch plays as each stroke starts.
+    public var sounds: SoundPlayer?
+    private var lastTime = -Double.infinity
 
     public init(screen: NSScreen, renderer: Renderer, clock: MediaClock, level: NSWindow.Level = .screenSaver) {
         self.renderer = renderer
@@ -59,6 +62,13 @@ public final class OverlayWindow {
     @objc private func tick(_ l: CADisplayLink) {
         // Render for the moment this frame will be on screen, not the moment we are called.
         let time = l.targetTimestamp - origin
+        if let sounds {
+            // Sound is heard now, ink is seen at targetTimestamp: delay the sound by the same amount.
+            for m in renderer.timeline.marksStarting(after: lastTime, through: time) where m.duration > 0.12 {
+                sounds.penScratch(duration: m.duration * 0.9)
+            }
+        }
+        lastTime = time
         guard let drawable = metalLayer.nextDrawable() else { return }
         let size = metalLayer.bounds.size
         let scale = Float(metalLayer.contentsScale)

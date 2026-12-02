@@ -254,6 +254,17 @@ public final class Timeline {
         return nil
     }
 
+    /// Marks whose ink starts in `(from, to]`, with their planned duration. Drives pen sounds.
+    public func marksStarting(after from: Double, through to: Double) -> [(beat: Int, mark: Int, duration: Double)] {
+        var out: [(Int, Int, Double)] = []
+        for i in plans.indices {
+            for k in plans[i].indices where plans[i][k].started && plans[i][k].start > from && plans[i][k].start <= to {
+                out.append((i, k, plans[i][k].duration))
+            }
+        }
+        return out
+    }
+
     /// The cursor's state at session time `t`, or nil before it first appears.
     public func cursorState(at t: Double) -> CursorState? {
         var found: (Int, Int, CursorLeg)?
