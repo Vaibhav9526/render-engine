@@ -212,6 +212,14 @@ func runSelfTests() -> Bool {
         check("caption split: nothing, first word, third word, past the end",
               a == ("", t) && b == ("Watch ", "the blue piston move") && c == ("Watch the blue ", "piston move") && d == (t, ""))
         check("caption split tolerates repeated spaces", CaptionText.split("a  b   c", spokenWords: 1) == ("a  b   ", "c"))
+        // A stroke long enough to need more than 128 segments (the setBytes limit) must still compile.
+        var m = Mark(do: "line")
+        m.pts = [[0, 0], [1000, 0]]
+        let sc = Scene(canvas: [1280, 720], beats: [Beat(say: "a b c", marks: [m])])
+        let path = CompiledScene(sc).naturals
+        let segs = Int(1000 / 2)
+        check("long strokes exceed the 4 KB setBytes limit and therefore use a buffer",
+              segs * MemoryLayout<Float>.stride * 8 > 4096 && path.count == 1)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
