@@ -13,19 +13,19 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 |---|---|---|
 | Hand-drawn ink with taper, pressure, bowed lines | Done | Felt-pen model from the spec |
 | GPU stroke reveal (one uniform animates a stroke) | Done | Time-map technique |
-| Contrast halo and backdrop-adaptive ink | Done | Uses a screenshot luminance grid; the reference also uses native luminance callbacks |
+| Contrast halo and backdrop-adaptive ink | Partial | Halo is done. Adaptive ink is proven offscreen from a background colour and unit tests; it has not been seen with a live screenshot backdrop |
 | Paper cards, grid/dot/plain boards, tinted headers | Done | Ported from the Codex branch |
 | Wash fill, pencil grain, highlight swipe | Done | Inks follow the spec's filter contract; exact noise is not byte-identical |
 | Handwriting font | Done | Patrick Hand and Barlow (OFL) |
 | Voice synchronised to strokes | Partial | Phrase-level fitting plus word-exact ElevenLabs timestamps. Streams audio (starts on the first chunk), falls back audibly to the system voice with an on-screen notice, never stalls (watchdog) and flushes undrawn marks. Verified with a live `diagnose-voice` run on one machine; not yet measured for audible sync error, and the reference's realtime-websocket path is not replicated |
 | Pointing without drawing | Partial | A `point` mark sends the cursor to a spot and draws short red ticks beside it, as seen in the reference's demo video; the reference's native click-target pill and landing animation are not replicated |
 | Guiding cursor flying to marks | Partial | Flight gate and arc match the spec; the cursor art is original |
-| 3D studio: shadows, SSAO, outlines, AgX | Done | Codex-written, hand-merged; one known ground-shadow artefact (see below) |
-| 3D labels, motion marks, camera moves | **Missing** | Branch exists (PR #36) written against the old renderer; not ported |
-| Live captions | Done | Original; the reference app shows subtitles |
+| 3D studio: shadows, SSAO, outlines, AgX | Partial | Codex-written, hand-merged. Known defects: shadows look detached from the parts, label leader lines cross the models, and there is no per-part contact shadow |
+| 3D labels, motion marks, camera moves | Partial | Ported onto the studio renderer (poses, parenting, camera moves, leader labels). Leader routing does not avoid parts; stage fade-in is not implemented |
+| Live captions | Addition | Not parity: the reference's own drawing code calls its subtitles "debug subtitles". ORE shows them as a feature |
 | Notch-style status pill | Partial | Pill with listening/thinking/speaking; the reference app has notch tabs, a drive state and home space |
-| Hold-to-talk, mic, screenshot, STT, TTS | Done (untested live) | Needs microphone, input-monitoring and screen-recording permission and an ElevenLabs key |
-| Sounds: listen, done, error, pen | Partial | Synthesised and original; not matched by ear |
+| Hold-to-talk, mic, screenshot, STT, TTS | Partial | Implemented and unit-tested; the full spoken loop has only been checked in pieces (a live voice stream and a silent playback test), never end to end by the author. Needs microphone, input-monitoring (optional) and screen-recording permission and an ElevenLabs key |
+| Sounds: listen, done, error, pen, whoosh, card, pop, notch | Partial | Nine effects generated with ElevenLabs sound effects (one take each) and wired to events; not matched by ear to the reference, which ships 20+ and derives pen sound from the pen's real speed |
 | Permissions onboarding | Partial | Checklist only; the reference app has a guided drawn onboarding tour |
 
 ## Not built (present in the reference app)
@@ -58,3 +58,13 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 The spec in [`clicky-rendering-spec.md`](clicky-rendering-spec.md) covers rendering and timing only. Everything in the
 "Not built" table would need its own investigation and spec before it could be reproduced; none of it is covered by the
 work so far.
+
+## Reference features reported by a review of the reference's drawing code that ORE does not have
+These come from a reviewer's reading of the reference's JavaScript; I have not independently re-checked each one. ORE's mark kinds are:
+text, line, underline, curve, circle, ellipse, rect, highlight, arrow, point, card, fill, dot, stage3d and the stage motion and label marks.
+- Erase and undo (marks leave with the pen running backwards, everything else fades out).
+- Marquee frames (a selection drawn open) and the tinted outlines around real controls.
+- Tape, sticky, clipping and polaroid card styles; window-style cards with a title bar and close control.
+- Photo marks, molecule scenes, sound accents (tada, ding, nope, stamp, sparkle, whoosh, boing, page turn).
+- Drawings continued across turns, and "next question" pills.
+- Stage and photo fade-ins (0.35 s and 0.5 s, ease-out), the card spring settle, cursor landing and the click ripple (native code, no numbers available).

@@ -1,4 +1,5 @@
 import Foundation
+import CoreText
 
 public enum SceneParseError: Error, CustomStringConvertible {
     case noJSON
@@ -48,6 +49,7 @@ public enum SceneValidator {
         scene.canvas = [Double(canvas.x), Double(canvas.y)]
         scene.beats = scene.beats.compactMap { clean($0, canvas: canvas) }
         guard !scene.beats.isEmpty else { throw SceneParseError.empty }
+        scene.beats = fitCardsAcrossBeats(scene.beats, canvas: canvas)
         return scene
     }
 
@@ -85,7 +87,9 @@ public enum SceneValidator {
             }
             marks.append(m)
         }
-        return Beat(say: say, marks: fitCards(snapArrows(expandPoints(marks)), canvas: canvas))
+        // Cards are fitted by `fitCardsAcrossBeats` once the whole scene is known: while streaming, a card drawn in an early
+        // beat is filled by later beats, so shrinking it to its own beat would leave the rest spilling out.
+        return Beat(say: say, marks: snapArrows(expandPoints(marks)))
     }
 
     /// `point` means "look here" without drawing on the target: the cursor goes there and a few short red tick marks appear
@@ -93,7 +97,11 @@ public enum SceneValidator {
     public static func expandPoints(_ marks: [Mark]) -> [Mark] {
         marks.flatMap { m -> [Mark] in
             guard m.do == "point", let at = m.at, at.count >= 2 else { return [m] }
-            return (0..<4).map { i in
+            // An invisible stop on the target itself, so the cursor tip lands on it; the ticks sit beside it.
+            var stop = Mark(do: "dot")
+            stop.at = at; stop.r = 1; stop.alpha = 0; stop.halo = false
+            stop.atWord = m.atWord
+            let ticks: [Mark] = (0..<4).map { i in
                 var t = Mark(do: "line")
                 let x = at[0] + 18 + Double(i) * 7, y = at[1] + 14
                 t.pts = [[x, y + 10], [x + 5, y]]
@@ -102,9 +110,9 @@ public enum SceneValidator {
                 t.taper = false
                 t.halo = false
                 t.wobble = 0.3
-                t.atWord = i == 0 ? m.atWord : nil
                 return t
             }
+            return [stop] + ticks
         }
     }
 
@@ -117,17 +125,23 @@ public enum SceneValidator {
             return (dx * dx + dy * dy).squareRoot()
         }
         let targets: [(Int, (Double, Double, Double, Double))] = marks.enumerated().compactMap { i, m in
-            guard ["text", "circle", "ellipse", "rect", "dot", "stage3d", "highlight"].contains(m.do), let e = extent(m) else { return nil }
+            guard ["text", "circle", "ellipse", "rect", "dot", "highlight"].contains(m.do), let e = extent(m) else { return nil }
             return (i, e)
         }
         for (i, m) in marks.enumerated() where m.do == "arrow" {
             guard var pts = m.pts, pts.count >= 2, pts[0].count >= 2, pts[pts.count - 1].count >= 2 else { continue }
             let tail = (pts[0][0], pts[0][1]), tip = (pts[pts.count - 1][0], pts[pts.count - 1][1])
             let source = targets.min { dist(tail, $0.1) < dist(tail, $1.1) }.flatMap { dist(tail, $0.1) < 80 ? $0.0 : nil }
-            let candidates = targets.filter { $0.0 != source }
+            let dirX = tip.0 - tail.0, dirY = tip.1 - tail.1
+            // Only targets the arrow is heading towards (not behind it), and never the mark it starts from.
+            let candidates = targets.filter { t in
+                guard t.0 != source else { return false }
+                let cx = (t.1.0 + t.1.2) / 2 - tip.0, cy = (t.1.1 + t.1.3) / 2 - tip.1
+                return dirX * cx + dirY * cy > 0
+            }
             guard let best = candidates.min(by: { dist(tip, $0.1) < dist(tip, $1.1) }) else { continue }
             let d = dist(tip, best.1)
-            guard d > 24, d < 260 else { continue }                     // already touching, or nothing sensible to point at
+            guard d > 24, d < 60 else { continue }                      // already touching, or too far to be a slip of the pen
             // Move the tip to the target's nearest edge point, backed off 8 pt along the arrow's direction.
             let nx = min(max(tip.0, best.1.0), best.1.2), ny = min(max(tip.1, best.1.1), best.1.3)
             let vx = nx - tail.0, vy = ny - tail.1, len = (vx * vx + vy * vy).squareRoot()
@@ -145,13 +159,47 @@ public enum SceneValidator {
         if let r = m.rect, r.count == 4 { xs += [r[0], r[0] + r[2]]; ys += [r[1], r[1] + r[3]] }
         else if let at = m.at, at.count >= 2 {
             let rx = m.rx ?? m.r ?? 0, ry = m.ry ?? m.r ?? 0
-            let w = m.w ?? (m.do == "text" ? Double(m.text?.count ?? 1) * (m.size ?? 28) * 0.5 : 0)
+            let w = m.w ?? (m.do == "text" ? textWidth(m.text ?? "", size: m.size ?? 28, font: m.font) : 0)
             let h = m.h ?? (m.do == "text" ? (m.size ?? 28) * 1.2 : 0)
             if m.do == "circle" || m.do == "ellipse" || m.do == "dot" { xs += [at[0] - rx, at[0] + rx]; ys += [at[1] - ry, at[1] + ry] }
             else { xs += [at[0], at[0] + w]; ys += [at[1], at[1] + h] }
         }
         guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return nil }
         return (x0, y0, x1, y1)
+    }
+
+    /// Measured width of a line of text in the font it will be drawn in (CoreText), not a guess per character.
+    static func textWidth(_ text: String, size: Double, font: String?) -> Double {
+        Fonts.ensureRegistered()
+        let f = CTFontCreateWithName((font ?? Fonts.handwriting) as CFString, CGFloat(size), nil)
+        let attrs = [NSAttributedString.Key(kCTFontAttributeName as String): f]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        return Double(CTLineGetTypographicBounds(line, nil, nil, nil)) + 8
+    }
+
+    /// Fit cards once the whole scene is known: a card's content is every later (or same-beat) mark that starts inside it.
+    public static func fitCardsAcrossBeats(_ beats: [Beat], canvas: SIMD2<Float>) -> [Beat] {
+        var out = beats
+        for (bi, beat) in beats.enumerated() {
+            for (ci, card) in beat.marks.enumerated() where card.do == "card" {
+                guard let r = card.rect, r.count == 4 else { continue }
+                let (cx0, cy0, cx1, cy1) = (r[0], r[1], r[0] + r[2], r[1] + r[3])
+                var u: (Double, Double, Double, Double)?
+                for bj in bi..<beats.count {
+                    for (mj, m) in beats[bj].marks.enumerated() where m.do != "card" && !(bj == bi && mj == ci) {
+                        guard let e = extent(m), e.0 >= cx0 - 4, e.1 >= cy0 - 4, e.0 <= cx1, e.1 <= cy1 else { continue }
+                        let c = (e.0, e.1, min(e.2, cx1), min(e.3, cy1))
+                        u = u.map { (min($0.0, c.0), min($0.1, c.1), max($0.2, c.2), max($0.3, c.3)) } ?? c
+                    }
+                }
+                guard let u else { continue }
+                let nx0 = max(cx0, u.0 - 32), ny0 = max(cy0, u.1 - 28 - 24)
+                let nx1 = min(cx1, max(u.2 + 32, nx0 + 280)), ny1 = min(cy1, max(u.3 + 32, ny0 + 180))
+                guard (nx1 - nx0) * (ny1 - ny0) * 1.6 < r[2] * r[3] else { continue }
+                out[bi].marks[ci].rect = [nx0, ny0, nx1 - nx0, ny1 - ny0]
+            }
+        }
+        return out
     }
 
     /// A card much bigger than what is drawn on it looks empty. Shrink it to its content (marks of the same beat that lie

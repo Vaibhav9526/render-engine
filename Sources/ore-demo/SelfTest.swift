@@ -465,17 +465,40 @@ func runSelfTests() -> Bool {
     do {
         var pt = Mark(do: "point"); pt.at = [100, 100]; pt.atWord = 3
         let ex = SceneValidator.expandPoints([pt])
-        check("a point mark becomes four short red ticks, the first pinned to the word",
-              ex.count == 4 && ex.allSatisfy { $0.do == "line" && $0.color == "#e4572e" } && ex[0].atWord == 3 && ex[1].atWord == nil)
+        check("a point mark becomes an invisible stop on the target plus four red ticks, pinned to the word",
+              ex.count == 5 && ex[0].do == "dot" && ex[0].alpha == 0 && ex[0].at == [100, 100] && ex[0].atWord == 3
+              && ex.dropFirst().allSatisfy { $0.do == "line" && $0.color == "#e4572e" && $0.atWord == nil })
         var label = Mark(do: "text"); label.at = [100, 100]; label.text = "start"; label.size = 28
-        var ring = Mark(do: "circle"); ring.at = [600, 400]; ring.r = 40
-        var arrow = Mark(do: "arrow"); arrow.pts = [[190, 110], [380, 260]]   // tail by the label, tip in empty space
+        var ring = Mark(do: "circle"); ring.at = [430, 300]; ring.r = 40
+        var arrow = Mark(do: "arrow"); arrow.pts = [[190, 110], [340, 260]]   // tail by the label, tip just short of the ring
         let snapped = SceneValidator.snapArrows([label, ring, arrow])
         let tip = snapped[2].pts?.last ?? [0, 0]
-        let distToRing = ((tip[0] - 600) * (tip[0] - 600) + (tip[1] - 400) * (tip[1] - 400)).squareRoot()
-        check("an arrow tip in empty space is moved to the nearest target, not back to the arrow's own source", distToRing < 70 && distToRing > 30)
-        var near = Mark(do: "arrow"); near.pts = [[190, 110], [570, 380]]    // already touching the ring
-        check("an arrow that already reaches its target is left alone", SceneValidator.snapArrows([label, ring, near])[2].pts?.last == [570, 380])
+        let distToRing = ((tip[0] - 430) * (tip[0] - 430) + (tip[1] - 300) * (tip[1] - 300)).squareRoot()
+        check("an arrow tip that falls just short is moved to the target ahead of it, not back to its own source", distToRing < 70 && distToRing > 30)
+        var near = Mark(do: "arrow"); near.pts = [[190, 110], [395, 270]]    // already touching the ring
+        check("an arrow that already reaches its target is left alone", SceneValidator.snapArrows([label, ring, near])[2].pts?.last == [395, 270])
+        var far = Mark(do: "arrow"); far.pts = [[190, 110], [250, 150]]      // an intentional 'next' arrow, target far away
+        check("an arrow far from any target is not redirected", SceneValidator.snapArrows([label, ring, far])[2].pts?.last == [250, 150])
+        var stage = Mark(do: "stage3d"); stage.rect = [300, 240, 200, 200]
+        var toStage = Mark(do: "arrow"); toStage.pts = [[190, 110], [260, 215]]
+        check("arrows are never snapped onto a 3D stage's rectangle", SceneValidator.snapArrows([label, stage, toStage])[2].pts?.last == [260, 215])
+    }
+    do {
+        // R1: refitting on every spoken word must not compound the advance scale.
+        let sc = Scene(canvas: [100, 100], beats: [Beat(say: String(repeating: "word ", count: 14), marks: (0..<4).map { _ in Mark(do: "line") })])
+        let tl = Timeline(scene: sc, naturalDurations: [[0.4, 0.4, 0.4, 0.4]], advances: [[0.3, 0.3, 0.3, 0.3]])
+        tl.beginBeat(0, at: 0)
+        for w in 0..<14 { tl.wordSpoken(beat: 0, index: w, at: 0.05 * Double(w)) }
+        check("repeated refits keep each advance within 1.25x of its natural value",
+              tl.plans[0].allSatisfy { $0.advance <= $0.naturalAdvance * 1.25 + 1e-9 && $0.advance > 0 })
+        // R2: a card filled by a later beat must not shrink to its own beat's contents.
+        var card = Mark(do: "card"); card.rect = [100, 100, 600, 600]
+        var title = Mark(do: "text"); title.at = [130, 130]; title.text = "Title"
+        var later = Mark(do: "text"); later.at = [500, 600]; later.text = "Added later"
+        let beats = [Beat(say: "one", marks: [card, title]), Beat(say: "two", marks: [later])]
+        let fitted = SceneValidator.fitCardsAcrossBeats(beats, canvas: SIMD2(1440, 900))
+        let r = fitted[0].marks[0].rect ?? []
+        check("a card drawn early is fitted to content from later beats too", r.count == 4 && r[0] + r[2] >= 500 && r[1] + r[3] >= 600)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
