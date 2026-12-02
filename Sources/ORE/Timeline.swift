@@ -1,0 +1,188 @@
+import Foundation
+import QuartzCore
+
+/// Shared monotonic clock. Audio start events, the display link and the timeline all read this one clock.
+public protocol MediaClock: AnyObject {
+    func now() -> Double
+}
+
+public final class SystemClock: MediaClock {
+    public init() {}
+    public func now() -> Double { CACurrentMediaTime() }
+}
+
+public final class ManualClock: MediaClock {
+    public var time: Double = 0
+    public init() {}
+    public func now() -> Double { time }
+}
+
+/// Tunables for fitting strokes into a spoken phrase.
+public struct PacingConfig {
+    /// Strokes may not start before this long after the phrase starts.
+    public var lead = 0.08
+    /// Strokes should be finished this long before the phrase ends.
+    public var tail = 0.12
+    /// Pause between strokes at natural pace.
+    public var gap = 0.12
+    /// Never slow strokes down by more than this.
+    public var maxSlowdown = 1.4
+    /// Never squeeze strokes by more than this.
+    public var minScale = 0.10
+    /// Words per second assumed until real timing has been observed.
+    public var defaultWordsPerSecond = 2.6
+
+    public init() {}
+}
+
+public struct PlannedMark {
+    public var start: Double
+    public var duration: Double
+    public var natural: Double
+    public var started: Bool { start.isFinite }
+}
+
+/// Natural pen time for a stroke of the given length (points), before it is fitted to speech.
+public func naturalPenDuration(length: Float) -> Double {
+    min(max(0.25 + Double(length) / 1400, 0.30), 1.40)
+}
+
+/// Cubic Bezier easing with fixed endpoints, solved for y at a given x (CSS-style).
+public func cubicBezierEase(_ x: Double, _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> Double {
+    if x <= 0 { return 0 }
+    if x >= 1 { return 1 }
+    func bez(_ t: Double, _ a: Double, _ b: Double) -> Double {
+        let u = 1 - t
+        return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+    }
+    var lo = 0.0, hi = 1.0, t = x
+    for _ in 0..<24 {
+        let v = bez(t, x1, x2)
+        if abs(v - x) < 1e-5 { break }
+        if v < x { lo = t } else { hi = t }
+        t = (lo + hi) / 2
+    }
+    return bez(t, y1, y2)
+}
+
+/// Owns when every mark starts and how long it takes. Pure data: no GPU, no audio, so it is unit-testable.
+public final class Timeline {
+    public let scene: Scene
+    public var pacing: PacingConfig
+    public private(set) var plans: [[PlannedMark]]
+    private var beatStart: [Double]
+    private var beatEnd: [Double]
+    private var wordTimes: [[Double]]
+    public private(set) var observedWordsPerSecond: Double
+
+    public init(scene: Scene, naturalDurations: [[Double]], pacing: PacingConfig = PacingConfig()) {
+        self.scene = scene
+        self.pacing = pacing
+        self.observedWordsPerSecond = pacing.defaultWordsPerSecond
+        self.plans = naturalDurations.map { $0.map { PlannedMark(start: .infinity, duration: $0, natural: $0) } }
+        self.beatStart = Array(repeating: .infinity, count: scene.beats.count)
+        self.beatEnd = Array(repeating: .infinity, count: scene.beats.count)
+        self.wordTimes = Array(repeating: [], count: scene.beats.count)
+    }
+
+    public func estimatedDuration(ofBeat i: Int) -> Double {
+        max(0.8, Double(scene.beats[i].words.count) / observedWordsPerSecond)
+    }
+
+    /// The phrase has started playing: its strokes may now be scheduled.
+    public func beginBeat(_ i: Int, at t: Double) {
+        beatStart[i] = t
+        beatEnd[i] = t + estimatedDuration(ofBeat: i)
+        wordTimes[i] = []
+        refit(i, now: t)
+    }
+
+    /// The speaker reached word `index`. Re-fits the strokes that have not started yet.
+    public func wordSpoken(beat i: Int, index: Int, at t: Double) {
+        guard beatStart[i].isFinite else { return }
+        if wordTimes[i].count <= index {
+            wordTimes[i].append(contentsOf: Array(repeating: t, count: index + 1 - wordTimes[i].count))
+        }
+        let elapsed = t - beatStart[i]
+        if index >= 3, elapsed > 0.2 {
+            let observed = Double(index) / elapsed
+            observedWordsPerSecond = observedWordsPerSecond * 0.5 + observed * 0.5
+            beatEnd[i] = beatStart[i] + Double(scene.beats[i].words.count) / observedWordsPerSecond
+        }
+        refit(i, now: t)
+    }
+
+    /// The phrase finished: pin its end to the real time so late strokes are squeezed in.
+    public func endBeat(_ i: Int, at t: Double) {
+        guard beatStart[i].isFinite else { return }
+        let words = Double(scene.beats[i].words.count)
+        let elapsed = t - beatStart[i]
+        if elapsed > 0.3, words >= 3 {
+            observedWordsPerSecond = observedWordsPerSecond * 0.5 + (words / elapsed) * 0.5
+        }
+        beatEnd[i] = max(t, beatStart[i] + 0.3)
+        refit(i, now: t)
+    }
+
+    /// Plan every beat back to back, as if speech ran at the estimated pace. Used offline and by tests.
+    @discardableResult
+    public func planOffline(startingAt t0: Double = 0, beatGap: Double = 0.35) -> Double {
+        var t = t0
+        for i in scene.beats.indices {
+            beginBeat(i, at: t)
+            endBeat(i, at: beatEnd[i])
+            t = beatEnd[i] + beatGap
+        }
+        return t
+    }
+
+    public func window(ofBeat i: Int) -> (start: Double, end: Double)? {
+        beatStart[i].isFinite ? (beatStart[i], beatEnd[i]) : nil
+    }
+
+    private func predictedWordTime(beat i: Int, word k: Int) -> Double {
+        if k < wordTimes[i].count { return wordTimes[i][k] }
+        let known = wordTimes[i].last ?? beatStart[i]
+        let knownIndex = max(wordTimes[i].count - 1, 0)
+        return known + Double(k - knownIndex) / observedWordsPerSecond
+    }
+
+    /// Fit every mark that has not started yet into the time left in the phrase.
+    private func refit(_ i: Int, now: Double) {
+        let marks = scene.beats[i].marks
+        var cursor = max(now, beatStart[i] + pacing.lead)
+        var pending: [Int] = []
+        for k in marks.indices {
+            if plans[i][k].started, plans[i][k].start <= now {
+                cursor = max(cursor, plans[i][k].start + plans[i][k].duration + pacing.gap * 0.5)
+            } else {
+                pending.append(k)
+            }
+        }
+        guard !pending.isEmpty else { return }
+
+        let end = beatEnd[i] - pacing.tail
+        let natural = pending.reduce(0.0) { $0 + plans[i][$1].natural }
+        let gaps = pacing.gap * Double(max(pending.count - 1, 0))
+        let available = max(end - cursor, 0.05)
+        let scale = min(max(available / max(natural + gaps, 0.001), pacing.minScale), pacing.maxSlowdown)
+
+        for k in pending {
+            if let word = marks[k].atWord {
+                cursor = max(cursor, predictedWordTime(beat: i, word: word) - pacing.lead)
+            }
+            let duration = plans[i][k].natural * scale
+            plans[i][k].start = cursor
+            plans[i][k].duration = max(duration, 0.04)
+            cursor += plans[i][k].duration + pacing.gap * scale
+        }
+    }
+
+    /// 0...1 pen progress of a mark at session time `t`, or nil if it has not started.
+    public func progress(beat i: Int, mark k: Int, at t: Double) -> Double? {
+        let p = plans[i][k]
+        guard p.started, t >= p.start else { return nil }
+        let raw = min((t - p.start) / p.duration, 1)
+        return cubicBezierEase(raw, 0.35, 0.2, 0.55, 0.95)
+    }
+}
