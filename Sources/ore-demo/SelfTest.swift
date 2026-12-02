@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ORE
+import simd
 
 private func scene(words: Int, marks: Int) -> Scene {
     let text = Array(repeating: "word", count: words).joined(separator: " ")
@@ -257,6 +258,59 @@ func runSelfTests() -> Bool {
         check("Paste button leaves the field alone when the clipboard has no text", panel.enteredKey == "sk_dev_key_with_whitespace")
         check("an Edit menu with Paste exists for the accessory app",
               NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")?.keyEquivalent == "v")
+        let v = StudioViewport(rect: SIMD4(-50, 25, 100, 100), offset: .zero, scale: 2,
+                               targetWidth: 300, targetHeight: 150)
+        check("studio viewport clips in target pixels and preserves the visible projection",
+              v?.x == 0 && v?.y == 50 && v?.width == 100 && v?.height == 100
+              && v.map { $0.crop * SIMD4<Float>(0, 0, 0.5, 1) } == SIMD4(-1, -1, 0.5, 1))
+        let invisible = StudioViewport(rect: SIMD4(-200, 0, 100, 100), offset: .zero, scale: 1,
+                                       targetWidth: 300, targetHeight: 150)
+        check("fully clipped stages allocate no viewport", invisible == nil)
+        let shadow = StudioShadowFrame(center: SIMD3(2, 1, -3), radius: 2, ground: -1)
+        let center = shadow.viewProjection * SIMD4<Float>(2, 1, -3, 1)
+        let covered = [-1 as Float, 1].allSatisfy { x in
+            [-1 as Float, 1].allSatisfy { z in
+                let p = shadow.viewProjection * SIMD4(2 + x * shadow.ground.w, -1, -3 + z * shadow.ground.w, 1)
+                return abs(p.x) <= 1 && abs(p.y) <= 1 && (0...1).contains(p.z)
+            }
+        }
+        check("studio light frustum centers the scene and covers the ground",
+              simd_distance(center, SIMD4(0, 0, 0.5, 1)) < 1e-5 && covered)
+    }
+    do {
+        // Perspective looking down -Z with the left quarter of the viewport cropped.
+        let clipped = StudioViewport(rect: SIMD4(-30, 0, 120, 100), offset: .zero, scale: 1,
+                                     targetWidth: 200, targetHeight: 100)!
+        let projection = float4x4(columns: (SIMD4(2, 0, 0, 0), SIMD4(0, 2, 0, 0),
+                                            SIMD4(0, 0, -1.01, -1), SIMD4(0, 0, -0.101, 0)))
+        let vp = clipped.crop * projection
+        let eye = SIMD3<Float>(1, 2, 3)
+        var view = matrix_identity_float4x4
+        view.columns.3 = SIMD4(-eye, 1)
+        let rays = StudioCameraRays(viewProjection: vp * view, eye: eye, forward: SIMD3(0, 0, -1))
+        let u: Float = 0.17, v: Float = 0.65, z: Float = 4
+        let p = eye + (rays.origin + u * rays.x + v * rays.y) * z
+        let clip = vp * view * SIMD4(p, 1)
+        let xy = SIMD2(clip.x, clip.y) / clip.w
+        check("studio rays recover camera-forward depth and pixel coordinates after viewport clipping",
+              abs((eye.z - p.z) - z) < 1e-5 && simd_distance(xy, SIMD2(2 * u - 1, 1 - 2 * v)) < 1e-4)
+    }
+    do {
+        let taps = StudioInkOffset.neighbors(radius: 2)
+        check("studio ink searches the closest nonzero offsets first",
+              taps.count == 12 && taps.prefix(4).allSatisfy { $0.distance == 1 }
+              && zip(taps, taps.dropFirst()).allSatisfy { $0.distance <= $1.distance }
+              && taps.allSatisfy { $0.delta != .zero && $0.distance <= 2 })
+    }
+    do {
+        let mips = 0..<StudioProbeLayout.radianceLevels
+        check("studio probes use a 128-to-2 radiance mip chain and 16px diffuse faces",
+              mips.map { StudioProbeLayout.extent(level: $0) } == [128, 64, 32, 16, 8, 4, 2]
+              && StudioProbeLayout.irradianceSize == 16)
+        let roughness = mips.map { StudioProbeLayout.roughness(level: $0) }
+        check("studio radiance roughness spans the full range uniformly",
+              roughness.first == 0 && roughness.last == 1 && roughness[3] == 0.5
+              && zip(roughness, roughness.dropFirst()).allSatisfy { $0 < $1 })
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

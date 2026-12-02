@@ -16,7 +16,6 @@ struct CompUniforms {
     var pad1: Point = .zero
 }
 struct CursorUniforms { var pos: Point; var viewSize: Point; var color: SIMD4<Float>; var alpha: Float; var scale: Float; var pad: Point = .zero }
-struct MeshUniforms { var mvp: float4x4; var model: float4x4; var color: SIMD4<Float>; var light: SIMD4<Float>; var eye: SIMD4<Float> }
 
 /// Everything geometric that can be known before audio starts: stroke paths and natural pen times.
 /// Beats can be appended while a scene plays.
@@ -70,23 +69,9 @@ public final class CompiledScene {
     }
 }
 
-private struct StageStyle {
-    var rect: SIMD4<Float>
-    var parts: [StagePart]
-    var camera: Camera3D
-}
-
-private struct StagePart {
-    var mesh: GPUMesh
-    var pos: SIMD3<Float>, scale: SIMD3<Float>, rot: SIMD3<Float>, spin: SIMD3<Float>
-    var color: RGBA
-    var delay: Float
-    var bob: Float
-}
-
 private enum Prepared {
     case map(texture: MTLTexture, rect: SIMD4<Float>, color: RGBA)
-    case stage(StageStyle)
+    case stage(StudioStage)
 }
 
 public final class Renderer {
@@ -99,9 +84,8 @@ public final class Renderer {
     private let compiled: CompiledScene
     private let mapPipeline: MTLRenderPipelineState
     private let compPipeline: MTLRenderPipelineState
-    private let meshPipeline: MTLRenderPipelineState
+    private let studio: StudioRenderer
     private let cursorPipeline: MTLRenderPipelineState
-    private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private var prepared: [[Prepared?]] = []
     private var preparedScale: Float = 0
@@ -142,16 +126,12 @@ public final class Renderer {
         }
         mapPipeline = try pipeline("map_vertex", "map_fragment", color: .rg16Float, depth: false, blend: false, minBlend: true)
         compPipeline = try pipeline("comp_vertex", "comp_fragment", color: .bgra8Unorm, depth: true, blend: true)
-        meshPipeline = try pipeline("v3", "f3", color: .bgra8Unorm, depth: true, blend: true)
+        studio = try StudioRenderer(device: device)
         cursorPipeline = try pipeline("cursor_vertex", "cursor_fragment", color: .bgra8Unorm, depth: true, blend: true)
 
-        let on = MTLDepthStencilDescriptor()
-        on.depthCompareFunction = .less
-        on.isDepthWriteEnabled = true
         let off = MTLDepthStencilDescriptor()
         off.depthCompareFunction = .always
         off.isDepthWriteEnabled = false
-        depthOn = device.makeDepthStencilState(descriptor: on)!
         depthOff = device.makeDepthStencilState(descriptor: off)!
     }
 
@@ -176,7 +156,9 @@ public final class Renderer {
                 case "text":
                     row.append(makeTextMap(mark, color: color, scale: preparedScale))
                 case "stage3d":
-                    row.append(makeStage(mark))
+                    let stage = makeStage(mark)
+                    if stage != nil { try studio.prepare(on: queue) }
+                    row.append(stage)
                 default:
                     if let path = compiled.paths[i][k], let tex = buildMap(path, scale: preparedScale, commandBuffer: cb) {
                         let b = path.bounds
@@ -285,14 +267,14 @@ public final class Renderer {
             guard let a, a.count >= 3 else { return SIMD3(repeating: d) }
             return SIMD3(Float(a[0]), Float(a[1]), Float(a[2]))
         }
-        let parts: [StagePart] = (mark.parts ?? []).compactMap { p in
+        let parts: [StudioPart] = (mark.parts ?? []).enumerated().compactMap { index, p in
             guard let m = mesh(p.kind) else { return nil }
-            return StagePart(mesh: m, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
+            return StudioPart(mesh: m, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
                              color: RGBA(hex: p.color, fallback: RGBA(r: 0.45, g: 0.6, b: 0.95, a: 1)),
-                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0))
+                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0), id: UInt32(index + 1))
         }
         let cam = mark.camera ?? Camera3D()
-        return .stage(StageStyle(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam))
+        return .stage(StudioStage(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam))
     }
 
     // MARK: Frame
@@ -318,7 +300,8 @@ public final class Renderer {
 
     /// Encode one frame at session time `time`. The caller presents and commits the returned buffer.
     public func encodeFrame(target: MTLTexture, viewSize: Point, scale: Float, time: Double,
-                            clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)) -> MTLCommandBuffer? {
+                            clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0),
+                            pick: StudioPickRequest? = nil) -> MTLCommandBuffer? {
         guard let cb = queue.makeCommandBuffer(), let depth = ensureDepth(width: target.width, height: target.height) else { return nil }
         let animating = timeline.isAnimating(at: time) { [prepared] i, k in
             if i < prepared.count, k < prepared[i].count, case .stage? = prepared[i][k] { return true }
@@ -326,6 +309,22 @@ public final class Renderer {
         }
         // Remember the plan this frame was drawn from, but only if nothing on it is still moving.
         if !animating { settledVersion = timeline.version; settledScale = scale } else { settledVersion = -1 }
+        var stages: [ObjectIdentifier: StudioImage] = [:]
+        var pickCandidates: [StudioPickCandidate] = []
+        for i in prepared.indices {
+            for k in prepared[i].indices {
+                guard case .stage(let stage)? = prepared[i][k],
+                      timeline.progress(beat: i, mark: k, at: time) != nil,
+                      timeline.plans[i][k].start <= time,
+                      let viewport = StudioViewport(rect: stage.rect, offset: offset, scale: scale,
+                                                    targetWidth: target.width, targetHeight: target.height)
+                else { continue }
+                let age = Float(time - timeline.plans[i][k].start)
+                guard let image = studio.render(stage, in: viewport, at: age, commandBuffer: cb) else { continue }
+                stages[ObjectIdentifier(stage)] = image
+                if pick != nil { pickCandidates.append(.init(beat: i, mark: k, image: image)) }
+            }
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
@@ -352,12 +351,13 @@ public final class Renderer {
                     enc.setFragmentTexture(tex, index: 0)
                     enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
                 case .stage(let stage):
-                    drawStage(stage, enc: enc, scale: scale, stageTime: Float(time - timeline.plans[i][k].start), target: target)
+                    if let image = stages[ObjectIdentifier(stage)] { drawStage(image, enc: enc, target: target) }
                 }
             }
         }
         drawCursor(enc: enc, viewSize: viewSize, time: time)
         enc.endEncoding()
+        if let pick { StudioPicking.encode(pick, candidates: pickCandidates, into: cb) }
         return cb
     }
 
@@ -399,52 +399,9 @@ public final class Renderer {
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func drawStage(_ s: StageStyle, enc: MTLRenderCommandEncoder, scale: Float, stageTime: Float, target: MTLTexture) {
-        let x = Int(((s.rect.x + offset.x) * scale).rounded()), y = Int(((s.rect.y + offset.y) * scale).rounded())
-        let w = Int((s.rect.z * scale).rounded()), h = Int((s.rect.w * scale).rounded())
-        let cx = max(x, 0), cy = max(y, 0)
-        let cw = min(w - (cx - x), target.width - cx), ch = min(h - (cy - y), target.height - cy)
-        guard cw > 0, ch > 0 else { return }
-        enc.setViewport(MTLViewport(originX: Double(x), originY: Double(y), width: Double(w), height: Double(h), znear: 0, zfar: 1))
-        enc.setScissorRect(MTLScissorRect(x: cx, y: cy, width: cw, height: ch))
-        enc.setRenderPipelineState(meshPipeline)
-        enc.setDepthStencilState(depthOn)
-        enc.setCullMode(.none)
-
-        let cam = s.camera
-        let dist = Float(cam.distance ?? 3.2), height = Float(cam.height ?? 1.1), orbit = Float(cam.orbit ?? 0.35)
-        let angle = stageTime * orbit
-        let eye = SIMD3<Float>(sin(angle) * dist, height, cos(angle) * dist)
-        let view = Mat.lookAt(eye: eye, target: SIMD3(0, 0.1, 0), up: SIMD3(0, 1, 0))
-        let proj = Mat.perspective(fovY: Float(cam.fov ?? 38) * .pi / 180, aspect: Float(s.rect.z / s.rect.w), near: 0.1, far: 50)
-        let light = simd_normalize(SIMD3<Float>(0.5, 0.9, 0.7))
-
-        for part in s.parts {
-            let age = stageTime - part.delay
-            guard age > 0 else { continue }
-            let pop = easeOutBack(min(age / 0.5, 1))
-            var pos = part.pos
-            pos.y += part.bob * sin(stageTime * 2.0 + part.pos.x)
-            let rot = part.rot + part.spin * stageTime
-            let model = Mat.translation(pos) * Mat.rotation(rot) * Mat.scale(part.scale * pop)
-            var u = MeshUniforms(mvp: proj * view * model, model: model,
-                                 color: SIMD4(part.color.r, part.color.g, part.color.b, part.color.a * min(age / 0.2, 1)),
-                                 light: SIMD4(light, 0), eye: SIMD4(eye, 1))
-            enc.setVertexBuffer(part.mesh.vertexBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: part.mesh.indexCount, indexType: .uint32,
-                                      indexBuffer: part.mesh.indexBuffer, indexBufferOffset: 0)
-        }
-        enc.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(target.width), height: Double(target.height), znear: 0, zfar: 1))
-        enc.setScissorRect(MTLScissorRect(x: 0, y: 0, width: target.width, height: target.height))
+    private func drawStage(_ image: StudioImage, enc: MTLRenderCommandEncoder, target: MTLTexture) {
+        studio.composite(image, on: enc, target: target)
     }
-}
-
-private func easeOutBack(_ x: Float) -> Float {
-    let c1: Float = 1.70158, c3 = c1 + 1
-    let t = x - 1
-    return 1 + c3 * t * t * t + c1 * t * t
 }
 
 public struct EngineError: Error, CustomStringConvertible {
