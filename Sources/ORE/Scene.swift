@@ -58,6 +58,13 @@ public struct Mark: Codable {
     public var rect: [Double]?
     public var parts: [Part3D]?
     public var camera: Camera3D?
+    public var board: PaperBoard?
+    public var tint: PaperTint?
+    public var tool: InkTool?
+    public var wash: Bool?
+    public var outline: String?
+    public var underlay: Bool?
+    public var surface: InkSurface?
 
     public init(do kind: String) { self.do = kind }
 }

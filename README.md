@@ -9,7 +9,9 @@ studied from HeyClicky's observable design (see `docs/`); no code, shaders or as
 ## Run
 
     swift run ore-demo selftest                                   # scheduler checks (no GPU/audio)
+    mkdir -p out
     swift run ore-demo snapshot Samples/demo.json 28 out/a.png "#fbf7ee"   # one frame to PNG
+    swift run ore-demo snapshot Samples/paper.json 28 out/paper.png "#fbf7ee"
     swift run -c release ore-demo run Samples/demo.json           # overlay + system voice
     swift run -c release ore-demo run Samples/demo.json --silent  # overlay, no audio
 
@@ -26,3 +28,10 @@ studied from HeyClicky's observable design (see `docs/`); no code, shaders or as
   `SilentSpeech` are included. Plug an OpenAI/Gemini/ElevenLabs player in by reporting real first-audio time.
 - `Overlay.swift`: borderless non-activating `NSPanel`, `CAMetalLayer`, `CADisplayLink`; renders for
   `targetTimestamp` (when the frame will be visible), triple-buffered.
+
+## Paper and ink marks
+
+- `card` takes a `rect` in canvas points, optional `text` for the header, `board` (`plain`, `grid`, or `dot`), and optional `tint` (`gold`, `blue`, `red`, or `green`). Position writing marks in the card using their usual canvas coordinates.
+- `fill` takes a `rect`, optional corner radius `r`, and optional `outline` color. Small fills use wash by default. Set `wash: false` for a clean edge.
+- Set `tool` to `marker` for a broad stroke or `pencil` for grain. The existing `size` and `alpha` fields override the tool defaults. A `dot` takes `at` and an optional radius `r`.
+- `highlight` swipes from left to right and uses multiply blending. Set `underlay: true` to draw below ink or `surface: "sky"` to use source-over blending.
