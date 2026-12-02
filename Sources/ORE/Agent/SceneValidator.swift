@@ -17,7 +17,8 @@ public enum SceneParseError: Error, CustomStringConvertible {
 /// Turns raw model text into a safe `Scene`: strips fences, decodes, drops unknown marks, clamps to the canvas.
 public enum SceneValidator {
     static let kinds: Set<String> = ["text", "line", "underline", "curve", "circle", "ellipse", "rect", "highlight", "arrow", "card", "fill", "dot", "stage3d", "label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera", "tick3d"]
-    static let parts: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "gear"]
+    static let parts: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "gear",
+                                     "roundedbox", "capsule", "hemisphere", "frustum", "spring", "pipe", "piston", "valve", "vase"]
 
     public static func extractJSON(_ text: String) -> String? {
         guard let start = text.firstIndex(of: "{") else { return nil }

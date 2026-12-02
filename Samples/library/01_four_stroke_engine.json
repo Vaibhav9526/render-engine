@@ -5,23 +5,7 @@
       "say": "Almost every petrol car runs on the same four stroke cycle. Watch the piston and valves as the engine turns.",
       "marks": [
         { "do": "text", "at": [80, 80], "text": "Four stroke engine", "size": 52, "color": "#1b1b22" },
-        { "do": "underline", "pts": [[80, 144], [560, 148]], "size": 5, "color": "#e4572e" },
-        {
-          "do": "stage3d",
-          "rect": [760, 170, 600, 600],
-          "atWord": 10,
-          "camera": { "distance": 5.0, "height": 1.4, "orbit": 0.25 },
-          "parts": [
-            { "kind": "cylinder", "pos": [0, 0.3, 0], "scale": [0.9, 1.5, 0.9], "color": "#1b1b22" },
-            { "kind": "sphere", "pos": [0, 0.7, 0], "scale": [0.5, 0.5, 0.5], "color": "#2d6cdf", "delay": 0.2, "bob": 0.05 },
-            { "kind": "box", "pos": [0.45, 0.0, 0], "scale": [0.12, 0.9, 0.12], "rot": [0, 0, 0.5], "color": "#1b1b22", "delay": 0.3 },
-            { "kind": "gear", "pos": [0.35, -0.9, 0], "scale": [0.7, 0.7, 0.7], "rot": [1.5708, 0, 0], "color": "#2a9d6f", "spin": [0, 0, 1.2], "delay": 0.4 },
-            { "kind": "torus", "pos": [1.1, -0.9, 0], "scale": [0.9, 0.9, 0.9], "rot": [0, 1.5708, 0], "color": "#2a9d6f", "spin": [0, 0.8, 0], "delay": 0.5 },
-            { "kind": "cone", "pos": [-0.5, 1.9, 0], "scale": [0.25, 0.4, 0.25], "color": "#e4572e", "delay": 0.6 },
-            { "kind": "box", "pos": [-0.95, 1.2, 0], "scale": [0.2, 0.5, 0.2], "color": "#FFE066", "delay": 0.7 },
-            { "kind": "cylinder", "pos": [1.25, 0.9, 0], "scale": [0.2, 0.8, 0.2], "color": "#e4572e", "delay": 0.8 }
-          ]
-        }
+        { "do": "underline", "pts": [[80, 144], [560, 148]], "size": 5, "color": "#e4572e" }
       ]
     },
     {
@@ -36,6 +20,29 @@
     {
       "say": "Next the piston rises and squeezes the mix, which makes it hot and ready to ignite.",
       "marks": [
+        {
+          "do": "stage3d",
+          "rect": [760, 170, 600, 600],
+          "atWord": 4,
+          "camera": { "distance": 5.6, "height": 1.2, "orbit": 0.2 },
+          "parts": [
+            { "id": 1, "kind": "roundedbox", "pos": [0, -0.3, 0], "scale": [1.5, 0.6, 1.1], "color": "#5c6578" },
+            { "id": 2, "kind": "cylinder", "pos": [0, 0.3, 0], "scale": [0.84, 0.6, 0.84], "color": "#a9c8ff", "delay": 0.1 },
+            { "id": 3, "kind": "piston", "pos": [0, 0.4, 0], "scale": [1, 1, 1], "color": "#2d6cdf", "bob": 0.16, "delay": 0.2 },
+            { "id": 4, "kind": "capsule", "parent": 3, "pos": [0, -0.85, 0], "scale": [0.28, 1.1, 0.28], "color": "#c9ced9", "delay": 0.3 },
+            { "id": 5, "kind": "roundedbox", "pos": [0, -0.95, 0], "scale": [0.9, 0.14, 0.14], "color": "#e4572e", "spin": [0, 0, 1.6], "delay": 0.4 },
+            { "id": 6, "kind": "cylinder", "pos": [0, -0.95, 0], "rot": [1.5708, 0, 0], "scale": [0.12, 1.9, 0.12], "color": "#8a93a6", "delay": 0.4 },
+            { "id": 7, "kind": "gear", "pos": [0, -0.95, 0.95], "rot": [1.5708, 0, 0], "scale": [0.8, 0.8, 0.8], "color": "#2a9d6f", "spin": [0, 1.6, 0], "delay": 0.5 },
+            { "id": 8, "kind": "valve", "pos": [0, 0.95, -0.3], "scale": [1, 1, 1], "color": "#2d6cdf", "bob": 0.08, "delay": 0.6 },
+            { "id": 9, "kind": "valve", "pos": [0, 0.95, 0.3], "scale": [1, 1, 1], "color": "#e4572e", "bob": -0.08, "delay": 0.6 },
+            { "id": 10, "kind": "spring", "pos": [0, 0.9, -0.3], "scale": [0.3, 0.5, 0.3], "color": "#FFE066", "bob": 0.08, "delay": 0.7 },
+            { "id": 11, "kind": "spring", "pos": [0, 0.9, 0.3], "scale": [0.3, 0.5, 0.3], "color": "#FFE066", "bob": -0.08, "delay": 0.7 },
+            { "id": 12, "kind": "capsule", "pos": [0, 1.0, 0], "scale": [0.2, 0.5, 0.2], "color": "#1b1b22", "delay": 0.8 },
+            { "id": 13, "kind": "sphere", "pos": [0, 1.32, 0], "scale": [0.1, 0.1, 0.1], "color": "#FFE066", "delay": 0.9 },
+            { "id": 14, "kind": "pipe", "pos": [-0.2, 0.45, -0.3], "scale": [1, 1, 1], "color": "#8a93a6", "delay": 1.0 },
+            { "id": 15, "kind": "pipe", "pos": [0.2, 0.45, 0.3], "scale": [-1, 1, 1], "color": "#8a93a6", "delay": 1.0 }
+          ]
+        },
         { "do": "highlight", "at": [70, 346], "w": 470, "h": 64, "color": "#FFE066" },
         { "do": "text", "at": [90, 356], "text": "2 Compression", "size": 40, "color": "#2d6cdf" },
         { "do": "text", "at": [90, 416], "text": "Mix is squeezed tight", "size": 26, "color": "#1b1b22" },
