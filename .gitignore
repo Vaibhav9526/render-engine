@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+out/
+# Third-party app bundles used for study are never committed.
+*.dmg
+*.app/
+report-*.md
