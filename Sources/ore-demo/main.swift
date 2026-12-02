@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Metal
 import ORE
 
@@ -10,6 +10,7 @@ func fail(_ message: String) -> Never {
 let usage = """
 usage:
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
+  ore-demo run <scene.json> [--silent]
   ore-demo selftest
 """
 
@@ -30,6 +31,31 @@ case "snapshot":
     try Snapshot.write(renderer: renderer, size: scene.canvasSize, scale: 2, time: t, background: bg,
                        to: URL(fileURLWithPath: args[3]))
     print("wrote \(args[3])")
+
+case "run":
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    guard let screen = NSScreen.main else { fail("no screen") }
+    let clock = SystemClock()
+    let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
+    let canvas = scene.canvasSize
+    let size = screen.frame.size
+    renderer.offset = SIMD2(max((Float(size.width) - canvas.x) / 2, 0), max((Float(size.height) - canvas.y) / 2, 0))
+    try renderer.prepare(scale: Float(screen.backingScaleFactor))
+
+    let speech: SpeechProvider = args.contains("--silent") ? SilentSpeech(clock: clock) : SystemSpeech(clock: clock)
+    let director = Director(timeline: timeline, clock: clock, speech: speech)
+    let overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
+    overlay.origin = 0
+    overlay.show()
+    director.onFinish = {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            overlay.hide()
+            NSApp.terminate(nil)
+        }
+    }
+    director.start()
+    app.run()
 
 default:
     fail(usage)
