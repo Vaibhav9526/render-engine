@@ -68,7 +68,13 @@ public enum SceneValidator {
                 let x = min(max(r[0], 0), maxX), y = min(max(r[1], 0), maxY)
                 m.rect = [x, y, min(r[2], maxX - x), min(r[3], maxY - y)]
             }
-            m.parts = m.parts?.filter { parts.contains($0.kind) }
+            m.parts = m.parts?.filter { parts.contains($0.kind) }.map { part in
+                // 3D parts are materials, not ink: a missing or near-black colour renders as a dead black body, so use steel.
+                var p = part
+                let c = RGBA(hex: p.color, fallback: RGBA(r: 0.6, g: 0.64, b: 0.7, a: 1))
+                if p.color == nil || 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.2 { p.color = "#9aa3b2" }
+                return p
+            }
             if let n = m.atWord { m.atWord = min(max(n, 0), max(wordCount - 1, 0)) }
             m.size = m.size.map { min(max($0, 1), 80) }
             switch m.do {
@@ -79,6 +85,46 @@ public enum SceneValidator {
             }
             marks.append(m)
         }
-        return Beat(say: say, marks: marks)
+        return Beat(say: say, marks: fitCards(marks, canvas: canvas))
+    }
+
+    /// Bounds (x0, y0, x1, y1) of what a mark draws, or nil if it has no extent.
+    static func extent(_ m: Mark) -> (Double, Double, Double, Double)? {
+        var xs: [Double] = [], ys: [Double] = []
+        if let pts = m.pts { for p in pts where p.count >= 2 { xs.append(p[0]); ys.append(p[1]) } }
+        if let r = m.rect, r.count == 4 { xs += [r[0], r[0] + r[2]]; ys += [r[1], r[1] + r[3]] }
+        else if let at = m.at, at.count >= 2 {
+            let rx = m.rx ?? m.r ?? 0, ry = m.ry ?? m.r ?? 0
+            let w = m.w ?? (m.do == "text" ? Double(m.text?.count ?? 1) * (m.size ?? 28) * 0.5 : 0)
+            let h = m.h ?? (m.do == "text" ? (m.size ?? 28) * 1.2 : 0)
+            if m.do == "circle" || m.do == "ellipse" || m.do == "dot" { xs += [at[0] - rx, at[0] + rx]; ys += [at[1] - ry, at[1] + ry] }
+            else { xs += [at[0], at[0] + w]; ys += [at[1], at[1] + h] }
+        }
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return nil }
+        return (x0, y0, x1, y1)
+    }
+
+    /// A card much bigger than what is drawn on it looks empty. Shrink it to its content (marks of the same beat that lie
+    /// inside it) plus room for the header and padding. Cards with nothing on them are left alone.
+    public static func fitCards(_ marks: [Mark], canvas: SIMD2<Float>) -> [Mark] {
+        var out = marks
+        for (i, card) in marks.enumerated() where card.do == "card" {
+            guard let r = card.rect ?? card.at.flatMap({ at in card.w.flatMap { w in card.h.map { [at[0], at[1], w, $0] } } }), r.count == 4 else { continue }
+            let (cx0, cy0, cx1, cy1) = (r[0], r[1], r[0] + r[2], r[1] + r[3])
+            var u: (Double, Double, Double, Double)?
+            for (j, m) in marks.enumerated() where j != i && m.do != "card" {
+                guard let e = extent(m), e.0 >= cx0 - 4, e.1 >= cy0 - 4, e.0 <= cx1, e.1 <= cy1 else { continue }
+                let clipped = (e.0, e.1, min(e.2, cx1), min(e.3, cy1))
+                u = u.map { (min($0.0, clipped.0), min($0.1, clipped.1), max($0.2, clipped.2), max($0.3, clipped.3)) } ?? clipped
+            }
+            guard let u else { continue }
+            let nx0 = max(cx0, u.0 - 32), ny0 = max(cy0, u.1 - 28 - 24)
+            let nx1 = min(cx1, max(u.2 + 32, nx0 + 280)), ny1 = min(cy1, max(u.3 + 32, ny0 + 180))
+            let newArea = (nx1 - nx0) * (ny1 - ny0)
+            guard newArea * 1.6 < r[2] * r[3] else { continue }       // only worth changing when clearly too big
+            out[i].rect = [nx0, ny0, nx1 - nx0, ny1 - ny0]
+            out[i].at = nil; out[i].w = nil; out[i].h = nil
+        }
+        return out
     }
 }

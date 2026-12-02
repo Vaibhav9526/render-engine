@@ -209,6 +209,8 @@ public final class ElevenLabsSpeech: SpeechProvider {
         var timer: Timer?
         var silentSince: Double?
         var warnedSilent = false
+        /// Bumped when the output is rebuilt: completions of buffers scheduled before it must be ignored.
+        var epoch = 0
         /// Free everything that could keep this phrase alive: the stream's callback (a retain cycle otherwise), the timer, the node.
         func release(_ engine: AVAudioEngine) {
             dead = true
@@ -239,6 +241,7 @@ public final class ElevenLabsSpeech: SpeechProvider {
         guard (try? engine.start()) != nil else { onNotice?("Audio output could not restart after the device change."); return }
         for p in live {
             guard let stream = p.stream else { continue }
+            p.epoch += 1            // node.stop() fires the old completions; they must not pop the requeued entries
             p.node.stop()
             p.node.play()
             let pending = Array(stream.buffers[min(p.position.completedBuffers, stream.buffers.count)..<min(p.scheduled, stream.buffers.count)])
@@ -248,9 +251,10 @@ public final class ElevenLabsSpeech: SpeechProvider {
     }
 
     private func schedule(_ buffer: AVAudioPCMBuffer, on pb: Playback) {
+        let epoch = pb.epoch
         pb.node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak pb, weak self] _ in
             DispatchQueue.main.async {
-                guard let pb, let self, !pb.dead else { return }
+                guard let pb, let self, !pb.dead, pb.epoch == epoch else { return }
                 pb.position.playedBack(at: self.clock.now())
             }
         }
@@ -289,17 +293,15 @@ public final class ElevenLabsSpeech: SpeechProvider {
                 pb.warnedSilent = true
                 onNotice?("Audio output is not playing; the voice may be silent.")
             }
-            // What the listener hears is `latency` behind what the output has rendered, so events are stamped in the future.
-            let latency = engine.outputNode.presentationLatency
             let words = stream.words
             while pb.wordsSent < words.count, words[pb.wordsSent].start <= heard {
-                events.speechReachedWord(pb.wordsSent, at: now + latency)
+                events.speechReachedWord(pb.wordsSent, at: now)
                 pb.wordsSent += 1
             }
             if stream.finished, !pb.finishSent, heard >= stream.duration - 0.02 {
                 pb.finishSent = true
                 if let f = stream.failure { onNotice?("ElevenLabs stream ended early: \(f)") }
-                events.speechFinished(at: now + latency)
+                events.speechFinished(at: now)
                 finishPlayback()
                 streams[text] = nil
             }
@@ -320,8 +322,11 @@ public final class ElevenLabsSpeech: SpeechProvider {
                     }
                     pb.node.play()
                 }
+                // The first buffer becomes audible only after the output device's latency (large on Bluetooth), so the
+                // position must not start advancing at scheduling time. Heard position already includes latency afterwards.
+                let audibleAt = clock.now() + (pb.started == nil ? engine.outputNode.presentationLatency + 0.03 : 0)
                 for b in stream.buffers[pb.scheduled...] {
-                    pb.position.scheduled(frames: Int(b.frameLength), at: clock.now())
+                    pb.position.scheduled(frames: Int(b.frameLength), at: audibleAt)
                     schedule(b, on: pb)
                 }
                 pb.scheduled = stream.buffers.count

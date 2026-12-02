@@ -421,6 +421,32 @@ func runSelfTests() -> Bool {
         let sc = Scene(canvas: [100, 100], beats: [Beat(say: "a b c", marks: [stage, label])])
         check("a label with an unknown stageID attaches to the current stage", StageDiagnostics.attachedLabelCount(in: sc) == 1)
     }
+    do {
+        let canvas = SIMD2<Float>(1440, 900)
+        var card = Mark(do: "card"); card.rect = [100, 100, 600, 600]; card.text = "Big"
+        var t1 = Mark(do: "text"); t1.at = [160, 200]; t1.text = "hello"; t1.size = 28
+        var l1 = Mark(do: "line"); l1.pts = [[160, 260], [400, 300]]
+        var far = Mark(do: "text"); far.at = [1000, 700]; far.text = "elsewhere"
+        let fitted = SceneValidator.fitCards([card, t1, l1, far], canvas: canvas)
+        let r = fitted[0].rect ?? []
+        let shrunk = r.count == 4 && r[2] * r[3] < 216_000
+        let coversContent = r.count == 4 && r[0] <= 160 && r[1] <= 200
+        let farUntouched = fitted[3].at == [1000, 700]
+        check("an oversized card shrinks to its content and ignores marks outside it", shrunk && coversContent && farUntouched)
+        var empty = Mark(do: "card"); empty.rect = [100, 100, 600, 600]
+        check("a card with nothing on it is left alone", SceneValidator.fitCards([empty], canvas: canvas)[0].rect == [100, 100, 600, 600])
+        var stage = Mark(do: "stage3d"); stage.rect = [0, 0, 100, 100]
+        var dark = Part3D(kind: "box"); dark.color = "#1b1b22"
+        var none = Part3D(kind: "sphere")
+        var good = Part3D(kind: "cone"); good.color = "#2d6cdf"
+        stage.parts = [dark, none, good]
+        let beat = SceneValidator.clean(Beat(say: "x y z", marks: [stage]), canvas: canvas)
+        check("near-black and missing 3D part colours are repaired to steel; real colours are kept",
+              beat?.marks.first?.parts?.map { $0.color } == ["#9aa3b2", "#9aa3b2", "#2d6cdf"])
+        var pos = PlayedPosition(sampleRate: 24000)
+        pos.scheduled(frames: 2400, at: 10.2)   // audible 0.2 s after scheduling (output latency)
+        check("heard position does not advance before the first buffer is audible", pos.seconds(at: 10.1) == 0 && abs(pos.seconds(at: 10.25) - 0.05) < 1e-9)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

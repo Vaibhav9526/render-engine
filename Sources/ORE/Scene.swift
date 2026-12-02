@@ -81,6 +81,8 @@ public struct Mark: Codable {
 
 public struct Part3D: Codable {
     public var kind: String
+
+    public init(kind: String) { self.kind = kind }
     public var pos: [Double]?
     public var scale: [Double]?
     public var rot: [Double]?
