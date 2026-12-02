@@ -9,6 +9,8 @@ public final class MicRecorder {
     private var samples: [Int16] = []
     private let lock = NSLock()
     public private(set) var isRecording = false
+    /// Smoothed loudness 0...1 of the most recent audio, for the listening animation.
+    public private(set) var level: Float = 0
 
     public init() {}
 
@@ -40,6 +42,9 @@ public final class MicRecorder {
             guard error == nil, let ch = out.int16ChannelData else { return }
             let chunk = Array(UnsafeBufferPointer(start: ch[0], count: Int(out.frameLength)))
             self.lock.lock(); self.samples.append(contentsOf: chunk); self.lock.unlock()
+            let meanSquare = chunk.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(chunk.count, 1))
+            let rms = Float((meanSquare.squareRoot() / 32768).clamped(to: 0...1))
+            self.level = self.level * 0.6 + min(rms * 8, 1) * 0.4
         }
         engine.prepare()
         try engine.start()
@@ -60,4 +65,8 @@ public final class MicRecorder {
         lock.lock(); defer { lock.unlock() }
         return Double(samples.count) / Double(Self.sampleRate)
     }
+}
+
+private extension Double {
+    func clamped(to r: ClosedRange<Double>) -> Double { min(max(self, r.lowerBound), r.upperBound) }
 }
