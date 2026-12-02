@@ -221,6 +221,26 @@ func runSelfTests() -> Bool {
         check("long strokes exceed the 4 KB setBytes limit and therefore use a buffer",
               segs * MemoryLayout<Float>.stride * 8 > 4096 && path.count == 1)
     }
+    do {
+        let old = KeyStore.service
+        KeyStore.service = "dev.ore.selftest.\(UUID().uuidString)"
+        defer { KeyStore.delete("probe"); KeyStore.service = old }
+        check("keychain: nothing stored reads as nil", KeyStore.read("probe") == nil)
+        try? KeyStore.write("sk_test_1234567890", account: "probe")
+        try? KeyStore.write("sk_test_updated_9999", account: "probe")
+        check("keychain: write then overwrite round-trips", KeyStore.read("probe") == "sk_test_updated_9999")
+        KeyStore.delete("probe")
+        check("keychain: delete removes it", KeyStore.read("probe") == nil)
+        check("masked key shows only the ends", KeyStore.masked("sk_abcdefghijkl1234") == "sk_••••••1234" && KeyStore.masked("abc") == "•••")
+        KeyStore.service = "dev.ore.selftest.cfg.\(UUID().uuidString)"
+        check("config prefers the environment, then Keychain, else nil",
+              ElevenLabsConfig.load(["ELEVENLABS_API_KEY": "envkey"])?.apiKey == "envkey" && ElevenLabsConfig.load([:]) == nil)
+        try? KeyStore.write("kc_key", account: ElevenLabsConfig.keyAccount)
+        try? KeyStore.write("voice123", account: ElevenLabsConfig.voiceAccount)
+        let c = ElevenLabsConfig.load([:])
+        check("config reads key and voice from the Keychain", c?.apiKey == "kc_key" && c?.voiceID == "voice123")
+        KeyStore.delete(ElevenLabsConfig.keyAccount); KeyStore.delete(ElevenLabsConfig.voiceAccount)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

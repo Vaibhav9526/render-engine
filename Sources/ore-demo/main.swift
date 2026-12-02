@@ -11,7 +11,8 @@ let usage = """
 usage:
   ore-demo selftest
   ore-demo assistant [--silent]         hold Control+Option, speak, release: Codex answers by drawing.
-                                        needs ELEVENLABS_API_KEY (speech-to-text and voice) and the codex CLI.
+                                        opens a Settings window for your ElevenLabs key on first run (saved in the Keychain);
+                                        ELEVENLABS_API_KEY in the environment overrides it. Needs the codex CLI.
   ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo bench <scene.json> [frames]  average CPU/GPU time per frame
@@ -38,14 +39,10 @@ if args.first == "sounds" {
 }
 if args.first == "assistant" {
     guard let device = MTLCreateSystemDefaultDevice() else { fail("no Metal device") }
-    guard let config = ElevenLabsConfig.fromEnvironment() else { fail("set ELEVENLABS_API_KEY (optional: ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID)") }
-    let silent = args.contains("--silent")
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let assistant = Assistant(device: device, agent: CodexAgent(), transcriber: ElevenLabsTranscriber(config: config)) { clock -> SpeechProvider in
-        if silent { return SilentSpeech(clock: clock) }
-        return ElevenLabsSpeech(config: config, clock: clock)
-    }
+    // The ElevenLabs key comes from ELEVENLABS_API_KEY or the Keychain entry saved in the Settings window.
+    let assistant = Assistant(device: device, agent: CodexAgent(), silent: args.contains("--silent"))
     assistant.start()
     app.run()
     exit(0)

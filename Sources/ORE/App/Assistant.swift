@@ -12,27 +12,28 @@ public final class Assistant {
     private let agent: CodexAgent
     private let server: CodexAppServer
     private var playback: LivePlayback?
-    private let transcriber: ElevenLabsTranscriber
-    private let makeSpeech: (MediaClock) -> SpeechProvider
+    private let silent: Bool
+    private let settings = SettingsPanel()
     private let hotkey = PushToTalk()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenshot: URL?
     private var generation = 0
     public private(set) var state: State = .idle { didSet { statusItem.button?.title = "\(state.rawValue) ORE" } }
 
-    public init(device: MTLDevice, agent: CodexAgent, server: CodexAppServer = CodexAppServer(), transcriber: ElevenLabsTranscriber,
-                speech: @escaping (MediaClock) -> SpeechProvider) {
+    public init(device: MTLDevice, agent: CodexAgent, server: CodexAppServer = CodexAppServer(), silent: Bool = false) {
         self.device = device
         self.agent = agent
         self.server = server
-        self.transcriber = transcriber
-        self.makeSpeech = speech
+        self.silent = silent
     }
 
     public func start() {
         state = .idle
         let menu = NSMenu()
         menu.addItem(withTitle: "Hold ⌃⌥ and speak", action: nil, keyEquivalent: "")
+        let prefs = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        prefs.target = self
+        menu.addItem(prefs)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
@@ -44,12 +45,27 @@ public final class Assistant {
         hotkey.onPress = { [weak self] in self?.pressed() }
         hotkey.onRelease = { [weak self] in self?.released() }
         hotkey.start()
+        if ElevenLabsConfig.load() == nil { settings.show() }   // first run: ask for the key straight away
         print("Ready. Hold Control+Option, speak, release.")
+    }
+
+    @objc private func openSettings() { settings.show() }
+
+    private func speechProvider() -> SpeechProvider {
+        if silent { return SilentSpeech(clock: clock) }
+        if let c = ElevenLabsConfig.load() { return ElevenLabsSpeech(config: c, clock: clock) }
+        return SystemSpeech(clock: clock)   // no key: fall back to the local voice
     }
 
     private var screenSize: CGSize { NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900) }
 
     private func pressed() {
+        guard ElevenLabsConfig.load() != nil else {
+            // No key yet: listening would only fail at transcription, so open Settings instead.
+            sounds.play(.error)
+            settings.show()
+            return
+        }
         // A new question interrupts whatever is being drawn or said.
         generation += 1
         playback?.stop()
@@ -78,7 +94,8 @@ public final class Assistant {
         let shot = screenshot
         Task { @MainActor in
             do {
-                let question = try await transcriber.transcribe(wav: wav)
+                guard let config = ElevenLabsConfig.load() else { throw EngineError("no ElevenLabs key: open Settings") }
+                let question = try await ElevenLabsTranscriber(config: config).transcribe(wav: wav)
                 print("You: \(question)")
                 guard !question.isEmpty else { state = .idle; return }
                 try await answer(question, canvas: canvas, screenshot: shot, generation: mine)
@@ -92,7 +109,7 @@ public final class Assistant {
     @MainActor
     private func answer(_ question: String, canvas: SIMD2<Float>, screenshot: URL?, generation mine: Int) async throws {
         guard let screen = NSScreen.main else { throw EngineError("no screen") }
-        let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: makeSpeech(clock), sounds: sounds)
+        let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speechProvider(), sounds: sounds)
         live.onFinish = { [weak self] in
             guard let self, self.generation == mine else { return }
             self.playback?.hideOverlay()
