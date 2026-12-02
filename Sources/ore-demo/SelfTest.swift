@@ -69,6 +69,17 @@ func runSelfTests() -> Bool {
         }
         check("demo scene: every stroke sits inside its spoken phrase (ends at \(String(format: "%.1f", end))s)", ordered)
     }
+    do {
+        let json = """
+        {"characters":["H","i"," ","t","h","e","r","e"],
+         "character_start_times_seconds":[0,0.1,0.2,0.3,0.4,0.5,0.6,0.7],
+         "character_end_times_seconds":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8]}
+        """
+        let a = try! JSONDecoder().decode(CharacterAlignment.self, from: Data(json.utf8))
+        let w = WordAlignment.words(from: a)
+        check("ElevenLabs character alignment collapses to word timings",
+              w == [WordTiming(start: 0, end: 0.2), WordTiming(start: 0.3, end: 0.8)])
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
