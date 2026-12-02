@@ -23,7 +23,7 @@ public final class Assistant {
     private var generation = 0
     public private(set) var state: State = .idle {
         didSet {
-            statusItem.button?.title = "\(state.rawValue) Rattle"
+            statusItem.button?.title = "\(state.rawValue) ORE"
             switch state {
             case .idle: notch?.setState(.idle)
             case .listening: notch?.setState(.listening)
