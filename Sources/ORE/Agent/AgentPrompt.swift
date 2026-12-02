@@ -24,7 +24,8 @@ public enum AgentPrompt {
         - "circle"/"ellipse": {"at":[cx,cy],"r":40} or {"rx":..,"ry":..}   ring around something
         - "rect": {"at":[x,y],"w":..,"h":..}     box outline
         - "highlight": {"at":[x,y],"w":..,"h":..,"color":"#FFE066"}   translucent marker band
-        - "arrow": {"pts":[[x1,y1],[x2,y2]]}     head is at the last point
+        - "arrow": {"pts":[[x1,y1],[x2,y2]]}     head is at the last point; end it right at the thing it points to
+        - "point": {"at":[x,y]}     look here: the cursor goes to that spot and short red ticks appear beside it, with nothing drawn on the target (use it for things on the user's screen)
         - "stage3d": {"stageID":"s1","rect":[x,y,w,h],"camera":{"distance":4.3,"height":1.2,"orbit":0.5},"parts":[{"kind":"box|sphere|cylinder|cone|torus|gear|roundedbox|capsule|hemisphere|frustum|spring|pipe|piston|valve|vase","pos":[x,y,z],"scale":[x,y,z],"rot":[rx,ry,rz],"color":"#hex","spin":[0,0,0],"delay":0.0,"bob":0.0}]}
           Parts live in roughly [-2,2] units; each part pops in after its delay seconds. Give parts an "id" (1, 2, 3 ...) when you will label or move them.
         - "label3d": {"stageID":"s1","partID":1,"text":"Piston","side":"left|right","atWord":5}   a label with a leader line to that part

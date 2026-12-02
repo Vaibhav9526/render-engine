@@ -16,7 +16,7 @@ public enum SceneParseError: Error, CustomStringConvertible {
 
 /// Turns raw model text into a safe `Scene`: strips fences, decodes, drops unknown marks, clamps to the canvas.
 public enum SceneValidator {
-    static let kinds: Set<String> = ["text", "line", "underline", "curve", "circle", "ellipse", "rect", "highlight", "arrow", "card", "fill", "dot", "stage3d", "label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera", "tick3d"]
+    static let kinds: Set<String> = ["text", "line", "underline", "curve", "circle", "ellipse", "rect", "highlight", "arrow", "point", "card", "fill", "dot", "stage3d", "label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera", "tick3d"]
     static let parts: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "gear",
                                      "roundedbox", "capsule", "hemisphere", "frustum", "spring", "pipe", "piston", "valve", "vase"]
 
@@ -79,13 +79,63 @@ public enum SceneValidator {
             m.size = m.size.map { min(max($0, 1), 80) }
             switch m.do {
             case "text": if (m.text ?? "").isEmpty || m.at == nil { continue }
-            case "circle", "ellipse", "rect", "highlight": if m.at == nil { continue }
+            case "circle", "ellipse", "rect", "highlight", "point": if m.at == nil { continue }
             case "stage3d": if m.rect == nil || (m.parts ?? []).isEmpty { continue }
             default: break
             }
             marks.append(m)
         }
-        return Beat(say: say, marks: fitCards(marks, canvas: canvas))
+        return Beat(say: say, marks: fitCards(snapArrows(expandPoints(marks)), canvas: canvas))
+    }
+
+    /// `point` means "look here" without drawing on the target: the cursor goes there and a few short red tick marks appear
+    /// beside it (this is how the reference app's demo shows pointing). Expanded into four short strokes.
+    public static func expandPoints(_ marks: [Mark]) -> [Mark] {
+        marks.flatMap { m -> [Mark] in
+            guard m.do == "point", let at = m.at, at.count >= 2 else { return [m] }
+            return (0..<4).map { i in
+                var t = Mark(do: "line")
+                let x = at[0] + 18 + Double(i) * 7, y = at[1] + 14
+                t.pts = [[x, y + 10], [x + 5, y]]
+                t.size = 3
+                t.color = m.color ?? "#e4572e"
+                t.taper = false
+                t.halo = false
+                t.wobble = 0.3
+                t.atWord = i == 0 ? m.atWord : nil
+                return t
+            }
+        }
+    }
+
+    /// An arrow whose tip lands in empty space is repaired: its tip moves to just outside the nearest target (text, shape, dot or
+    /// stage) within reach of the tip, along the arrow's own direction. The mark the arrow starts from is never its target.
+    public static func snapArrows(_ marks: [Mark]) -> [Mark] {
+        var out = marks
+        func dist(_ p: (Double, Double), _ e: (Double, Double, Double, Double)) -> Double {
+            let dx = max(e.0 - p.0, 0, p.0 - e.2), dy = max(e.1 - p.1, 0, p.1 - e.3)
+            return (dx * dx + dy * dy).squareRoot()
+        }
+        let targets: [(Int, (Double, Double, Double, Double))] = marks.enumerated().compactMap { i, m in
+            guard ["text", "circle", "ellipse", "rect", "dot", "stage3d", "highlight"].contains(m.do), let e = extent(m) else { return nil }
+            return (i, e)
+        }
+        for (i, m) in marks.enumerated() where m.do == "arrow" {
+            guard var pts = m.pts, pts.count >= 2, pts[0].count >= 2, pts[pts.count - 1].count >= 2 else { continue }
+            let tail = (pts[0][0], pts[0][1]), tip = (pts[pts.count - 1][0], pts[pts.count - 1][1])
+            let source = targets.min { dist(tail, $0.1) < dist(tail, $1.1) }.flatMap { dist(tail, $0.1) < 80 ? $0.0 : nil }
+            let candidates = targets.filter { $0.0 != source }
+            guard let best = candidates.min(by: { dist(tip, $0.1) < dist(tip, $1.1) }) else { continue }
+            let d = dist(tip, best.1)
+            guard d > 24, d < 260 else { continue }                     // already touching, or nothing sensible to point at
+            // Move the tip to the target's nearest edge point, backed off 8 pt along the arrow's direction.
+            let nx = min(max(tip.0, best.1.0), best.1.2), ny = min(max(tip.1, best.1.1), best.1.3)
+            let vx = nx - tail.0, vy = ny - tail.1, len = (vx * vx + vy * vy).squareRoot()
+            guard len > 40 else { continue }
+            pts[pts.count - 1] = [nx - vx / len * 8, ny - vy / len * 8]
+            out[i].pts = pts
+        }
+        return out
     }
 
     /// Bounds (x0, y0, x1, y1) of what a mark draws, or nil if it has no extent.

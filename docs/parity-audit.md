@@ -18,6 +18,7 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 | Wash fill, pencil grain, highlight swipe | Done | Inks follow the spec's filter contract; exact noise is not byte-identical |
 | Handwriting font | Done | Patrick Hand and Barlow (OFL) |
 | Voice synchronised to strokes | Partial | Phrase-level fitting plus word-exact ElevenLabs timestamps. Streams audio (starts on the first chunk), falls back audibly to the system voice with an on-screen notice, never stalls (watchdog) and flushes undrawn marks. Verified with a live `diagnose-voice` run on one machine; not yet measured for audible sync error, and the reference's realtime-websocket path is not replicated |
+| Pointing without drawing | Partial | A `point` mark sends the cursor to a spot and draws short red ticks beside it, as seen in the reference's demo video; the reference's native click-target pill and landing animation are not replicated |
 | Guiding cursor flying to marks | Partial | Flight gate and arc match the spec; the cursor art is original |
 | 3D studio: shadows, SSAO, outlines, AgX | Done | Codex-written, hand-merged; one known ground-shadow artefact (see below) |
 | 3D labels, motion marks, camera moves | **Missing** | Branch exists (PR #36) written against the old renderer; not ported |

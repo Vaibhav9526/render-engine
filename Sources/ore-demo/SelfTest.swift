@@ -462,6 +462,21 @@ func runSelfTests() -> Bool {
         check("an arrow takes 0.16 s longer than its pen stroke and advances at pen + 0.10",
               nat[2] - nat[3] > 0.16 && nat[2] - nat[3] < 0.24 && abs(adv[2] - (nat[2] - 0.06)) < 1e-9)
     }
+    do {
+        var pt = Mark(do: "point"); pt.at = [100, 100]; pt.atWord = 3
+        let ex = SceneValidator.expandPoints([pt])
+        check("a point mark becomes four short red ticks, the first pinned to the word",
+              ex.count == 4 && ex.allSatisfy { $0.do == "line" && $0.color == "#e4572e" } && ex[0].atWord == 3 && ex[1].atWord == nil)
+        var label = Mark(do: "text"); label.at = [100, 100]; label.text = "start"; label.size = 28
+        var ring = Mark(do: "circle"); ring.at = [600, 400]; ring.r = 40
+        var arrow = Mark(do: "arrow"); arrow.pts = [[190, 110], [380, 260]]   // tail by the label, tip in empty space
+        let snapped = SceneValidator.snapArrows([label, ring, arrow])
+        let tip = snapped[2].pts?.last ?? [0, 0]
+        let distToRing = ((tip[0] - 600) * (tip[0] - 600) + (tip[1] - 400) * (tip[1] - 400)).squareRoot()
+        check("an arrow tip in empty space is moved to the nearest target, not back to the arrow's own source", distToRing < 70 && distToRing > 30)
+        var near = Mark(do: "arrow"); near.pts = [[190, 110], [570, 380]]    // already touching the ring
+        check("an arrow that already reaches its target is left alone", SceneValidator.snapArrows([label, ring, near])[2].pts?.last == [570, 380])
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

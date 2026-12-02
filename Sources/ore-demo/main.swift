@@ -17,7 +17,7 @@ usage:
                                         ELEVENLABS_API_KEY in the environment overrides it. Needs the codex CLI.
   ore-demo diagnose-voice               test the ElevenLabs key and streaming voice end to end (you will hear it)
   ore-demo sounds                       play every synthesised UI sound once
-  ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background] [--backdrop 0..1]
+  ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background] [--backdrop 0..1] [--validate]
   ore-demo bench <scene.json> [frames]  average CPU/GPU time per frame
   ore-demo run <scene.json> [--silent | --elevenlabs]
   ore-demo ask "<question>" [--screenshot file.png] [--dry] [--oneshot] [--silent | --elevenlabs] [--mute]
@@ -135,7 +135,15 @@ if args.first == "assistant" {
 guard args.count >= 2, let device = MTLCreateSystemDefaultDevice() else { fail(usage) }
 
 func loadScene(_ path: String) -> Scene {
-    do { return try Scene.load(URL(fileURLWithPath: path)) } catch { fail("cannot read scene: \(error)") }
+    do {
+        let scene = try Scene.load(URL(fileURLWithPath: path))
+        // --validate runs the scene through the same repairs the live agent path applies (arrow snapping, card fitting, ...).
+        if args.contains("--validate") {
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            return try SceneValidator.parse(text, canvas: scene.canvasSize)
+        }
+        return scene
+    } catch { fail("cannot read scene: \(error)") }
 }
 
 func play(_ scene: Scene) throws -> Never {
