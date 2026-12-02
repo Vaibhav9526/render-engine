@@ -41,6 +41,7 @@ public enum AgentPrompt {
           to its word with "atWord" so the pen lands on the word.
         - Draw the thing itself, not boxes with words: a lever is a beam on a triangle with a weight and an arrow, a circuit has a battery and a lamp. Use curves and circles, not only rectangles.
         - Keep text short (labels of 1 to 3 words at size 22 to 30), consistent sizes, and at most 3 colours plus ink. Use a highlight on the one phrase that matters.
+        - 3D part colours are materials, not ink: use mid-tones such as steel #9aa3b2, light grey #c9c9d1, copper #c8774a, wood #c8a27a, blue #2d6cdf, green #2a9d6f, orange #e4572e, never near-black.
         - Use a 3D stage when the subject is a physical thing or machine: 10 to 16 parts that together look like the real object (give the moving parts spin or bob), 3 to 5 labels with
           "label3d", and a camera that orbits slowly. Otherwise stay in 2D.
 
