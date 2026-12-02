@@ -213,10 +213,10 @@ public final class Renderer {
         enc.setRenderPipelineState(mapPipeline)
         enc.setVertexBytes(&u, length: MemoryLayout<MapUniforms>.stride, index: 0)
         enc.setFragmentBytes(&u, length: MemoryLayout<MapUniforms>.stride, index: 0)
-        segs.withUnsafeBytes {
-            enc.setVertexBytes($0.baseAddress!, length: $0.count, index: 1)
-            enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1)
-        }
+        // setBytes is limited to 4 KB (128 segments); a long stroke needs a real buffer.
+        guard let segBuffer = device.makeBuffer(bytes: segs, length: segs.count * MemoryLayout<SegGPU>.stride, options: .storageModeShared) else { enc.endEncoding(); return nil }
+        enc.setVertexBuffer(segBuffer, offset: 0, index: 1)
+        enc.setFragmentBuffer(segBuffer, offset: 0, index: 1)
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: segs.count)
         enc.endEncoding()
         return tex

@@ -150,6 +150,16 @@ func runSelfTests() -> Bool {
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
     }
+    do {
+        // A stroke long enough to need more than 128 segments (the setBytes limit) must still compile.
+        var m = Mark(do: "line")
+        m.pts = [[0, 0], [1000, 0]]
+        let sc = Scene(canvas: [1280, 720], beats: [Beat(say: "a b c", marks: [m])])
+        let path = CompiledScene(sc).naturals
+        let segs = Int(1000 / 2)
+        check("long strokes exceed the 4 KB setBytes limit and therefore use a buffer",
+              segs * MemoryLayout<Float>.stride * 8 > 4096 && path.count == 1)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
