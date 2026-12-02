@@ -14,6 +14,7 @@ usage:
   ore-demo assistant [--silent]         hold Control+Option, speak, release: Codex answers by drawing.
                                         opens a Settings window for your ElevenLabs key on first run (saved in the Keychain);
                                         ELEVENLABS_API_KEY in the environment overrides it. Needs the codex CLI.
+  ore-demo diagnose-voice               test the ElevenLabs key and streaming voice end to end (you will hear it)
   ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo bench <scene.json> [frames]  average CPU/GPU time per frame
@@ -42,6 +43,35 @@ if args.first == "selftest-ui" {
     let ok = panel.enteredKey == "sk_cmd_v_check_123"
     print(ok ? "PASS" : "FAIL", "Command-V pastes into the key field (handled=\(handled), got \"\(panel.enteredKey)\")")
     exit(ok ? 0 : 1)
+}
+if args.first == "diagnose-voice" {
+    // Tests the ElevenLabs key and the streaming voice end to end and prints exactly what happens (and plays it).
+    guard let cfg = ElevenLabsConfig.load() else { fail("no ElevenLabs key: run the assistant and use Settings, or set ELEVENLABS_API_KEY") }
+    print("key \(KeyStore.masked(cfg.apiKey)), voice \(cfg.voiceID), model \(cfg.modelID)")
+    var accepted: Bool??
+    Task { accepted = .some(await ElevenLabsConfig.validate(key: cfg.apiKey)) }
+    let t0 = Date()
+    while accepted == nil, Date().timeIntervalSince(t0) < 12 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    switch accepted {
+    case .some(.some(true)): print("1. key accepted by ElevenLabs")
+    case .some(.some(false)): print("1. key REJECTED by ElevenLabs (401/403): check the key and its permissions"); exit(2)
+    default: print("1. could not reach ElevenLabs (network?)"); exit(2)
+    }
+    final class Events: SpeechEvents {
+        let t0 = Date(); var started = false, done = false; var words = 0
+        func ms() -> String { String(format: "%.0f ms", Date().timeIntervalSince(t0) * 1000) }
+        func speechStarted(at t: Double) { started = true; print("2. first audio scheduled after \(ms())") }
+        func speechReachedWord(_ i: Int, at t: Double) { words += 1 }
+        func speechFinished(at t: Double) { done = true; print("3. finished after \(ms()), \(words) word events") }
+    }
+    let clock = SystemClock(), events = Events()
+    let voice = ElevenLabsSpeech(config: cfg, clock: clock)
+    voice.onNotice = { print("NOTICE: \($0)") }
+    voice.speak("Testing one two three. This is the voice you will hear while I draw.", events: events)
+    let t1 = Date()
+    while !events.done, Date().timeIntervalSince(t1) < 25 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    print(events.done ? "voice OK" : "voice did not finish in 25 s")
+    exit(events.done ? 0 : 3)
 }
 if args.first == "sounds" {
     let player = SoundPlayer()
@@ -85,7 +115,9 @@ func play(_ scene: Scene) throws -> Never {
         speech = SilentSpeech(clock: clock)
     } else if args.contains("--elevenlabs") {
         guard let config = ElevenLabsConfig.fromEnvironment() else { fail("set ELEVENLABS_API_KEY (optional: ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID)") }
-        speech = ElevenLabsSpeech(config: config, clock: clock)
+        let voice = ElevenLabsSpeech(config: config, clock: clock)
+        voice.onNotice = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        speech = voice
     } else {
         speech = SystemSpeech(clock: clock)
     }

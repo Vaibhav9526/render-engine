@@ -345,6 +345,33 @@ func runSelfTests() -> Bool {
         check("a long cursor flight reports a whoosh, a short one does not",
               tl.flightsDeparting(after: -1, through: 100).count >= 1 && tl.flightsDeparting(after: -1, through: 100, minimum: 5).isEmpty)
     }
+    do {
+        func line(_ audioSeconds: Double, _ chars: [String], _ starts: [Double], _ ends: [Double]) -> String {
+            let audio = Data(count: Int(audioSeconds * 24000) * 2).base64EncodedString()
+            func arr(_ a: [Double]) -> String { "[" + a.map { String($0) }.joined(separator: ",") + "]" }
+            let cs = "[" + chars.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+            return "{\"audio_base64\":\"\(audio)\",\"alignment\":{\"characters\":\(cs),\"character_start_times_seconds\":\(arr(starts)),\"character_end_times_seconds\":\(arr(ends))}}"
+        }
+        var cumulative = TTSChunkParser()
+        _ = cumulative.ingest(line: line(0.1, ["H", "i", " "], [0, 0.04, 0.08], [0.04, 0.08, 0.1]))
+        _ = cumulative.ingest(line: line(0.1, ["y", "o", "u"], [0.1, 0.14, 0.17], [0.14, 0.17, 0.2]))
+        check("stream parser: stream-relative times give two words in order and 0.2 s of audio",
+              cumulative.words.count == 2 && abs(cumulative.words[1].start - 0.1) < 1e-9 && abs(cumulative.duration - 0.2) < 1e-6)
+        var relative = TTSChunkParser()
+        _ = relative.ingest(line: line(0.1, ["H", "i", " "], [0, 0.04, 0.08], [0.04, 0.08, 0.1]))
+        _ = relative.ingest(line: line(0.1, ["y", "o", "u"], [0, 0.04, 0.07], [0.04, 0.07, 0.1]))
+        check("stream parser: chunk-relative times are shifted by the audio before them",
+              relative.words.count == 2 && abs(relative.words[1].start - 0.1) < 1e-9 && abs(relative.words[1].end - 0.2) < 1e-9)
+        var bad = TTSChunkParser()
+        check("stream parser ignores a line that is not JSON", bad.ingest(line: "not json") == nil && bad.samples == 0)
+    }
+    do {
+        let tl = Timeline(scene: scene(words: 20, marks: 3), naturalDurations: [[0.4, 0.4, 0.4]])
+        tl.flushPending(at: 50)
+        let starts = tl.plans[0].map { $0.start }
+        check("flushPending starts every undrawn mark, in order, from the given time",
+              starts.allSatisfy { $0.isFinite && $0 >= 50 } && starts == starts.sorted() && Set(starts).count == 3)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
