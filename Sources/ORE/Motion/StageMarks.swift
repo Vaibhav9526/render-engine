@@ -79,7 +79,8 @@ struct StageMark {
                 if mark.do == "stage3d" {
                     current = index
                 } else if let action = StageAction(rawValue: mark.do) {
-                    let stage = mark.stageID.map { named[$0] } ?? current
+                    // A stage name that matches nothing falls back to the stage most recently drawn, instead of dropping the mark.
+                    let stage = mark.stageID.flatMap { named[$0] } ?? current
                     if let stage {
                         let ticks = action == .tick3d ? TickPose.unpack(mark.tick ?? []) : []
                         tracks[stage, default: []].append(StageMark(index: index, action: action, mark: mark, ticks: ticks))
@@ -117,4 +118,12 @@ func stageColor(_ value: String?) -> RGBA? {
     let digits = color.dropFirst()
     guard (digits.count == 6 || digits.count == 8), digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
     return RGBA(hex: color)
+}
+
+/// Read-only views of the stage motion model, for tools and tests.
+public enum StageDiagnostics {
+    /// How many 3D labels in `scene` are attached to a stage (labels pointing at nothing are dropped).
+    public static func attachedLabelCount(in scene: Scene) -> Int {
+        StageMark.tracks(in: scene).values.reduce(0) { $0 + $1.filter { $0.action == .label3d }.count }
+    }
 }

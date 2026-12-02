@@ -414,6 +414,13 @@ func runSelfTests() -> Bool {
         pos.restart(frames: [2400, 2400], at: 30)
         check("after an output rebuild the queue restarts from the played offset", abs(pos.seconds(at: 30.05) - 0.15) < 1e-9 && pos.completedBuffers == 1)
     }
+    do {
+        // A label whose stageID matches no stage must attach to the current stage, not vanish.
+        var stage = Mark(do: "stage3d"); stage.stageID = "named"; stage.rect = [0, 0, 100, 100]
+        var label = Mark(do: "label3d"); label.stageID = "typo"; label.text = "Part"; label.partID = 1
+        let sc = Scene(canvas: [100, 100], beats: [Beat(say: "a b c", marks: [stage, label])])
+        check("a label with an unknown stageID attaches to the current stage", StageDiagnostics.attachedLabelCount(in: sc) == 1)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
