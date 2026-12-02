@@ -98,7 +98,7 @@ public func cubicBezierEase(_ x: Double, _ x1: Double, _ y1: Double, _ x2: Doubl
 
 /// Owns when every mark starts and how long it takes. Pure data: no GPU, no audio, so it is unit-testable.
 public final class Timeline {
-    public let scene: Scene
+    public private(set) var scene: Scene
     public var pacing: PacingConfig
     public private(set) var plans: [[PlannedMark]]
     private var beatStart: [Double]
@@ -106,7 +106,7 @@ public final class Timeline {
     private var wordTimes: [[Double]]
     public private(set) var observedWordsPerSecond: Double
 
-    private let centers: [[Point?]]
+    private var centers: [[Point?]]
     public private(set) var legs: [[CursorLeg?]]
 
     public init(scene: Scene, naturalDurations: [[Double]], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
@@ -119,6 +119,19 @@ public final class Timeline {
         self.beatStart = Array(repeating: .infinity, count: scene.beats.count)
         self.beatEnd = Array(repeating: .infinity, count: scene.beats.count)
         self.wordTimes = Array(repeating: [], count: scene.beats.count)
+    }
+
+    /// Add a beat while the scene is already playing (streamed from the model). Returns its index.
+    @discardableResult
+    public func appendBeat(_ beat: Beat, naturals: [Double], centers newCenters: [Point?]) -> Int {
+        scene.beats.append(beat)
+        plans.append(naturals.map { PlannedMark(start: .infinity, duration: $0, natural: $0) })
+        legs.append(Array(repeating: nil, count: naturals.count))
+        centers.append(newCenters)
+        beatStart.append(.infinity)
+        beatEnd.append(.infinity)
+        wordTimes.append([])
+        return scene.beats.count - 1
     }
 
     public func estimatedDuration(ofBeat i: Int) -> Double {
