@@ -1,5 +1,6 @@
 import Foundation
 import QuartzCore
+import simd
 
 /// Shared monotonic clock. Audio start events, the display link and the timeline all read this one clock.
 public protocol MediaClock: AnyObject {
@@ -31,8 +32,38 @@ public struct PacingConfig {
     public var minScale = 0.10
     /// Words per second assumed until real timing has been observed.
     public var defaultWordsPerSecond = 2.6
+    /// The cursor lingers this long on the very first mark before ink starts.
+    public var firstFlightHold = 0.45
+    /// Moves shorter than this (canvas units) add no flight hold.
+    public var shortMove: Float = 110
+    /// Longer moves wait `flightBase + distance * flightPerUnit`, capped at `flightCap`.
+    public var flightBase = 0.2
+    public var flightPerUnit = 1.0 / 2400.0
+    public var flightCap = 0.55
 
     public init() {}
+}
+
+/// One cursor trip: it leaves `from` at `depart`, and ink may start once it lands at `arrive`.
+public struct CursorLeg {
+    public var from: Point
+    public var to: Point
+    public var depart: Double
+    public var arrive: Double
+}
+
+public enum CursorPhase {
+    case flying(Double)   // 0...1 along the arc
+    case drawing(Double)  // pen progress 0...1 of the mark being inked
+    case resting
+}
+
+public struct CursorState {
+    public var beat: Int
+    public var mark: Int
+    public var phase: CursorPhase
+    public var leg: CursorLeg
+    public var alpha: Float
 }
 
 public struct PlannedMark {
@@ -75,9 +106,14 @@ public final class Timeline {
     private var wordTimes: [[Double]]
     public private(set) var observedWordsPerSecond: Double
 
-    public init(scene: Scene, naturalDurations: [[Double]], pacing: PacingConfig = PacingConfig()) {
+    private let centers: [[Point?]]
+    public private(set) var legs: [[CursorLeg?]]
+
+    public init(scene: Scene, naturalDurations: [[Double]], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
         self.scene = scene
         self.pacing = pacing
+        self.centers = centers
+        self.legs = naturalDurations.map { Array(repeating: nil, count: $0.count) }
         self.observedWordsPerSecond = pacing.defaultWordsPerSecond
         self.plans = naturalDurations.map { $0.map { PlannedMark(start: .infinity, duration: $0, natural: $0) } }
         self.beatStart = Array(repeating: .infinity, count: scene.beats.count)
@@ -164,18 +200,86 @@ public final class Timeline {
         let end = beatEnd[i] - pacing.tail
         let natural = pending.reduce(0.0) { $0 + plans[i][$1].natural }
         let gaps = pacing.gap * Double(max(pending.count - 1, 0))
-        let available = max(end - cursor, 0.05)
+
+        // The guiding cursor must land on a mark before its ink starts; those holds come out of the phrase's time.
+        var pos = chainOrigin(beat: i, before: pending[0])
+        var holds: [Double] = []
+        for k in pending {
+            guard let c = center(i, k) else { holds.append(0); continue }
+            if let p = pos {
+                let d = simd_distance(p, c)
+                holds.append(d < pacing.shortMove ? 0 : min(pacing.flightCap, pacing.flightBase + Double(d) * pacing.flightPerUnit))
+            } else {
+                holds.append(pacing.firstFlightHold)
+            }
+            pos = c
+        }
+        let available = max(end - cursor - holds.reduce(0, +), 0.05)
         let scale = min(max(available / max(natural + gaps, 0.001), pacing.minScale), pacing.maxSlowdown)
 
-        for k in pending {
+        pos = chainOrigin(beat: i, before: pending[0])
+        for (n, k) in pending.enumerated() {
+            let hold = holds[n]
             if let word = marks[k].atWord {
-                cursor = max(cursor, predictedWordTime(beat: i, word: word) - pacing.lead)
+                cursor = max(cursor, predictedWordTime(beat: i, word: word) - pacing.lead - hold)
             }
-            let duration = plans[i][k].natural * scale
-            plans[i][k].start = cursor
-            plans[i][k].duration = max(duration, 0.04)
-            cursor += plans[i][k].duration + pacing.gap * scale
+            let departAt = cursor
+            let start = cursor + hold
+            plans[i][k].start = start
+            plans[i][k].duration = max(plans[i][k].natural * scale, 0.04)
+            if let c = center(i, k) {
+                legs[i][k] = CursorLeg(from: pos ?? c + Point(-160, 120), to: c, depart: departAt, arrive: start)
+                pos = c
+            }
+            cursor = start + plans[i][k].duration + pacing.gap * scale
         }
+    }
+
+    private func center(_ i: Int, _ k: Int) -> Point? {
+        guard i < centers.count, k < centers[i].count else { return nil }
+        return centers[i][k]
+    }
+
+    /// Where the cursor stands just before mark `k` of beat `i`: the last earlier mark that has a centre.
+    private func chainOrigin(beat i: Int, before k: Int) -> Point? {
+        var b = i, m = k - 1
+        while b >= 0 {
+            while m >= 0 {
+                if let c = center(b, m), plans[b][m].started { return c }
+                m -= 1
+            }
+            b -= 1
+            if b >= 0 { m = scene.beats[b].marks.count - 1 }
+        }
+        return nil
+    }
+
+    /// The cursor's state at session time `t`, or nil before it first appears.
+    public func cursorState(at t: Double) -> CursorState? {
+        var found: (Int, Int, CursorLeg)?
+        var lastEnd = 0.0
+        for i in legs.indices {
+            for k in legs[i].indices {
+                guard let leg = legs[i][k], plans[i][k].started else { continue }
+                lastEnd = max(lastEnd, plans[i][k].start + plans[i][k].duration)
+                if leg.depart <= t { found = (i, k, leg) }
+            }
+        }
+        guard let (i, k, leg) = found else { return nil }
+        let p = plans[i][k]
+        let phase: CursorPhase
+        if t < leg.arrive {
+            phase = .flying(min(max((t - leg.depart) / max(leg.arrive - leg.depart, 1e-6), 0), 1))
+        } else if t < p.start + p.duration {
+            phase = .drawing(progress(beat: i, mark: k, at: t) ?? 0)
+        } else {
+            phase = .resting
+        }
+        var alpha: Float = 1
+        let firstDepart = legs.lazy.flatMap { $0 }.compactMap { $0 }.first?.depart ?? 0
+        alpha = Float(min(max((t - firstDepart) / 0.15, 0), 1))
+        if t > lastEnd + 1.0 { alpha *= Float(max(1 - (t - lastEnd - 1.0) / 0.6, 0)) }
+        return CursorState(beat: i, mark: k, phase: phase, leg: leg, alpha: alpha)
     }
 
     /// 0...1 pen progress of a mark at session time `t`, or nil if it has not started.
