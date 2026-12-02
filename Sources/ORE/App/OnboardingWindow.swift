@@ -22,6 +22,31 @@ private enum Kind: Int, CaseIterable {
         }
     }
 
+    /// An extra line for the permission that is not needed for the basic flow.
+    var caption: String? {
+        switch self {
+        case .inputMonitoring: return "Optional: only for the Control+Option hotkey. You can also start listening from the menu bar."
+        default: return nil
+        }
+    }
+
+    /// SF Symbol and accent colour for the permission's icon tile.
+    var symbol: String {
+        switch self {
+        case .microphone: return "mic.fill"
+        case .screenRecording: return "display"
+        case .inputMonitoring: return "keyboard"
+        }
+    }
+
+    var tint: NSColor {
+        switch self {
+        case .microphone: return .systemPink
+        case .screenRecording: return .systemBlue
+        case .inputMonitoring: return .systemPurple
+        }
+    }
+
     /// The System Settings pane that lists this permission.
     var settingsURL: String {
         switch self {
@@ -40,19 +65,66 @@ private enum Kind: Int, CaseIterable {
     }
 }
 
+/// One permission as a card: icon, name, reason, status pill and the actions for it.
+private final class PermissionCard: SurfaceView {
+    let allowButton: NSButton
+    private let pill = StatusPill()
+
+    init(kind: Kind, target: AnyObject, allow: Selector, openSettings: Selector) {
+        allowButton = WindowStyle.primaryButton("Allow", target: target, action: allow, size: .small)
+        allowButton.tag = kind.rawValue
+        super.init(radius: 12)
+        fill = NSColor.labelColor.withAlphaComponent(0.04)
+        border = NSColor.separatorColor
+
+        let settings = WindowStyle.linkButton("Open Settings", target: target, action: openSettings)
+        settings.tag = kind.rawValue
+
+        let texts = [WindowStyle.label(kind.name, size: 15, weight: .semibold),
+                     WindowStyle.label(kind.reason, size: 13, color: .secondaryLabelColor)]
+            + (kind.caption.map { [WindowStyle.label($0, size: 12, color: .tertiaryLabelColor)] } ?? [])
+        let textStack = NSStackView(views: texts)
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 2
+        textStack.setCustomSpacing(4, after: texts[1])
+
+        let actions = NSStackView(views: [allowButton, settings])
+        actions.orientation = .horizontal
+        actions.spacing = WindowStyle.grid
+        let trailing = NSStackView(views: [pill, actions])
+        trailing.orientation = .vertical
+        trailing.alignment = .trailing
+        trailing.spacing = WindowStyle.grid
+
+        let row = NSStackView(views: [WindowStyle.iconTile(symbol: kind.symbol, tint: kind.tint), textStack, trailing])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 14
+        WindowStyle.pin(row, into: self, insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+    }
+
+    required init?(coder: NSCoder) { fatalError("PermissionCard is built in code") }
+
+    func update(granted: Bool) {
+        pill.set(granted ? "Allowed" : "Not allowed", color: granted ? .systemGreen : .systemOrange)
+        allowButton.isHidden = granted
+    }
+}
+
 /// A first-run window that asks for the permissions ORE needs. It re-reads them once a second and closes with Done.
 public final class OnboardingWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
-    private let summary = NSTextField(labelWithString: "")
-    private let done = NSButton(title: "Done", target: nil, action: nil)
-    private var marks: [NSTextField] = []
+    private var cards: [PermissionCard] = []
+    private let progress = WindowStyle.label("", size: 13, color: .secondaryLabelColor)
+    private let done = WindowStyle.primaryButton("Done", target: nil, action: nil)
     private var timer: Timer?
     /// Called after the user presses Done, which is only possible once every permission is granted.
     public var onFinished: (() -> Void)?
 
     public override init() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 360), styleMask: [.titled, .closable],
-                          backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
+                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
         window.title = "Welcome"
         window.isReleasedWhenClosed = false
@@ -64,58 +136,37 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
 
     deinit { timer?.invalidate() }
 
-    private func label(_ text: String, _ frame: NSRect, size: CGFloat, weight: NSFont.Weight = .regular,
-                       color: NSColor = .labelColor) -> NSTextField {
-        let l = NSTextField(labelWithString: text)
-        l.font = .systemFont(ofSize: size, weight: weight)
-        l.textColor = color
-        l.maximumNumberOfLines = 0
-        l.lineBreakMode = .byWordWrapping
-        l.frame = frame
-        return l
-    }
-
     private func build() {
-        let content = window.contentView!
-        content.addSubview(label("Welcome to ORE", NSRect(x: 20, y: 312, width: 480, height: 28), size: 22, weight: .semibold))
-        content.addSubview(label("ORE needs three permissions to hear you, see your screen and notice your shortcut.",
-                                 NSRect(x: 20, y: 262, width: 480, height: 40), size: 13, color: .secondaryLabelColor))
+        let root = WindowStyle.install(in: window)
+        let header = WindowStyle.header(title: "Welcome to ORE",
+                                        subtitle: "ORE needs three permissions to hear you, see your screen and notice your shortcut.")
 
         for kind in Kind.allCases {
-            let base = 200 - CGFloat(kind.rawValue) * 64
-            let mark = label("", NSRect(x: 20, y: base + 30, width: 20, height: 18), size: 14, weight: .semibold)
-            marks.append(mark)
-            content.addSubview(mark)
-            content.addSubview(label(kind.name, NSRect(x: 46, y: base + 30, width: 260, height: 18), size: 13, weight: .medium))
-            content.addSubview(label(kind.reason, NSRect(x: 46, y: base, width: 260, height: 28), size: 11,
-                                     color: .secondaryLabelColor))
-
-            let allow = NSButton(title: "Allow", target: self, action: #selector(allow(_:)))
-            allow.frame = NSRect(x: 318, y: base + 14, width: 64, height: 24)
-            allow.bezelStyle = .rounded
-            allow.controlSize = .small
-            allow.tag = kind.rawValue
-            content.addSubview(allow)
-
-            let settings = NSButton(title: "Open Settings", target: self, action: #selector(openSettings(_:)))
-            settings.frame = NSRect(x: 390, y: base + 14, width: 110, height: 24)
-            settings.bezelStyle = .rounded
-            settings.controlSize = .small
-            settings.tag = kind.rawValue
-            content.addSubview(settings)
+            cards.append(PermissionCard(kind: kind, target: self, allow: #selector(allow(_:)),
+                                        openSettings: #selector(openSettings(_:))))
         }
+        let cardStack = WindowStyle.column(cards, spacing: WindowStyle.grid)
 
-        summary.frame = NSRect(x: 20, y: 22, width: 360, height: 18)
-        summary.font = .systemFont(ofSize: 12)
-        summary.textColor = .secondaryLabelColor
-        content.addSubview(summary)
-
-        done.frame = NSRect(x: 400, y: 14, width: 100, height: 30)
-        done.bezelStyle = .rounded
         done.keyEquivalent = "\r"
         done.target = self
         done.action = #selector(finish)
-        content.addSubview(done)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let footer = NSStackView(views: [progress, spacer, done])
+        footer.orientation = .horizontal
+        footer.alignment = .centerY
+        footer.spacing = WindowStyle.grid
+
+        let page = WindowStyle.column([header, cardStack, footer], spacing: WindowStyle.inset)
+        page.setCustomSpacing(WindowStyle.inset, after: header)
+        WindowStyle.fit(page, in: window, root: root, width: 560)
+    }
+
+    /// A PNG of the window's content as it looks now, rendered offscreen at 2x, for checking the design without opening it.
+    public func previewPNG() -> Data? {
+        refresh()
+        guard let content = window.contentView else { return nil }
+        return WindowStyle.pngSnapshot(of: content)
     }
 
     /// Shows the window, starts the one-second refresh and brings the app forward.
@@ -134,15 +185,16 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
         timer = nil
     }
 
-    /// Re-reads the permissions and updates the marks, the summary line and the Done button.
+    /// Re-reads the permissions and updates the cards, the progress line and the Done button.
     private func refresh() {
         let state = PermissionState.current()
+        var granted = 0
         for kind in Kind.allCases {
-            let granted = kind.status(in: state) == .granted
-            marks[kind.rawValue].stringValue = granted ? "\u{2713}" : "\u{2013}"
-            marks[kind.rawValue].textColor = granted ? .systemGreen : .tertiaryLabelColor
+            let isGranted = kind.status(in: state) == .granted
+            cards[kind.rawValue].update(granted: isGranted)
+            if isGranted { granted += 1 }
         }
-        summary.stringValue = PermissionState.summary(state)
+        progress.stringValue = "\(granted) of 3 allowed"
         // Input Monitoring only powers the global hotkey; the menu bar can start listening without it.
         done.isEnabled = state.canUseWithoutHotkey
         done.title = state.allGranted ? "Done" : "Continue without hotkey"
