@@ -13,6 +13,8 @@ public final class Director: SpeechEvents {
     public var beatGap = 0.35
     public private(set) var finished = false
     public var onFinish: (() -> Void)?
+    /// Caption feed: the sentence being spoken and the index of the word being said (-1 before the first word).
+    public var onCaption: ((String, Int) -> Void)?
     /// Called after a beat is appended so the renderer can build GPU data for it.
     public var onBeatAppended: (() -> Void)?
 
@@ -68,11 +70,15 @@ public final class Director: SpeechEvents {
 
     public func speechStarted(at t: Double) {
         timeline.beginBeat(beat, at: t)
+        onCaption?(timeline.scene.beats[beat].say, -1)
         // Fetch the next phrase's audio while this one plays so there is no gap between beats.
         if beat + 1 < timeline.scene.beats.count { speech.prefetch(timeline.scene.beats[beat + 1].say) }
     }
 
-    public func speechReachedWord(_ index: Int, at t: Double) { timeline.wordSpoken(beat: beat, index: index, at: t) }
+    public func speechReachedWord(_ index: Int, at t: Double) {
+        timeline.wordSpoken(beat: beat, index: index, at: t)
+        onCaption?(timeline.scene.beats[beat].say, index)
+    }
 
     public func speechFinished(at t: Double) {
         timeline.endBeat(beat, at: t)

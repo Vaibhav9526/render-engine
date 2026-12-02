@@ -13,13 +13,14 @@ public final class LivePlayback {
     private let renderer: Renderer
     private let overlay: OverlayWindow
     private let director: Director
+    private let caption: CaptionWindow?
     private var started = false
     public private(set) var beatCount = 0
     /// Fires once everything has been drawn and spoken (after a short linger).
     public var onFinish: (() -> Void)?
 
     public init(device: MTLDevice, screen: NSScreen, canvas: SIMD2<Float>, clock: MediaClock, speech: SpeechProvider,
-                sounds: SoundPlayer?) throws {
+                sounds: SoundPlayer?, captions: Bool = true) throws {
         self.device = device
         self.clock = clock
         self.speech = speech
@@ -31,9 +32,12 @@ public final class LivePlayback {
         overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
         overlay.sounds = sounds
         director = Director(timeline: timeline, clock: clock, speech: speech, streaming: true)
+        caption = captions ? CaptionWindow(screen: screen) : nil
+        director.onCaption = { [weak caption] text, word in caption?.update(text: text, spokenWords: word, force: word < 0) }
         director.onBeatAppended = { [weak self] in try? self?.renderer.prepareNewBeats() }
         director.onFinish = { [weak self] in
             self?.sounds?.play(.done)
+            self?.caption?.hide()
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self?.onFinish?() }
         }
     }
@@ -51,13 +55,20 @@ public final class LivePlayback {
         }
     }
 
+    /// Shift every scene coordinate (centre a fixed canvas on a bigger screen).
+    public func setOffset(_ o: SIMD2<Float>) { renderer.offset = o }
+
     /// No more beats are coming.
     public func end() { director.endStream() }
 
     public func stop() {
         director.stop()
+        caption?.hide()
         overlay.hide()
     }
 
-    public func hideOverlay() { overlay.hide() }
+    public func hideOverlay() {
+        caption?.hide()
+        overlay.hide()
+    }
 }
