@@ -108,6 +108,8 @@ public final class Timeline {
 
     private var centers: [[Point?]]
     public private(set) var legs: [[CursorLeg?]]
+    /// Bumped whenever any plan changes, so a renderer can tell a cached frame is stale.
+    public private(set) var version = 0
 
     public init(scene: Scene, naturalDurations: [[Double]], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
         self.scene = scene
@@ -131,6 +133,7 @@ public final class Timeline {
         beatStart.append(.infinity)
         beatEnd.append(.infinity)
         wordTimes.append([])
+        version += 1
         return scene.beats.count - 1
     }
 
@@ -198,6 +201,7 @@ public final class Timeline {
 
     /// Fit every mark that has not started yet into the time left in the phrase.
     private func refit(_ i: Int, now: Double) {
+        version += 1
         let marks = scene.beats[i].marks
         var cursor = max(now, beatStart[i] + pacing.lead)
         var pending: [Int] = []
@@ -265,6 +269,27 @@ public final class Timeline {
             if b >= 0 { m = scene.beats[b].marks.count - 1 }
         }
         return nil
+    }
+
+    /// True while anything on screen can still change at time `t`: a stroke being inked, a 3D stage (it never
+    /// stops turning), or the cursor flying, inking, fading in or fading out. When false the last frame is still correct.
+    public func isAnimating(at t: Double, isStage: (Int, Int) -> Bool) -> Bool {
+        var lastEnd = 0.0, firstDepart = Double.infinity
+        for i in plans.indices {
+            for k in plans[i].indices where plans[i][k].started {
+                let p = plans[i][k]
+                if t >= p.start && isStage(i, k) { return true }
+                if t >= p.start && t < p.start + p.duration { return true }
+                lastEnd = max(lastEnd, p.start + p.duration)
+                if let leg = legs[i][k] {
+                    if t >= leg.depart && t < leg.arrive { return true }
+                    firstDepart = min(firstDepart, leg.depart)
+                }
+            }
+        }
+        guard firstDepart.isFinite else { return false }
+        if t >= firstDepart && t < firstDepart + 0.15 { return true }      // cursor fading in
+        return t > lastEnd + 1.0 && t < lastEnd + 1.6 + 0.05                // cursor fading out
     }
 
     /// Marks whose ink starts in `(from, to]`, with their planned duration. Drives pen sounds.
