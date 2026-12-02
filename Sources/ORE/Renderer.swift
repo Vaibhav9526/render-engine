@@ -15,6 +15,7 @@ struct CompUniforms {
     var soft: Float
     var pad1: Point = .zero
 }
+struct CursorUniforms { var pos: Point; var viewSize: Point; var color: SIMD4<Float>; var alpha: Float; var scale: Float; var pad: Point = .zero }
 struct MeshUniforms { var mvp: float4x4; var model: float4x4; var color: SIMD4<Float>; var light: SIMD4<Float>; var eye: SIMD4<Float> }
 
 /// Everything geometric that can be known before audio starts: stroke paths and natural pen times.
@@ -22,39 +23,49 @@ public struct CompiledScene {
     public let scene: Scene
     let paths: [[StrokePath?]]
     public let naturals: [[Double]]
+    /// Where the guiding cursor should land for each mark (nil: no stop, e.g. unparseable mark).
+    public let centers: [[Point?]]
 
     public init(_ scene: Scene) {
         var paths: [[StrokePath?]] = []
         var naturals: [[Double]] = []
+        var centers: [[Point?]] = []
         var counter = 0
         for beat in scene.beats {
             var rowPaths: [StrokePath?] = []
             var rowNat: [Double] = []
+            var rowCenters: [Point?] = []
             for mark in beat.marks {
                 counter += 1
                 switch mark.do {
                 case "text":
                     rowPaths.append(nil)
+                    let size = Float(mark.size ?? 28)
+                    rowCenters.append(mark.at.flatMap(Geometry.point).map { $0 + Point(Float(mark.text?.count ?? 1) * size * 0.25, size * 0.6) })
                     rowNat.append(min(max(0.25 + Double(mark.text?.count ?? 1) * 0.045, 0.4), 2.0))
                 case "stage3d":
                     rowPaths.append(nil)
                     rowNat.append(0.8)
+                    rowCenters.append(mark.rect.flatMap { $0.count == 4 ? Point(Float($0[0] + $0[2] / 2), Float($0[1] + $0[3] / 2)) : nil })
                 default:
                     let path = Geometry.stroke(for: mark, index: counter)
                     rowPaths.append(path)
+                    rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
                     rowNat.append(path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
                 }
             }
             paths.append(rowPaths)
             naturals.append(rowNat)
+            centers.append(rowCenters)
         }
         self.scene = scene
         self.paths = paths
         self.naturals = naturals
+        self.centers = centers
     }
 
     public func makeTimeline(pacing: PacingConfig = PacingConfig()) -> Timeline {
-        Timeline(scene: scene, naturalDurations: naturals, pacing: pacing)
+        Timeline(scene: scene, naturalDurations: naturals, centers: centers, pacing: pacing)
     }
 }
 
@@ -88,6 +99,7 @@ public final class Renderer {
     private let mapPipeline: MTLRenderPipelineState
     private let compPipeline: MTLRenderPipelineState
     private let meshPipeline: MTLRenderPipelineState
+    private let cursorPipeline: MTLRenderPipelineState
     private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private var prepared: [[Prepared?]] = []
@@ -128,6 +140,7 @@ public final class Renderer {
         mapPipeline = try pipeline("map_vertex", "map_fragment", color: .rg16Float, depth: false, blend: false, minBlend: true)
         compPipeline = try pipeline("comp_vertex", "comp_fragment", color: .bgra8Unorm, depth: true, blend: true)
         meshPipeline = try pipeline("v3", "f3", color: .bgra8Unorm, depth: true, blend: true)
+        cursorPipeline = try pipeline("cursor_vertex", "cursor_fragment", color: .bgra8Unorm, depth: true, blend: true)
 
         let on = MTLDepthStencilDescriptor()
         on.depthCompareFunction = .less
@@ -318,8 +331,47 @@ public final class Renderer {
                 }
             }
         }
+        drawCursor(enc: enc, viewSize: viewSize, time: time)
         enc.endEncoding()
         return cb
+    }
+
+    /// Where the pen tip is for a cursor state: on the arc while flying, at the stroke head while inking.
+    private func cursorPosition(_ c: CursorState) -> Point {
+        switch c.phase {
+        case .flying(let u):
+            let e = Float(u * u * u * (u * (u * 6 - 15) + 10))
+            let a = c.leg.from, b = c.leg.to
+            let d = b - a
+            let normal = simd_length(d) > 1e-3 ? Point(-d.y, d.x) / simd_length(d) : Point(0, 0)
+            let ctrl = (a + b) / 2 + normal * simd_length(d) * 0.18
+            let w0 = (1 - e) * (1 - e), w1 = 2 * (1 - e) * e, w2 = e * e
+            return a * w0 + ctrl * w1 + b * w2
+        case .drawing(let p):
+            if let path = compiled.paths[c.beat][c.mark] {
+                let f = Float(p)
+                let idx = path.along.firstIndex(where: { $0 >= f }) ?? (path.points.count - 1)
+                return path.points[idx]
+            }
+            // Text has no centreline: the pen sweeps left to right along the baseline.
+            if c.beat < prepared.count, c.mark < prepared[c.beat].count, case .map(_, let r, _)? = prepared[c.beat][c.mark] {
+                return Point(r.x + Float(p) * r.z, r.y + r.w * 0.65)
+            }
+            return c.leg.to
+        case .resting:
+            return c.leg.to
+        }
+    }
+
+    private func drawCursor(enc: MTLRenderCommandEncoder, viewSize: Point, time: Double) {
+        guard let c = timeline.cursorState(at: time), c.alpha > 0.001 else { return }
+        let p = cursorPosition(c) + offset
+        var u = CursorUniforms(pos: p, viewSize: viewSize, color: SIMD4(0.10, 0.10, 0.12, 1), alpha: c.alpha, scale: 1)
+        enc.setDepthStencilState(depthOff)
+        enc.setRenderPipelineState(cursorPipeline)
+        enc.setVertexBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
+        enc.setFragmentBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private func drawStage(_ s: StageStyle, enc: MTLRenderCommandEncoder, scale: Float, stageTime: Float, target: MTLTexture) {
