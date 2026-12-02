@@ -10,6 +10,8 @@ func fail(_ message: String) -> Never {
 let usage = """
 usage:
   ore-demo selftest
+  ore-demo assistant [--silent]         hold Control+Option, speak, release: Codex answers by drawing.
+                                        needs ELEVENLABS_API_KEY (speech-to-text and voice) and the codex CLI.
   ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo run <scene.json> [--silent | --elevenlabs]
@@ -30,6 +32,20 @@ if args.first == "sounds" {
     print("playing pen scratch")
     player.penScratch(duration: 0.6)
     Thread.sleep(forTimeInterval: 1.0)
+    exit(0)
+}
+if args.first == "assistant" {
+    guard let device = MTLCreateSystemDefaultDevice() else { fail("no Metal device") }
+    guard let config = ElevenLabsConfig.fromEnvironment() else { fail("set ELEVENLABS_API_KEY (optional: ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID)") }
+    let silent = args.contains("--silent")
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let assistant = Assistant(device: device, agent: CodexAgent(), transcriber: ElevenLabsTranscriber(config: config)) { clock -> SpeechProvider in
+        if silent { return SilentSpeech(clock: clock) }
+        return ElevenLabsSpeech(config: config, clock: clock)
+    }
+    assistant.start()
+    app.run()
     exit(0)
 }
 guard args.count >= 2, let device = MTLCreateSystemDefaultDevice() else { fail(usage) }

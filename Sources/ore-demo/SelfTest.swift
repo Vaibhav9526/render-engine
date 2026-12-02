@@ -150,6 +150,19 @@ func runSelfTests() -> Bool {
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
     }
+    do {
+        let wav = WAV.encode([0, 1, -1, 32767], sampleRate: 16000)
+        let ok = wav.count == 44 + 8 && String(decoding: wav.prefix(4), as: UTF8.self) == "RIFF"
+            && String(decoding: wav[8..<12], as: UTF8.self) == "WAVE"
+            && wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 24, as: UInt32.self) } == 16000
+            && wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 40, as: UInt32.self) } == 8
+        check("WAV header: RIFF/WAVE, 16 kHz, data length matches samples", ok)
+        var d = HoldDetector()
+        let seq: [UInt] = [0, 1 << 18, (1 << 18) | (1 << 19), (1 << 18) | (1 << 19) | 1, 1 << 19, 0]
+        let ev = seq.map { d.update(flags: $0) }
+        check("hold chord: one press when Control+Option are both down, one release when either lifts",
+              ev.map { $0.map { "\($0)" } ?? "-" } == ["-", "-", "pressed", "-", "released", "-"])
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
