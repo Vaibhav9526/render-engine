@@ -89,7 +89,7 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
         let header = WindowStyle.header(title: "ElevenLabs voice",
                                         subtitle: "Your API key is stored in the macOS Keychain, and checked with ElevenLabs when you save it.")
 
-        keyField.placeholderString = "sk_…"
+        keyField.placeholderString = KeyStore.read(ElevenLabsConfig.keyAccount).map { "\(KeyStore.masked($0))  (saved, paste a new key to replace)" } ?? "sk_…"
         let paste = NSButton(title: "Paste", target: self, action: #selector(pasteClipboard))
         paste.bezelStyle = .rounded
         let keySection = section("API key", fieldCard(keyField, trailing: paste))
