@@ -94,6 +94,46 @@ func runSelfTests() -> Bool {
         let mid = tl.cursorState(at: (l[0].depart + l[0].arrive) / 2)
         if case .flying? = mid.map({ $0.phase }) { check("cursor flies before the first stroke", true) } else { check("cursor flies before the first stroke", false) }
     }
+    do {
+        let sample = [
+            #"{"type":"thread.started","thread_id":"t"}"#,
+            #"{"type":"item.completed","item":{"id":"i0","type":"error","message":"noise"}}"#,
+            #"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"first"}}"#,
+            #"{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"{\"beats\":[]}"}}"#,
+            #"{"type":"turn.completed","usage":{}}"#,
+            "2026-12-02T18:22:13Z ERROR not json",
+        ]
+        check("codex JSONL: last agent_message wins, noise ignored", CodexEvents.finalMessage(from: sample) == #"{"beats":[]}"#)
+    }
+    do {
+        let canvas = SIMD2<Float>(1000, 600)
+        let fenced = """
+        Sure! ```json
+        {"beats":[{"say":"Look here {braces} in text.","marks":[
+          {"do":"circle","at":[5000,-20],"r":30,"atWord":99},
+          {"do":"laser","at":[1,1]},
+          {"do":"line","pts":[[10,10]]},
+          {"do":"text","at":[50,50],"text":"hi"},
+          {"do":"stage3d","rect":[900,500,400,400],"parts":[{"kind":"gear"},{"kind":"dragon"}]}]},
+          {"say":"   ","marks":[]}]}
+        ``` done
+        """
+        let sc = try? SceneValidator.parse(fenced, canvas: canvas)
+        let marks = sc?.beats.first?.marks ?? []
+        check("validator strips fences, drops empty beats and unknown/degenerate marks",
+              sc?.beats.count == 1 && marks.map { $0.do } == ["circle", "text", "stage3d"])
+        check("validator clamps points, atWord and 3D rects to the canvas",
+              marks.first?.at == [1000, 0] && marks.first?.atWord == 4 && marks.last?.rect == [900, 500, 100, 100]
+              && marks.last?.parts?.map { $0.kind } == ["gear"])
+        check("validator rejects replies without JSON", (try? SceneValidator.parse("no scene", canvas: canvas)) == nil)
+    }
+    do {
+        let cfg = CodexConfig(executable: "codex", model: "gpt-6.2-sol", reasoningEffort: "medium")
+        let a = CodexAgent(config: cfg).arguments(prompt: "P", screenshot: URL(fileURLWithPath: "/tmp/s.png"))
+        check("codex args pin model, effort, read-only sandbox and attach the screenshot",
+              a.contains("gpt-6.2-sol") && a.contains("model_reasoning_effort=\"medium\"") && a.contains("read-only")
+              && a.contains("-i") && a.last == "P")
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

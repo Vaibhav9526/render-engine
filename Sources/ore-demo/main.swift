@@ -9,30 +9,25 @@ func fail(_ message: String) -> Never {
 
 let usage = """
 usage:
+  ore-demo selftest
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo run <scene.json> [--silent | --elevenlabs]
-  ore-demo selftest
+  ore-demo ask "<question>" [--screenshot file.png] [--dry] [--silent | --elevenlabs]
+      asks Codex CLI (model ORE_CODEX_MODEL, default gpt-6.2-sol, effort ORE_CODEX_EFFORT, default medium)
+      to answer as a drawn, narrated scene, then plays it. --dry prints the scene JSON instead.
 """
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "selftest" { exit(runSelfTests() ? 0 : 1) }
 guard args.count >= 2, let device = MTLCreateSystemDefaultDevice() else { fail(usage) }
-let scene: Scene
-do { scene = try Scene.load(URL(fileURLWithPath: args[1])) } catch { fail("cannot read scene: \(error)") }
-let compiled = CompiledScene(scene)
-let timeline = compiled.makeTimeline()
 
-switch args[0] {
-case "snapshot":
-    guard args.count >= 4, let t = Double(args[2]) else { fail(usage) }
-    timeline.planOffline()
-    let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
-    let bg = args.count >= 5 ? RGBA(hex: args[4]) : nil
-    try Snapshot.write(renderer: renderer, size: scene.canvasSize, scale: 2, time: t, background: bg,
-                       to: URL(fileURLWithPath: args[3]))
-    print("wrote \(args[3])")
+func loadScene(_ path: String) -> Scene {
+    do { return try Scene.load(URL(fileURLWithPath: path)) } catch { fail("cannot read scene: \(error)") }
+}
 
-case "run":
+func play(_ scene: Scene) throws -> Never {
+    let compiled = CompiledScene(scene)
+    let timeline = compiled.makeTimeline()
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     guard let screen = NSScreen.main else { fail("no screen") }
@@ -64,6 +59,49 @@ case "run":
     }
     director.start()
     app.run()
+    exit(0)
+}
+
+switch args[0] {
+case "snapshot":
+    guard args.count >= 4, let t = Double(args[2]) else { fail(usage) }
+    let scene = loadScene(args[1])
+    let compiled = CompiledScene(scene)
+    let timeline = compiled.makeTimeline()
+    timeline.planOffline()
+    let renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
+    let bg = args.count >= 5 ? RGBA(hex: args[4]) : nil
+    try Snapshot.write(renderer: renderer, size: scene.canvasSize, scale: 2, time: t, background: bg,
+                       to: URL(fileURLWithPath: args[3]))
+    print("wrote \(args[3])")
+
+case "run":
+    try play(loadScene(args[1]))
+
+case "ask":
+    let question = args[1]
+    var screenshot: URL?
+    if let i = args.firstIndex(of: "--screenshot"), i + 1 < args.count { screenshot = URL(fileURLWithPath: args[i + 1]) }
+    let canvas = SIMD2<Float>(Float(NSScreen.main?.frame.width ?? 1280), Float(NSScreen.main?.frame.height ?? 720))
+    let agent = CodexAgent()
+    var result: Result<Scene, Error>?
+    let done = DispatchSemaphore(value: 0)
+    Task {
+        do { result = .success(try await agent.scene(for: question, canvas: canvas, screenshot: screenshot)) } catch { result = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    switch result! {
+    case .failure(let e): fail("agent failed: \(e)")
+    case .success(let scene):
+        if args.contains("--dry") {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            print(String(decoding: try enc.encode(scene), as: UTF8.self))
+        } else {
+            try play(scene)
+        }
+    }
 
 default:
     fail(usage)
