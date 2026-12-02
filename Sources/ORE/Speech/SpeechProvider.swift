@@ -15,6 +15,12 @@ public protocol SpeechEvents: AnyObject {
 public protocol SpeechProvider: AnyObject {
     func speak(_ text: String, events: SpeechEvents)
     func stop()
+    /// Optional: start preparing audio for a phrase that will be spoken soon (network TTS).
+    func prefetch(_ text: String)
+}
+
+public extension SpeechProvider {
+    func prefetch(_ text: String) {}
 }
 
 /// Local macOS voice. Uses the synthesizer's per-word callbacks, so alignment is word-level and free.

@@ -35,7 +35,11 @@ public final class Director: SpeechEvents {
         speech.speak(timeline.scene.beats[beat].say, events: self)
     }
 
-    public func speechStarted(at t: Double) { timeline.beginBeat(beat, at: t) }
+    public func speechStarted(at t: Double) {
+        timeline.beginBeat(beat, at: t)
+        // Fetch the next phrase's audio while this one plays so there is no gap between beats.
+        if beat + 1 < timeline.scene.beats.count { speech.prefetch(timeline.scene.beats[beat + 1].say) }
+    }
 
     public func speechReachedWord(_ index: Int, at t: Double) { timeline.wordSpoken(beat: beat, index: index, at: t) }
 
