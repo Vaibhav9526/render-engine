@@ -1,5 +1,5 @@
 # zapi
-A rounded mascot with two uneven ears and a curious expression.
-The eyes and smile are cutouts in the silhouette.
-Ink `#1b1b22` pairs with warm porcelain `#faf9f7`.
-The wordmark uses outlined Avenir Next Demi Bold.
+A speech bubble becomes a pointer, capturing how zapi speaks and guides on screen.
+Three rounded bars make the voice visible within the silhouette.
+Warm cream and a lime pulse sit on a deep indigo macOS tile.
+The transparent mark and outlined lowercase wordmark use dark ink.
