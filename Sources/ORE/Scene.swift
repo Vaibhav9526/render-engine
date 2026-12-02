@@ -52,6 +52,8 @@ public struct Mark: Codable {
     public var alpha: Double?
     public var taper: Bool?
     public var wobble: Double?
+    /// A contrasting outline so ink reads on any background (default on for strokes).
+    public var halo: Bool?
     public var seed: UInt64?
     /// Do not start before the spoken word with this index.
     public var atWord: Int?

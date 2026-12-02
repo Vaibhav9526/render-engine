@@ -93,6 +93,12 @@ enum Shaders {
     }
 
     fragment float4 cursor_fragment(CursorOut in [[stage_in]], constant CursorU& u [[buffer(0)]]) {
+        if (u.pad.x > 0.5) {
+            // Follower dot: a soft disc centred on the tip.
+            float d = length(in.local) - 5.0;
+            float a = (1.0 - smoothstep(-0.5, 0.5, d)) * 0.9 + (1.0 - smoothstep(0.0, 9.0, max(d, 0.0))) * 0.25;
+            return float4(u.color.rgb * a, a) * u.alpha;
+        }
         const float2 a = float2(0.0, 0.0), b = float2(0.0, 25.0), c = float2(17.0, 18.0);
         float d = sd_triangle(in.local, a, b, c);
         float fill = 1.0 - smoothstep(-0.5, 0.5, d);

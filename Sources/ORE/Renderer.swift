@@ -91,10 +91,15 @@ public final class Renderer {
     private var preparedScale: Float = 0
     private var meshes: [String: GPUMesh] = [:]
     private var depthTexture: MTLTexture?
+    /// What is behind the overlay; lets default ink adapt. Set before beats are appended.
+    public var backdrop: Backdrop?
+    /// Contrast halos drawn under a stroke, keyed by beat and mark.
+    private var halos: [Int: (texture: MTLTexture, rect: SIMD4<Float>, color: SIMD4<Float>)] = [:]
     private var settledVersion = -1
     private var settledScale: Float = 0
 
     public init(device: MTLDevice, compiled: CompiledScene, timeline: Timeline) throws {
+        Fonts.ensureRegistered()
         self.device = device
         self.compiled = compiled
         self.timeline = timeline
@@ -141,6 +146,7 @@ public final class Renderer {
         guard scale != preparedScale else { return }
         preparedScale = scale
         prepared = []
+        halos = [:]
         try prepareNewBeats()
     }
 
@@ -154,7 +160,11 @@ public final class Renderer {
                 let color = RGBA(hex: mark.color, fallback: mark.do == "highlight" ? RGBA(r: 1, g: 0.86, b: 0.25, a: 0.5) : .ink)
                 switch mark.do {
                 case "text":
-                    row.append(makeTextMap(mark, color: color, scale: preparedScale))
+                    if case .map(let tex, let rect, let c)? = makeTextMap(mark, color: color, scale: preparedScale) {
+                        row.append(.map(texture: tex, rect: rect, color: adaptedInk(c, mark: mark, rect: rect)))
+                    } else {
+                        row.append(nil)
+                    }
                 case "stage3d":
                     let stage = makeStage(mark)
                     if stage != nil { try studio.prepare(on: queue) }
@@ -164,8 +174,11 @@ public final class Renderer {
                         let b = path.bounds
                         let lo = b.lo - 2
                         let size = (b.hi + 2) - lo
-                        var c = color
+                        var c = adaptedInk(color, mark: mark, rect: SIMD4(lo.x, lo.y, size.x, size.y))
                         if let a = mark.alpha { c.a = Float(a) }
+                        if mark.halo ?? (mark.do != "highlight"), c.a > 0.5, let h = makeHalo(path, ink: c, scale: preparedScale, commandBuffer: cb) {
+                            halos[i * 10_000 + k] = h
+                        }
                         row.append(.map(texture: tex, rect: SIMD4(lo.x, lo.y, size.x, size.y), color: c))
                     } else {
                         row.append(nil)
@@ -176,6 +189,24 @@ public final class Renderer {
         }
         cb.commit()
         cb.waitUntilCompleted()
+    }
+
+    /// Default (unstyled) ink turns near-white over dark content so it never disappears; explicit colours are left alone.
+    private func adaptedInk(_ c: RGBA, mark: Mark, rect: SIMD4<Float>) -> RGBA {
+        guard let backdrop, mark.color == nil, mark.do != "highlight" else { return c }
+        return backdrop.luminance(in: rect) < 0.42 ? RGBA(r: 0.96, g: 0.96, b: 0.97, a: c.a) : c
+    }
+
+    /// A slightly fatter copy of the stroke in a contrasting colour, so ink stays readable over any content.
+    private func makeHalo(_ path: StrokePath, ink: RGBA, scale: Float, commandBuffer: MTLCommandBuffer) -> (texture: MTLTexture, rect: SIMD4<Float>, color: SIMD4<Float>)? {
+        var fat = path
+        fat.halfWidths = path.halfWidths.map { $0 + 2.4 }
+        guard let tex = buildMap(fat, scale: scale, commandBuffer: commandBuffer) else { return nil }
+        let b = fat.bounds
+        let lo = b.lo - 2, size = (b.hi + 2) - lo
+        let luma = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b
+        let color: SIMD4<Float> = luma < 0.55 ? SIMD4(1, 1, 1, 0.4) : SIMD4(0.03, 0.055, 0.12, 0.4)
+        return (tex, SIMD4(lo.x, lo.y, size.x, size.y), color)
     }
 
     private func buildMap(_ path: StrokePath, scale: Float, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
@@ -217,7 +248,7 @@ public final class Renderer {
     private func makeTextMap(_ mark: Mark, color: RGBA, scale: Float) -> Prepared? {
         guard let text = mark.text, let at = mark.at.flatMap(Geometry.point) else { return nil }
         let size = CGFloat(mark.size ?? 28)
-        let font = CTFontCreateWithName((mark.font ?? "Noteworthy-Bold") as CFString, size, nil)
+        let font = CTFontCreateWithName((mark.font ?? Fonts.handwriting) as CFString, size, nil)
         // CoreText's own keys keep the renderer free of an AppKit dependency.
         let attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
@@ -344,12 +375,16 @@ public final class Renderer {
                 case .map(let tex, let rect, let color):
                     enc.setDepthStencilState(depthOff)
                     enc.setRenderPipelineState(compPipeline)
-                    var u = CompUniforms(rect: SIMD4(rect.x + offset.x, rect.y + offset.y, rect.z, rect.w), viewSize: viewSize,
-                                         color: color.simd, progress: Float(p), soft: 0.004)
-                    enc.setVertexBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
-                    enc.setFragmentBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
-                    enc.setFragmentTexture(tex, index: 0)
-                    enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                    func draw(_ texture: MTLTexture, _ r: SIMD4<Float>, _ c: SIMD4<Float>) {
+                        var u = CompUniforms(rect: SIMD4(r.x + offset.x, r.y + offset.y, r.z, r.w), viewSize: viewSize,
+                                             color: c, progress: Float(p), soft: 0.004)
+                        enc.setVertexBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
+                        enc.setFragmentBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
+                        enc.setFragmentTexture(texture, index: 0)
+                        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                    }
+                    if let h = halos[i * 10_000 + k] { draw(h.texture, h.rect, h.color) }   // contrast outline under the ink
+                    draw(tex, rect, color.simd)
                 case .stage(let stage):
                     if let image = stages[ObjectIdentifier(stage)] { drawStage(image, enc: enc, target: target) }
                 }
@@ -391,12 +426,19 @@ public final class Renderer {
     private func drawCursor(enc: MTLRenderCommandEncoder, viewSize: Point, time: Double) {
         guard let c = timeline.cursorState(at: time), c.alpha > 0.001 else { return }
         let p = cursorPosition(c) + offset
-        var u = CursorUniforms(pos: p, viewSize: viewSize, color: SIMD4(0.10, 0.10, 0.12, 1), alpha: c.alpha, scale: 1)
         enc.setDepthStencilState(depthOff)
         enc.setRenderPipelineState(cursorPipeline)
-        enc.setVertexBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
-        enc.setFragmentBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
-        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        func draw(_ pos: Point, color: SIMD4<Float>, alpha: Float, dot: Bool) {
+            var u = CursorUniforms(pos: pos, viewSize: viewSize, color: color, alpha: alpha, scale: 1, pad: Point(dot ? 1 : 0, 0))
+            enc.setVertexBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
+            enc.setFragmentBytes(&u, length: MemoryLayout<CursorUniforms>.stride, index: 0)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+        // A softer dot trails the pointer a moment behind, so motion reads even when the pointer is small.
+        if let behind = timeline.cursorState(at: time - 0.09) {
+            draw(cursorPosition(behind) + offset, color: SIMD4(0.176, 0.424, 0.875, 1), alpha: c.alpha * 0.55, dot: true)
+        }
+        draw(p, color: SIMD4(0.10, 0.10, 0.12, 1), alpha: c.alpha, dot: false)
     }
 
     private func drawStage(_ image: StudioImage, enc: MTLRenderCommandEncoder, target: MTLTexture) {
