@@ -9,7 +9,7 @@ let package = Package(
         .executable(name: "ore-demo", targets: ["ore-demo"]),
     ],
     targets: [
-        .target(name: "ORE"),
+        .target(name: "ORE", resources: [.copy("Resources/Fonts")]),
         .executableTarget(name: "ore-demo", dependencies: ["ORE"]),
     ],
     swiftLanguageVersions: [.v5]
