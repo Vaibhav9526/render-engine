@@ -14,11 +14,24 @@ public final class Assistant {
     private var playback: LivePlayback?
     private let silent: Bool
     private let settings = SettingsPanel()
+    private let onboarding = OnboardingWindow()
+    private var notch: NotchSurface?
+    private var levelTimer: Timer?
     private let hotkey = PushToTalk()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenshot: URL?
     private var generation = 0
-    public private(set) var state: State = .idle { didSet { statusItem.button?.title = "\(state.rawValue) ORE" } }
+    public private(set) var state: State = .idle {
+        didSet {
+            statusItem.button?.title = "\(state.rawValue) Rattle"
+            switch state {
+            case .idle: notch?.setState(.idle)
+            case .listening: notch?.setState(.listening)
+            case .thinking: notch?.setState(.thinking)
+            case .speaking: notch?.setState(.speaking)
+            }
+        }
+    }
 
     public init(device: MTLDevice, agent: CodexAgent, server: CodexAppServer = CodexAppServer(), silent: Bool = false) {
         self.device = device
@@ -45,7 +58,16 @@ public final class Assistant {
         hotkey.onPress = { [weak self] in self?.pressed() }
         hotkey.onRelease = { [weak self] in self?.released() }
         hotkey.start()
-        if ElevenLabsConfig.load() == nil { settings.show() }   // first run: ask for the key straight away
+        notch = NSScreen.main.map { NotchSurface(screen: $0) }
+        // First run: permissions first, then the key.
+        if PermissionState.current().allGranted {
+            if ElevenLabsConfig.load() == nil { settings.show() }
+        } else {
+            onboarding.onFinished = { [weak self] in
+                if ElevenLabsConfig.load() == nil { self?.settings.show() }
+            }
+            onboarding.show()
+        }
         print("Ready. Hold Control+Option, speak, release.")
     }
 
@@ -73,6 +95,11 @@ public final class Assistant {
 
         state = .listening
         sounds.play(.listenStart)
+        levelTimer?.invalidate()
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.notch?.setLevel(self.mic.level)
+        }
         let shot = FileManager.default.temporaryDirectory.appendingPathComponent("ore-screen-\(UUID().uuidString).png")
         screenshot = nil
         let width = Int(screenSize.width)
@@ -86,6 +113,8 @@ public final class Assistant {
     private func released() {
         guard state == .listening else { return }
         let wav = mic.stop()
+        levelTimer?.invalidate()
+        levelTimer = nil
         sounds.play(.listenStop)
         guard mic.recordedSeconds > 0.4 else { state = .idle; return }
         state = .thinking

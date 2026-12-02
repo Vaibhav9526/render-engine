@@ -25,7 +25,10 @@ usage:
 """
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "selftest" { exit(runSelfTests() ? 0 : 1) }
+if args.first == "selftest" {
+    let core = runSelfTests(), notch = runNotchTests(), onboarding = runOnboardingTests()
+    exit(core && notch && onboarding ? 0 : 1)
+}
 if args.first == "selftest-ui" {
     // Exercises real Command-V in the Settings window. Briefly uses the system clipboard and restores it afterwards.
     _ = NSApplication.shared
