@@ -1,0 +1,63 @@
+import AppKit
+import Metal
+
+/// Plays a scene whose beats arrive over time: the overlay appears with the first beat and later beats are
+/// compiled, prepared and queued behind it while it is already speaking and drawing.
+public final class LivePlayback {
+    private let device: MTLDevice
+    private let clock: MediaClock
+    private let sounds: SoundPlayer?
+    private let speech: SpeechProvider
+    private let compiled: CompiledScene
+    private let timeline: Timeline
+    private let renderer: Renderer
+    private let overlay: OverlayWindow
+    private let director: Director
+    private var started = false
+    public private(set) var beatCount = 0
+    /// Fires once everything has been drawn and spoken (after a short linger).
+    public var onFinish: (() -> Void)?
+
+    public init(device: MTLDevice, screen: NSScreen, canvas: SIMD2<Float>, clock: MediaClock, speech: SpeechProvider,
+                sounds: SoundPlayer?) throws {
+        self.device = device
+        self.clock = clock
+        self.speech = speech
+        self.sounds = sounds
+        compiled = CompiledScene(Scene(canvas: [Double(canvas.x), Double(canvas.y)], beats: []))
+        timeline = compiled.makeTimeline()
+        renderer = try Renderer(device: device, compiled: compiled, timeline: timeline)
+        try renderer.prepare(scale: Float(screen.backingScaleFactor))
+        overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
+        overlay.sounds = sounds
+        director = Director(timeline: timeline, clock: clock, speech: speech, streaming: true)
+        director.onBeatAppended = { [weak self] in try? self?.renderer.prepareNewBeats() }
+        director.onFinish = { [weak self] in
+            self?.sounds?.play(.done)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self?.onFinish?() }
+        }
+    }
+
+    /// Queue one beat. The first call also puts the overlay on screen and starts speaking.
+    public func append(_ beat: Beat) {
+        let (naturals, centers) = compiled.append(beat)
+        director.appendBeat(beat, naturals: naturals, centers: centers)
+        beatCount += 1
+        if !started {
+            started = true
+            overlay.origin = 0
+            overlay.show()
+            director.start()
+        }
+    }
+
+    /// No more beats are coming.
+    public func end() { director.endStream() }
+
+    public func stop() {
+        director.stop()
+        overlay.hide()
+    }
+
+    public func hideOverlay() { overlay.hide() }
+}
