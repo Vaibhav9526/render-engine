@@ -10,6 +10,7 @@ func fail(_ message: String) -> Never {
 let usage = """
 usage:
   ore-demo selftest
+  ore-demo selftest-ui                  real Command-V check in the Settings window (briefly uses the clipboard)
   ore-demo assistant [--silent]         hold Control+Option, speak, release: Codex answers by drawing.
                                         opens a Settings window for your ElevenLabs key on first run (saved in the Keychain);
                                         ELEVENLABS_API_KEY in the environment overrides it. Needs the codex CLI.
@@ -25,6 +26,20 @@ usage:
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "selftest" { exit(runSelfTests() ? 0 : 1) }
+if args.first == "selftest-ui" {
+    // Exercises real Command-V in the Settings window. Briefly uses the system clipboard and restores it afterwards.
+    _ = NSApplication.shared
+    let general = NSPasteboard.general
+    let saved = general.string(forType: .string)
+    defer { general.clearContents(); if let s = saved { general.setString(s, forType: .string) } }
+    general.clearContents()
+    general.setString("sk_cmd_v_check_123", forType: .string)
+    let panel = SettingsPanel()
+    let handled = panel.simulateCommandKey("v")
+    let ok = panel.enteredKey == "sk_cmd_v_check_123"
+    print(ok ? "PASS" : "FAIL", "Command-V pastes into the key field (handled=\(handled), got \"\(panel.enteredKey)\")")
+    exit(ok ? 0 : 1)
+}
 if args.first == "sounds" {
     let player = SoundPlayer()
     for (name, sound) in [("listenStart", UISound.listenStart), ("listenStop", .listenStop), ("done", .done), ("error", .error)] {
