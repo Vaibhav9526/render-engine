@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import AppKit
 import ORE
 import simd
@@ -331,6 +332,18 @@ func runSelfTests() -> Bool {
         } else {
             check("stage-motion sample loads", false)
         }
+    }
+    do {
+        // Every UI sound must exist as a bundled ElevenLabs file that decodes to audio.
+        let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        for sound in UISound.allCases {
+            let frames = SoundPlayer.loadBundledForTests(sound.rawValue, format: fmt)
+            check("bundled sound \(sound.rawValue) decodes (\(frames) frames)", frames > 4410)
+        }
+        let tl = Timeline(scene: scene(words: 30, marks: 2), naturalDurations: [[0.4, 0.4]], centers: [[Point(0, 0), Point(900, 0)]])
+        tl.beginBeat(0, at: 0)
+        check("a long cursor flight reports a whoosh, a short one does not",
+              tl.flightsDeparting(after: -1, through: 100).count >= 1 && tl.flightsDeparting(after: -1, through: 100, minimum: 5).isEmpty)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

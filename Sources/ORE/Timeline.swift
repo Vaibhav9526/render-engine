@@ -292,6 +292,15 @@ public final class Timeline {
         return t > lastEnd + 1.0 && t < lastEnd + 1.6 + 0.05                // cursor fading out
     }
 
+    /// Cursor flights that begin in `(from, to]` and last at least `minimum` seconds. Drives the whoosh.
+    public func flightsDeparting(after from: Double, through to: Double, minimum: Double = 0.2) -> [Double] {
+        var out: [Double] = []
+        for row in legs { for leg in row.compactMap({ $0 }) where leg.depart > from && leg.depart <= to && leg.arrive - leg.depart >= minimum {
+            out.append(leg.arrive - leg.depart)
+        } }
+        return out
+    }
+
     /// Marks whose ink starts in `(from, to]`, with their planned duration. Drives pen sounds.
     public func marksStarting(after from: Double, through to: Double) -> [(beat: Int, mark: Int, duration: Double)] {
         var out: [(Int, Int, Double)] = []

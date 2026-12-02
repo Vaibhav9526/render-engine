@@ -45,7 +45,8 @@ if args.first == "selftest-ui" {
 }
 if args.first == "sounds" {
     let player = SoundPlayer()
-    for (name, sound) in [("listenStart", UISound.listenStart), ("listenStop", .listenStop), ("done", .done), ("error", .error)] {
+    for sound in UISound.allCases {
+        let name = sound.rawValue
         print("playing", name)
         player.play(sound)
         Thread.sleep(forTimeInterval: 1.0)

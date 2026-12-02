@@ -23,6 +23,7 @@ public final class Assistant {
     private var generation = 0
     public private(set) var state: State = .idle {
         didSet {
+            if oldValue == .thinking && state == .speaking { sounds.play(.notchOpen) }
             statusItem.button?.title = "\(state.rawValue) ORE"
             switch state {
             case .idle: notch?.setState(.idle)

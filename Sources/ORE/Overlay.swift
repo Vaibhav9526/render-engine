@@ -69,8 +69,15 @@ public final class OverlayWindow {
         let time = l.targetTimestamp - origin
         if let sounds {
             // Sound is heard now, ink is seen at targetTimestamp: delay the sound by the same amount.
-            for m in renderer.timeline.marksStarting(after: lastTime, through: time) where m.duration > 0.12 {
-                sounds.penScratch(duration: m.duration * 0.9)
+            let tl = renderer.timeline
+            if !tl.flightsDeparting(after: lastTime, through: time).isEmpty { sounds.play(.cursorWhoosh) }
+            for m in tl.marksStarting(after: lastTime, through: time) {
+                switch tl.scene.beats[m.beat].marks[m.mark].do {
+                case "card": sounds.play(.cardAppear)
+                case "stage3d": sounds.play(.buildPop)
+                case "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera", "tick3d", "label3d": break
+                default: if m.duration > 0.12 { sounds.penScratch(duration: m.duration * 0.9) }
+                }
             }
         }
         lastTime = time
