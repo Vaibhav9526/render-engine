@@ -27,17 +27,31 @@ private final class EditableSecureField: NSSecureTextField {
 
 /// A small window to paste an ElevenLabs key. It is saved to the Keychain and checked against the API.
 public final class SettingsPanel: NSObject, NSWindowDelegate {
+    /// How the status line is coloured: neutral (grey), accepted (green) or rejected (red).
+    private enum Tone {
+        case neutral, accepted, rejected
+
+        var color: NSColor {
+            switch self {
+            case .neutral: return .secondaryLabelColor
+            case .accepted: return .systemGreen
+            case .rejected: return .systemRed
+            }
+        }
+    }
+
     private let window: NSWindow
     private let keyField = EditableSecureField(frame: .zero)
     private let voiceField = EditableField(frame: .zero)
     /// Where the Paste button reads from (injectable for tests, so they never touch the user's clipboard).
     public var pasteboard: NSPasteboard = .general
-    private let status = NSTextField(labelWithString: "")
+    private let status = WindowStyle.label("", size: 12, color: .secondaryLabelColor)
+    private let statusDot = SurfaceView(radius: 4)
     public var onChange: (() -> Void)?
 
     public override init() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 232), styleMask: [.titled, .closable],
-                          backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 440),
+                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
         window.title = "ORE Settings"
         window.isReleasedWhenClosed = false
@@ -48,45 +62,72 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
         refreshStatus()
     }
 
-    private func label(_ text: String, _ y: CGFloat) -> NSTextField {
-        let l = NSTextField(labelWithString: text)
-        l.font = .systemFont(ofSize: 12, weight: .medium)
-        l.frame = NSRect(x: 20, y: y, width: 420, height: 16)
-        return l
+    /// A rounded card holding one text control, with the control inset from the card's edges.
+    private func fieldCard(_ field: NSTextField, trailing: NSView? = nil) -> NSView {
+        let card = WindowStyle.card()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 14)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let views: [NSView] = trailing.map { [field, $0] } ?? [field]
+        let row = NSStackView(views: views)
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = WindowStyle.grid
+        WindowStyle.pin(row, into: card, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8))
+        return card
+    }
+
+    /// A caption above a control, grouped as one vertical section.
+    private func section(_ title: String, _ content: NSView) -> NSView {
+        WindowStyle.column([WindowStyle.label(title, size: 13, weight: .medium), content], spacing: WindowStyle.grid)
     }
 
     private func build() {
-        let content = window.contentView!
-        content.addSubview(label("ElevenLabs API key (development key)", 196))
-        keyField.frame = NSRect(x: 20, y: 166, width: 420, height: 24)
-        keyField.placeholderString = "sk_…"
-        content.addSubview(keyField)
+        let root = WindowStyle.install(in: window)
+        let header = WindowStyle.header(title: "ElevenLabs voice",
+                                        subtitle: "Your API key is stored in the macOS Keychain, and checked with ElevenLabs when you save it.")
 
-        content.addSubview(label("Voice ID (optional)", 138))
-        voiceField.frame = NSRect(x: 20, y: 108, width: 420, height: 24)
+        keyField.placeholderString = "sk_…"
+        let paste = NSButton(title: "Paste", target: self, action: #selector(pasteClipboard))
+        paste.bezelStyle = .rounded
+        let keySection = section("API key", fieldCard(keyField, trailing: paste))
+
         voiceField.placeholderString = "21m00Tcm4TlvDq8ikWAM (Rachel)"
         voiceField.stringValue = KeyStore.read(ElevenLabsConfig.voiceAccount) ?? ""
-        content.addSubview(voiceField)
+        let voiceSection = section("Voice ID (optional)", fieldCard(voiceField))
 
-        status.frame = NSRect(x: 20, y: 66, width: 420, height: 32)
-        status.font = .systemFont(ofSize: 12)
+        statusDot.widthAnchor.constraint(equalToConstant: 8).isActive = true
+        statusDot.heightAnchor.constraint(equalToConstant: 8).isActive = true
         status.maximumNumberOfLines = 2
-        status.lineBreakMode = .byWordWrapping
-        content.addSubview(status)
+        let statusRow = NSView()
+        statusRow.translatesAutoresizingMaskIntoConstraints = false
+        statusRow.addSubview(statusDot)
+        statusRow.addSubview(status)
+        status.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            statusDot.leadingAnchor.constraint(equalTo: statusRow.leadingAnchor),
+            statusDot.topAnchor.constraint(equalTo: statusRow.topAnchor, constant: 4),
+            status.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: WindowStyle.grid),
+            status.trailingAnchor.constraint(equalTo: statusRow.trailingAnchor),
+            status.topAnchor.constraint(equalTo: statusRow.topAnchor),
+            status.bottomAnchor.constraint(equalTo: statusRow.bottomAnchor),
+        ])
 
-        let paste = NSButton(title: "Paste", target: self, action: #selector(pasteClipboard))
-        paste.frame = NSRect(x: 366, y: 196, width: 74, height: 22)
-        paste.bezelStyle = .rounded
-        paste.controlSize = .small
-        content.addSubview(paste)
-
-        let save = NSButton(title: "Save", target: self, action: #selector(save))
-        save.keyEquivalent = "\r"
-        save.frame = NSRect(x: 360, y: 20, width: 80, height: 30)
         let remove = NSButton(title: "Remove key", target: self, action: #selector(remove))
-        remove.frame = NSRect(x: 20, y: 20, width: 110, height: 30)
-        content.addSubview(save)
-        content.addSubview(remove)
+        remove.bezelStyle = .rounded
+        remove.attributedTitle = NSAttributedString(string: "Remove key", attributes: [.foregroundColor: NSColor.systemRed])
+        let save = WindowStyle.primaryButton("Save", target: self, action: #selector(save))
+        save.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [remove, save])
+        buttons.orientation = .horizontal
+        buttons.alignment = .centerY
+        buttons.spacing = WindowStyle.grid
+
+        let page = WindowStyle.column([header, keySection, voiceSection, statusRow, buttons], spacing: WindowStyle.grid * 2)
+        page.setCustomSpacing(WindowStyle.inset, after: header)
+        WindowStyle.fit(page, in: window, root: root, width: 480)
     }
 
     /// An Edit menu so the standard text shortcuts exist for this accessory app.
@@ -107,11 +148,11 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
     /// Put the clipboard's text into the key field, trimmed. Works even if keyboard shortcuts do not.
     @objc public func pasteClipboard() {
         guard let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            status.stringValue = "The clipboard has no text to paste."
+            setStatus("The clipboard has no text to paste.", .neutral)
             return
         }
         keyField.stringValue = text
-        status.stringValue = "Pasted \(text.count) characters. Press Save."
+        setStatus("Pasted \(text.count) characters. Press Save.", .neutral)
         window.makeFirstResponder(keyField)
     }
 
@@ -128,13 +169,19 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
     /// For tests: the current contents of the key field.
     public var enteredKey: String { keyField.stringValue }
 
+    private func setStatus(_ text: String, _ tone: Tone) {
+        status.stringValue = text
+        status.textColor = tone == .neutral ? .secondaryLabelColor : .labelColor
+        statusDot.fill = tone.color
+    }
+
     private func refreshStatus() {
         if ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] != nil {
-            status.stringValue = "Using ELEVENLABS_API_KEY from the environment (it overrides the saved key)."
+            setStatus("Using ELEVENLABS_API_KEY from the environment (it overrides the saved key).", .neutral)
         } else if let k = KeyStore.read(ElevenLabsConfig.keyAccount) {
-            status.stringValue = "Saved in Keychain: \(KeyStore.masked(k))"
+            setStatus("Saved in Keychain: \(KeyStore.masked(k))", .accepted)
         } else {
-            status.stringValue = "No key saved yet. Paste one above and press Save."
+            setStatus("No key saved yet. Paste one above and press Save.", .neutral)
         }
     }
 
@@ -152,18 +199,18 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
             if !key.isEmpty { try KeyStore.write(key, account: ElevenLabsConfig.keyAccount) }
             if voice.isEmpty { KeyStore.delete(ElevenLabsConfig.voiceAccount) } else { try KeyStore.write(voice, account: ElevenLabsConfig.voiceAccount) }
         } catch {
-            status.stringValue = "Could not save: \(error)"
+            setStatus("Could not save: \(error)", .rejected)
             return
         }
         keyField.stringValue = ""
         guard let saved = KeyStore.read(ElevenLabsConfig.keyAccount) else { refreshStatus(); return }
-        status.stringValue = "Saved \(KeyStore.masked(saved)). Checking with ElevenLabs…"
+        setStatus("Saved \(KeyStore.masked(saved)). Checking with ElevenLabs…", .neutral)
         onChange?()
         Task { @MainActor in
             switch await ElevenLabsConfig.validate(key: saved) {
-            case true?: status.stringValue = "Saved \(KeyStore.masked(saved)). ElevenLabs accepted the key."
-            case false?: status.stringValue = "Saved \(KeyStore.masked(saved)), but ElevenLabs rejected it (check the key and its permissions)."
-            case nil: status.stringValue = "Saved \(KeyStore.masked(saved)). Could not reach ElevenLabs to check it."
+            case true?: setStatus("Saved \(KeyStore.masked(saved)). ElevenLabs accepted the key.", .accepted)
+            case false?: setStatus("Saved \(KeyStore.masked(saved)), but ElevenLabs rejected it (check the key and its permissions).", .rejected)
+            case nil: setStatus("Saved \(KeyStore.masked(saved)). Could not reach ElevenLabs to check it.", .neutral)
             }
         }
     }
