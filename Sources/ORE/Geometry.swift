@@ -43,7 +43,8 @@ enum Geometry {
         var raw: [Point]
         switch mark.do {
         case "line", "underline":
-            raw = (mark.pts ?? []).compactMap(point)
+            let pts = (mark.pts ?? []).compactMap(point)
+            raw = pts.count == 2 ? bowed(pts[0], pts[1], rng: &rng) : pts
         case "curve":
             raw = catmullRom((mark.pts ?? []).compactMap(point))
         case "circle", "ellipse":
@@ -62,7 +63,7 @@ enum Geometry {
         case "arrow":
             let pts = (mark.pts ?? []).compactMap(point)
             guard pts.count >= 2 else { return nil }
-            raw = arrow(pts)
+            raw = arrow(pts.count == 2 ? bowed(pts[0], pts[1], rng: &rng) : pts)
         default:
             return nil
         }
@@ -80,14 +81,28 @@ enum Geometry {
         guard total > 0.01 else { return nil }
         let along = cumulative.map { $0 / total }
 
+        // Felt-pen model: pressure rises from 0.35 at both ends to 1 along the body, over a ramp of
+        // min(30% of the length, 5 stroke widths), with a faint swell so the line is not mechanically even.
         let taper = mark.taper ?? (mark.do != "highlight")
         let base = size / 2
-        let widths = along.map { t -> Float in
+        let ramp = max(min(0.30 * total, 5 * size), 1e-6)
+        let widths = zip(along, cumulative).map { t, s -> Float in
             guard taper else { return base }
-            let ramp = min(1, t / 0.12, (1 - t) / 0.12)
-            return base * (0.45 + 0.55 * max(ramp, 0))
+            let edge = min(1, s / ramp, (total - s) / ramp)
+            let pressure = 0.35 + 0.65 * max(edge, 0)
+            return base * pressure * (0.94 + 0.06 * sin(s / 7))
         }
         return StrokePath(points: pts, halfWidths: widths, along: along, length: total)
+    }
+
+    /// A straight pen stroke is never perfectly straight: bow about 3% of its length (2 to 7 points), either side.
+    static func bowed(_ a: Point, _ b: Point, rng: inout SeededRandom) -> [Point] {
+        let d = b - a
+        let length = simd_length(d)
+        guard length >= 24 else { return [a, b] }
+        let bow = min(max(0.03 * length, 2), 7) * (0.6 + 0.4 * rng.next()) * (rng.next() < 0.5 ? -1 : 1)
+        let normal = Point(-d.y, d.x) / length
+        return catmullRom([a, (a + b) / 2 + normal * bow, b])
     }
 
     static func point(_ a: [Double]) -> Point? {
