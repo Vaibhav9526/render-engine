@@ -58,6 +58,17 @@ func runSelfTests() -> Bool {
         check("ease hits its endpoints and is monotone in the middle",
               cubicBezierEase(0, 0.35, 0.2, 0.55, 0.95) == 0 && cubicBezierEase(1, 0.35, 0.2, 0.55, 0.95) == 1 && mid > 0.3 && mid < 0.7)
     }
+    do {
+        let compiled = CompiledScene(try! Scene.load(URL(fileURLWithPath: "Samples/demo.json")))
+        let tl = compiled.makeTimeline()
+        let end = tl.planOffline()
+        var ordered = true
+        for (i, row) in tl.plans.enumerated() {
+            let w = tl.window(ofBeat: i)!
+            for p in row where p.start < w.start || p.start + p.duration > w.end + 1e-6 { ordered = false }
+        }
+        check("demo scene: every stroke sits inside its spoken phrase (ends at \(String(format: "%.1f", end))s)", ordered)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
