@@ -1,0 +1,50 @@
+{
+  "canvas": [960, 580],
+  "beats": [
+    {
+      "say": "Here is a mechanical assembly with a drive gear, a spindle, and a bearing. The leader lines follow their anchor points.",
+      "marks": [
+        {
+          "do": "stage3d",
+          "stageID": "assembly",
+          "rect": [40, 52, 880, 466],
+          "camera": { "distance": 5.8, "height": 1.4, "orbit": 0, "fov": 36 },
+          "parts": [
+            { "kind": "group", "id": 9 },
+            { "kind": "gear", "id": 1, "parent": 9, "pos": [-1.08, 0, 0], "scale": [0.9, 0.9, 0.9], "rot": [1.57, 0, 0], "color": "#2455B5" },
+            { "kind": "sphere", "id": 2, "pos": [0, 0.13, 0], "scale": [0.66, 0.66, 0.66], "color": "#DE6243", "delay": 0.22 },
+            { "kind": "torus", "id": 3, "pos": [1.24, 0, 0], "scale": [0.87, 0.87, 0.87], "rot": [1.57, 0, 0], "color": "#188472", "delay": 0.4 }
+          ]
+        },
+        { "do": "label3d", "partID": 1, "side": "left", "text": "Drive gear", "size": 24, "color": "#2455B5", "atWord": 5 },
+        { "do": "label3d", "partID": 2, "side": "left", "text": "Spindle", "size": 24, "color": "#B34630", "atWord": 8 },
+        { "do": "label3d", "partID": 3, "side": "right", "text": "Bearing", "size": 24, "color": "#167362", "atWord": 11 }
+      ]
+    },
+    {
+      "say": "The drive gear spins while its parent moves the whole mount. The bearing rises, and the spindle traces a short path before holding its endpoint.",
+      "marks": [
+        { "do": "spin", "stageID": "assembly", "partID": 1, "motion": { "axis": [0, 1, 0], "period": 3 } },
+        { "do": "move", "partID": 9, "motion": { "position": [-0.15, 0.47, 0], "duration": 1.4 }, "atWord": 5 },
+        { "do": "bob", "partID": 3, "motion": { "amplitude": 0.18, "period": 2.5 }, "atWord": 10 },
+        { "do": "path", "partID": 2, "motion": { "points": [[0, 0.13, 0], [0.08, 0.7, 0.15], [0.3, 0.28, 0]], "period": 2, "loop": false }, "atWord": 15 }
+      ]
+    },
+    {
+      "say": "Now the camera turns, tilts and moves closer. The gear mount makes a small orbit, and the bearing pulses.",
+      "marks": [
+        { "do": "camera", "motion": { "turn": -32, "tilt": 23, "zoom": 1.16, "target": [0, 0.2, 0], "duration": 1.5 }, "atWord": 2 },
+        { "do": "orbit", "partID": 9, "motion": { "center": [-0.2, 0, 0], "period": 10 }, "atWord": 11 },
+        { "do": "pulse", "partID": 3, "motion": { "amplitude": 0.13, "period": 1.6 }, "atWord": 16 }
+      ]
+    },
+    {
+      "say": "A pose mark lifts the bearing and a packed tick record changes its color and glow. The label stays attached as the stage moves.",
+      "marks": [
+        { "do": "pose", "partID": 3, "motion": { "position": [1.24, 0.38, 0], "rotation": [70, 25, 10] }, "atWord": 3 },
+        { "do": "tick3d", "tick": [3, 48, 0, 0, 0, 0, 0, 0, 1, 1, 0.28, 0.47, 0.3, 0.77], "atWord": 10 },
+        { "do": "label3d", "anchor": [0.25, -0.62, 0], "side": "right", "text": "Assembly plane", "size": 19, "atWord": 19 }
+      ]
+    }
+  ]
+}

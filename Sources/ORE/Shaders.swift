@@ -132,7 +132,7 @@ enum Shaders {
         float3 h = normalize(l + v);
         float spec = pow(max(dot(n, h), 0.0), 48.0) * 0.35;
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.18;
-        float3 c = ambient + base * diffuse * 0.75 + spec + rim;
+        float3 c = ambient + base * (diffuse * 0.75 + u.light.w) + spec + rim;
         c = c / (1.0 + 0.15 * c);
         float a = u.color.a;
         return float4(c * a, a);

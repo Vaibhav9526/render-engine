@@ -150,6 +150,22 @@ func runSelfTests() -> Bool {
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
     }
+    do {
+        let url = URL(fileURLWithPath: "Samples/stage-motion.json")
+        if let scene = try? Scene.load(url), scene.beats.count == 4 {
+            let compiled = CompiledScene(scene)
+            let timeline = compiled.makeTimeline()
+            timeline.planOffline()
+            let motionStarts = timeline.plans.flatMap { $0 }.map(\.start)
+            check("3D motion and label marks follow the beat timeline",
+                  motionStarts.allSatisfy(\.isFinite) && motionStarts == motionStarts.sorted()
+                  && compiled.centers[0][0] != nil && compiled.centers[0].dropFirst().allSatisfy { $0 == nil })
+            check("stage hierarchy and packed tick input decode",
+                  scene.beats[0].marks[0].parts?[1].parent == 9 && scene.beats[3].marks[1].tick?.count == 14)
+        } else {
+            check("3D motion sample decodes", false)
+        }
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

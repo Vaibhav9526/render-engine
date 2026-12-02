@@ -58,6 +58,14 @@ public struct Mark: Codable {
     public var rect: [Double]?
     public var parts: [Part3D]?
     public var camera: Camera3D?
+    /// Stage identifier on stage3d, or target stage on a motion or label mark.
+    public var stageID: String?
+    public var partID: Int?
+    public var motion: Motion3D?
+    public var anchor: [Double]?
+    public var side: LabelSide3D?
+    /// Packed 14-float pose records for tick3d.
+    public var tick: [Float]?
 
     public init(do kind: String) { self.do = kind }
 }
@@ -73,6 +81,8 @@ public struct Part3D: Codable {
     /// Seconds after the stage starts before this part pops in.
     public var delay: Double?
     public var bob: Double?
+    public var id: Int?
+    public var parent: Int?
 }
 
 public struct Camera3D: Codable {

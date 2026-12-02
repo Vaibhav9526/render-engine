@@ -22,6 +22,7 @@ struct MeshUniforms { var mvp: float4x4; var model: float4x4; var color: SIMD4<F
 public struct CompiledScene {
     public let scene: Scene
     let paths: [[StrokePath?]]
+    let stageTracks: [StageMarkIndex: [StageMark]]
     public let naturals: [[Double]]
     /// Where the guiding cursor should land for each mark (nil: no stop, e.g. unparseable mark).
     public let centers: [[Point?]]
@@ -48,6 +49,12 @@ public struct CompiledScene {
                     rowNat.append(0.8)
                     rowCenters.append(mark.rect.flatMap { $0.count == 4 ? Point(Float($0[0] + $0[2] / 2), Float($0[1] + $0[3] / 2)) : nil })
                 default:
+                    if let action = StageAction(rawValue: mark.do) {
+                        rowPaths.append(nil)
+                        rowCenters.append(nil)
+                        rowNat.append(action.naturalDuration(mark))
+                        continue
+                    }
                     let path = Geometry.stroke(for: mark, index: counter)
                     rowPaths.append(path)
                     rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
@@ -60,6 +67,7 @@ public struct CompiledScene {
         }
         self.scene = scene
         self.paths = paths
+        self.stageTracks = StageMark.tracks(in: scene)
         self.naturals = naturals
         self.centers = centers
     }
@@ -71,16 +79,9 @@ public struct CompiledScene {
 
 private struct StageStyle {
     var rect: SIMD4<Float>
-    var parts: [StagePart]
-    var camera: Camera3D
-}
-
-private struct StagePart {
-    var mesh: GPUMesh
-    var pos: SIMD3<Float>, scale: SIMD3<Float>, rot: SIMD3<Float>, spin: SIMD3<Float>
-    var color: RGBA
-    var delay: Float
-    var bob: Float
+    var meshes: [(index: Int, mesh: GPUMesh)]
+    var animation: StageAnimation
+    var labels: [StageMarkIndex: StageLabelTexture]
 }
 
 private enum Prepared {
@@ -100,6 +101,7 @@ public final class Renderer {
     private let compPipeline: MTLRenderPipelineState
     private let meshPipeline: MTLRenderPipelineState
     private let cursorPipeline: MTLRenderPipelineState
+    private let stageLabels: StageLabelPass
     private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private var prepared: [[Prepared?]] = []
@@ -113,7 +115,7 @@ public final class Renderer {
         self.timeline = timeline
         guard let q = device.makeCommandQueue() else { throw EngineError("no command queue") }
         queue = q
-        let lib = try device.makeLibrary(source: Shaders.source, options: nil)
+        let lib = try device.makeLibrary(source: Shaders.source + "\n" + StageLabelPass.shader, options: nil)
 
         func pipeline(_ vs: String, _ fs: String, color: MTLPixelFormat, depth: Bool, blend: Bool, minBlend: Bool = false) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
@@ -141,6 +143,8 @@ public final class Renderer {
         compPipeline = try pipeline("comp_vertex", "comp_fragment", color: .bgra8Unorm, depth: true, blend: true)
         meshPipeline = try pipeline("v3", "f3", color: .bgra8Unorm, depth: true, blend: true)
         cursorPipeline = try pipeline("cursor_vertex", "cursor_fragment", color: .bgra8Unorm, depth: true, blend: true)
+        stageLabels = StageLabelPass(pipeline: try pipeline("comp_vertex", "stage_leader", color: .bgra8Unorm,
+                                                          depth: true, blend: true), textPipeline: compPipeline)
 
         let on = MTLDepthStencilDescriptor()
         on.depthCompareFunction = .less
@@ -167,7 +171,8 @@ public final class Renderer {
                 case "text":
                     row.append(makeTextMap(mark, color: color, scale: scale))
                 case "stage3d":
-                    row.append(makeStage(mark))
+                    let events = compiled.stageTracks[StageMarkIndex(beat: i, mark: k)] ?? []
+                    row.append(makeStage(mark, events: events, scale: scale))
                 default:
                     if let path = compiled.paths[i][k], let tex = buildMap(path, scale: scale, commandBuffer: cb) {
                         let b = path.bounds
@@ -223,13 +228,20 @@ public final class Renderer {
     }
 
     /// Text is rasterised with CoreText; its reveal time is left-to-right, like handwriting.
-    private func makeTextMap(_ mark: Mark, color: RGBA, scale: Float) -> Prepared? {
-        guard let text = mark.text, let at = mark.at.flatMap(Geometry.point) else { return nil }
-        let size = CGFloat(mark.size ?? 28)
+    private func makeTextMap(_ mark: Mark, color: RGBA, scale: Float, origin: Point? = nil,
+                             maxWidth: Double? = nil) -> Prepared? {
+        guard let text = mark.text, let at = origin ?? mark.at.flatMap(Geometry.point) else { return nil }
+        let size = CGFloat(mark.size ?? (origin == nil ? 28 : 18))
+        guard size > 0, size.isFinite else { return nil }
         let font = CTFontCreateWithName((mark.font ?? "Noteworthy-Bold") as CFString, size, nil)
         // CoreText's own keys keep the renderer free of an AppKit dependency.
         let attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        var line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        if let maxWidth, CTLineGetTypographicBounds(line, nil, nil, nil) > maxWidth {
+            let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+            guard let truncated = CTLineCreateTruncatedLine(line, maxWidth, .end, ellipsis) else { return nil }
+            line = truncated
+        }
         var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
         let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
         let ptW = Float(ceil(width)) + 8, ptH = Float(ceil(ascent + descent)) + 8
@@ -270,20 +282,31 @@ public final class Renderer {
         return m
     }
 
-    private func makeStage(_ mark: Mark) -> Prepared? {
-        guard let r = mark.rect, r.count == 4 else { return nil }
-        func v3(_ a: [Double]?, _ d: Float) -> SIMD3<Float> {
-            guard let a, a.count >= 3 else { return SIMD3(repeating: d) }
-            return SIMD3(Float(a[0]), Float(a[1]), Float(a[2]))
+    private func makeStage(_ mark: Mark, events: [StageMark], scale: Float) -> Prepared? {
+        guard let r = mark.rect, r.count == 4, r.allSatisfy({ Float($0).isFinite }),
+              r[2] > 0, r[3] > 0 else { return nil }
+        let parts = mark.parts ?? []
+        let meshes: [(Int, GPUMesh)] = parts.enumerated().compactMap { index, part in
+            guard part.kind != "group", let mesh = mesh(part.kind) else { return nil }
+            return (index, mesh)
         }
-        let parts: [StagePart] = (mark.parts ?? []).compactMap { p in
-            guard let m = mesh(p.kind) else { return nil }
-            return StagePart(mesh: m, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
-                             color: RGBA(hex: p.color, fallback: RGBA(r: 0.45, g: 0.6, b: 0.95, a: 1)),
-                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0))
+        var labels: [StageMarkIndex: StageLabelTexture] = [:]
+        let labelWidth = r[2] * 0.38 - 8
+        if labelWidth > 0 {
+            for event in events where event.action == .label3d {
+                var label = event.mark
+                guard let text = label.text, !text.isEmpty else { continue }
+                label.size = min(72, max(6, label.size ?? 18))
+                let color = RGBA(hex: label.color)
+                if case let .map(texture, rect, tint)? = makeTextMap(label, color: color, scale: scale,
+                                                                    origin: .zero, maxWidth: labelWidth) {
+                    labels[event.index] = StageLabelTexture(texture: texture, size: Point(rect.z, rect.w), color: tint)
+                }
+            }
         }
-        let cam = mark.camera ?? Camera3D()
-        return .stage(StageStyle(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam))
+        let animation = StageAnimation(parts: parts, camera: mark.camera ?? Camera3D(), events: events)
+        return .stage(StageStyle(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])),
+                                 meshes: meshes, animation: animation, labels: labels))
     }
 
     // MARK: Frame
@@ -327,7 +350,8 @@ public final class Renderer {
                     enc.setFragmentTexture(tex, index: 0)
                     enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
                 case .stage(let stage):
-                    drawStage(stage, enc: enc, scale: scale, stageTime: Float(time - timeline.plans[i][k].start), target: target)
+                    drawStage(stage, enc: enc, scale: scale, stageStart: timeline.plans[i][k].start,
+                              time: time, target: target, viewSize: viewSize)
                 }
             }
         }
@@ -374,7 +398,8 @@ public final class Renderer {
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func drawStage(_ s: StageStyle, enc: MTLRenderCommandEncoder, scale: Float, stageTime: Float, target: MTLTexture) {
+    private func drawStage(_ s: StageStyle, enc: MTLRenderCommandEncoder, scale: Float, stageStart: Double,
+                           time: Double, target: MTLTexture, viewSize: Point) {
         let x = Int(((s.rect.x + offset.x) * scale).rounded()), y = Int(((s.rect.y + offset.y) * scale).rounded())
         let w = Int((s.rect.z * scale).rounded()), h = Int((s.rect.w * scale).rounded())
         let cx = max(x, 0), cy = max(y, 0)
@@ -386,40 +411,28 @@ public final class Renderer {
         enc.setDepthStencilState(depthOn)
         enc.setCullMode(.none)
 
-        let cam = s.camera
-        let dist = Float(cam.distance ?? 3.2), height = Float(cam.height ?? 1.1), orbit = Float(cam.orbit ?? 0.35)
-        let angle = stageTime * orbit
-        let eye = SIMD3<Float>(sin(angle) * dist, height, cos(angle) * dist)
-        let view = Mat.lookAt(eye: eye, target: SIMD3(0, 0.1, 0), up: SIMD3(0, 1, 0))
-        let proj = Mat.perspective(fovY: Float(cam.fov ?? 38) * .pi / 180, aspect: Float(s.rect.z / s.rect.w), near: 0.1, far: 50)
+        let frame = s.animation.frame(stageStart: stageStart, time: time, aspect: s.rect.z / s.rect.w, timeline: timeline)
         let light = simd_normalize(SIMD3<Float>(0.5, 0.9, 0.7))
 
-        for part in s.parts {
-            let age = stageTime - part.delay
-            guard age > 0 else { continue }
-            let pop = easeOutBack(min(age / 0.5, 1))
-            var pos = part.pos
-            pos.y += part.bob * sin(stageTime * 2.0 + part.pos.x)
-            let rot = part.rot + part.spin * stageTime
-            let model = Mat.translation(pos) * Mat.rotation(rot) * Mat.scale(part.scale * pop)
-            var u = MeshUniforms(mvp: proj * view * model, model: model,
-                                 color: SIMD4(part.color.r, part.color.g, part.color.b, part.color.a * min(age / 0.2, 1)),
-                                 light: SIMD4(light, 0), eye: SIMD4(eye, 1))
-            enc.setVertexBuffer(part.mesh.vertexBuffer, offset: 0, index: 0)
+        for (index, mesh) in s.meshes {
+            guard let part = frame.models[index] else { continue }
+            let model = part.localToWorld
+            var u = MeshUniforms(mvp: frame.view.viewProjection * model, model: model, color: part.color.simd,
+                                 light: SIMD4(light, part.glow), eye: SIMD4(frame.view.eye, 1))
+            enc.setVertexBuffer(mesh.vertexBuffer, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
             enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: part.mesh.indexCount, indexType: .uint32,
-                                      indexBuffer: part.mesh.indexBuffer, indexBufferOffset: 0)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32,
+                                      indexBuffer: mesh.indexBuffer, indexBufferOffset: 0)
         }
         enc.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(target.width), height: Double(target.height), znear: 0, zfar: 1))
         enc.setScissorRect(MTLScissorRect(x: 0, y: 0, width: target.width, height: target.height))
+        if !frame.labels.isEmpty {
+            enc.setDepthStencilState(depthOff)
+            let rect = SIMD4(Float(x) / scale, Float(y) / scale, Float(w) / scale, Float(h) / scale)
+            stageLabels.draw(frame: frame, textures: s.labels, rect: rect, viewSize: viewSize, scale: scale, encoder: enc)
+        }
     }
-}
-
-private func easeOutBack(_ x: Float) -> Float {
-    let c1: Float = 1.70158, c3 = c1 + 1
-    let t = x - 1
-    return 1 + c3 * t * t * t + c1 * t * t
 }
 
 public struct EngineError: Error, CustomStringConvertible {
