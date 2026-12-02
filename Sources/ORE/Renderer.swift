@@ -40,6 +40,12 @@ public final class CompiledScene {
         var rowCenters: [Point?] = []
         for mark in beat.marks {
             markCounter += 1
+            if let shape = PaperShape(mark) {
+                rowPaths.append(nil)
+                rowCenters.append(shape.center)
+                rowNat.append(shape.naturalDuration)
+                continue
+            }
             switch mark.do {
             case "text":
                 rowPaths.append(nil)
@@ -53,7 +59,7 @@ public final class CompiledScene {
             default:
                 let path = Geometry.stroke(for: mark, index: markCounter)
                 rowPaths.append(path)
-                rowNat.append(path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
+                rowNat.append(mark.do == "highlight" ? 0.35 : path.map { naturalPenDuration(length: $0.length) } ?? 0.3)
                 rowCenters.append(path.map { ($0.bounds.lo + $0.bounds.hi) / 2 })
             }
         }
@@ -71,6 +77,7 @@ public final class CompiledScene {
 
 private enum Prepared {
     case map(texture: MTLTexture, rect: SIMD4<Float>, color: RGBA)
+    case paper(PaperShape, title: (texture: MTLTexture, rect: SIMD4<Float>, color: RGBA)?)
     case stage(StudioStage)
 }
 
@@ -91,6 +98,11 @@ public final class Renderer {
     private var preparedScale: Float = 0
     private var meshes: [String: GPUMesh] = [:]
     private var depthTexture: MTLTexture?
+    private let paperPass: PaperPass
+    /// Pen texture per mark (grain / swipe), keyed like `halos`.
+    private var inks: [Int: PaperInk] = [:]
+    private var layers = Array(repeating: [(beat: Int, mark: Int)](), count: PaperLayer.allCases.count)
+    private var drawOrder: [(beat: Int, mark: Int)] = []
     /// What is behind the overlay; lets default ink adapt. Set before beats are appended.
     public var backdrop: Backdrop?
     /// Contrast halos drawn under a stroke, keyed by beat and mark.
@@ -105,7 +117,8 @@ public final class Renderer {
         self.timeline = timeline
         guard let q = device.makeCommandQueue() else { throw EngineError("no command queue") }
         queue = q
-        let lib = try device.makeLibrary(source: Shaders.source, options: nil)
+        let lib = try device.makeLibrary(source: Shaders.source + "\n" + PaperShaders.source, options: nil)
+        paperPass = try PaperPass(device: device, library: lib)
 
         func pipeline(_ vs: String, _ fs: String, color: MTLPixelFormat, depth: Bool, blend: Bool, minBlend: Bool = false) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
@@ -147,6 +160,9 @@ public final class Renderer {
         preparedScale = scale
         prepared = []
         halos = [:]
+        inks = [:]
+        layers = Array(repeating: [], count: PaperLayer.allCases.count)
+        drawOrder = []
         try prepareNewBeats()
     }
 
@@ -157,7 +173,13 @@ public final class Renderer {
         for i in prepared.count..<compiled.scene.beats.count {
             var row: [Prepared?] = []
             for (k, mark) in compiled.scene.beats[i].marks.enumerated() {
-                let color = RGBA(hex: mark.color, fallback: mark.do == "highlight" ? RGBA(r: 1, g: 0.86, b: 0.25, a: 0.5) : .ink)
+                let color = PaperInk.color(for: mark)
+                layers[PaperLayer(mark).rawValue].append((i, k))
+                inks[i * 10_000 + k] = PaperInk(mark)
+                if let shape = PaperShape(mark) {
+                    row.append(.paper(shape, title: makePaperTitle(shape, scale: preparedScale)))
+                    continue
+                }
                 switch mark.do {
                 case "text":
                     if case .map(let tex, let rect, let c)? = makeTextMap(mark, color: color, scale: preparedScale) {
@@ -187,6 +209,7 @@ public final class Renderer {
             }
             prepared.append(row)
         }
+        drawOrder = layers.flatMap { $0 }
         cb.commit()
         cb.waitUntilCompleted()
     }
@@ -246,12 +269,31 @@ public final class Renderer {
 
     /// Text is rasterised with CoreText; its reveal time is left-to-right, like handwriting.
     private func makeTextMap(_ mark: Mark, color: RGBA, scale: Float) -> Prepared? {
-        guard let text = mark.text, let at = mark.at.flatMap(Geometry.point) else { return nil }
-        let size = CGFloat(mark.size ?? 28)
-        let font = CTFontCreateWithName((mark.font ?? Fonts.handwriting) as CFString, size, nil)
+        guard let text = mark.text, let at = mark.at.flatMap(Geometry.point),
+              let t = renderText(text, at: at, font: mark.font ?? Fonts.handwriting, size: CGFloat(mark.size ?? 28), scale: scale) else { return nil }
+        return .map(texture: t.texture, rect: t.rect, color: color)
+    }
+
+    /// Card titles: small label text, truncated with an ellipsis and centred in the header strip.
+    private func makePaperTitle(_ shape: PaperShape, scale: Float) -> (texture: MTLTexture, rect: SIMD4<Float>, color: RGBA)? {
+        let maxWidth = Double(shape.rect.z - PaperShape.padding * 2)
+        guard shape.kind == .card, !shape.title.isEmpty, maxWidth > 0, shape.rect.w >= PaperShape.headerHeight,
+              let t = renderText(shape.title, at: Point(shape.rect.x + PaperShape.padding, shape.rect.y), font: Fonts.label, size: 13,
+                                 scale: scale, maxWidth: maxWidth, centerHeight: PaperShape.headerHeight) else { return nil }
+        return (t.texture, t.rect, .ink)
+    }
+
+    private func renderText(_ text: String, at: Point, font name: String, size: CGFloat, scale: Float,
+                            maxWidth: Double? = nil, centerHeight: Float? = nil) -> (texture: MTLTexture, rect: SIMD4<Float>)? {
+        let font = CTFontCreateWithName(name as CFString, size, nil)
         // CoreText's own keys keep the renderer free of an AppKit dependency.
         let attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        var line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        if let maxWidth, CTLineGetTypographicBounds(line, nil, nil, nil) > maxWidth {
+            let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: attrs))
+            guard let truncated = CTLineCreateTruncatedLine(line, maxWidth, .end, ellipsis) else { return nil }
+            line = truncated
+        }
         var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
         let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
         let ptW = Float(ceil(width)) + 8, ptH = Float(ceil(ascent + descent)) + 8
@@ -273,7 +315,7 @@ public final class Renderer {
             for x in 0..<pxW {
                 let cov = Float(coverage[src + x]) / 255
                 let i = (y * pxW + x) * 2
-                texels[i] = Float16(Float(x) / Float(pxW - 1))
+                texels[i] = Float16(Float(x) / Float(max(1, pxW - 1)))
                 texels[i + 1] = Float16(1 - cov)
             }
         }
@@ -282,7 +324,8 @@ public final class Renderer {
         guard let tex = device.makeTexture(descriptor: desc) else { return nil }
         tex.replace(region: MTLRegionMake2D(0, 0, pxW, pxH), mipmapLevel: 0, withBytes: texels, bytesPerRow: pxW * 4)
         // `at` is the text's top-left in scene points.
-        return .map(texture: tex, rect: SIMD4(at.x - 4, at.y - 4, ptW, ptH), color: color)
+        let y = centerHeight.map { at.y + ($0 - ptH) / 2 } ?? at.y - 4
+        return (tex, SIMD4(at.x - 4, y, ptW, ptH))
     }
 
     private func mesh(_ kind: String) -> GPUMesh? {
@@ -367,33 +410,54 @@ public final class Renderer {
         pass.depthAttachment.storeAction = .dontCare
         guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return nil }
 
-        for i in prepared.indices {
-            for k in prepared[i].indices {
-                guard let item = prepared[i][k], let p = timeline.progress(beat: i, mark: k, at: time),
-                      timeline.plans[i][k].start <= time else { continue }
-                switch item {
-                case .map(let tex, let rect, let color):
-                    enc.setDepthStencilState(depthOff)
-                    enc.setRenderPipelineState(compPipeline)
-                    func draw(_ texture: MTLTexture, _ r: SIMD4<Float>, _ c: SIMD4<Float>) {
-                        var u = CompUniforms(rect: SIMD4(r.x + offset.x, r.y + offset.y, r.z, r.w), viewSize: viewSize,
-                                             color: c, progress: Float(p), soft: 0.004)
-                        enc.setVertexBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
-                        enc.setFragmentBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
-                        enc.setFragmentTexture(texture, index: 0)
-                        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-                    }
-                    if let h = halos[i * 10_000 + k] { draw(h.texture, h.rect, h.color) }   // contrast outline under the ink
-                    draw(tex, rect, color.simd)
-                case .stage(let stage):
-                    if let image = stages[ObjectIdentifier(stage)] { drawStage(image, enc: enc, target: target) }
+        for (i, k) in drawOrder {
+            guard i < prepared.count, k < prepared[i].count, let item = prepared[i][k],
+                  let p = timeline.progress(beat: i, mark: k, at: time), timeline.plans[i][k].start <= time else { continue }
+            let elapsed = Float(time - timeline.plans[i][k].start)
+            switch item {
+            case .map(let tex, let rect, let color):
+                let ink = inks[i * 10_000 + k] ?? .plain
+                let progress = (ink == .swipe || ink == .multiplySwipe) ? min(1, elapsed / 0.35) : Float(p)
+                if ink == .plain, let h = halos[i * 10_000 + k] {   // contrast outline under the ink
+                    drawMap(h.texture, h.rect, h.color, ink: .plain, progress: Float(p), viewSize: viewSize, enc: enc)
                 }
+                drawMap(tex, rect, color.simd, ink: ink, progress: progress, viewSize: viewSize, enc: enc)
+            case .paper(let shape, let title):
+                let pad = PaperPass.shapePadding
+                let rect = shape.rect + SIMD4(offset.x - pad, offset.y - pad, pad * 2, pad * 2)
+                var quad = CompUniforms(rect: rect, viewSize: viewSize, color: .zero, progress: Float(p), soft: 0)
+                enc.setDepthStencilState(depthOff)
+                paperPass.draw(shape, elapsed: elapsed, scale: scale, quad: &quad, encoder: enc)
+                if let title {
+                    drawMap(title.texture, title.rect, title.color.simd, ink: .plain, progress: 1, opacity: Float(p), viewSize: viewSize, enc: enc)
+                }
+            case .stage(let stage):
+                if let image = stages[ObjectIdentifier(stage)] { drawStage(image, enc: enc, target: target) }
             }
         }
         drawCursor(enc: enc, viewSize: viewSize, time: time)
         enc.endEncoding()
         if let pick { StudioPicking.encode(pick, candidates: pickCandidates, into: cb) }
         return cb
+    }
+
+    /// Composite one prepared map: plain ink through the reveal shader, grain/swipe through the paper pass.
+    private func drawMap(_ texture: MTLTexture, _ rect: SIMD4<Float>, _ color: SIMD4<Float>, ink: PaperInk, progress: Float,
+                         opacity: Float = 1, viewSize: Point, enc: MTLRenderCommandEncoder) {
+        var c = color
+        c.w *= opacity
+        let r = rect + SIMD4(offset.x, offset.y, 0, 0)
+        var u = CompUniforms(rect: r, viewSize: viewSize, color: c, progress: progress, soft: 0.004)
+        enc.setDepthStencilState(depthOff)
+        if ink == .plain {
+            enc.setRenderPipelineState(compPipeline)
+            enc.setVertexBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
+            enc.setFragmentBytes(&u, length: MemoryLayout<CompUniforms>.stride, index: 0)
+            enc.setFragmentTexture(texture, index: 0)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        } else {
+            paperPass.draw(ink, origin: Point(rect.x, rect.y), texture: texture, quad: &u, encoder: enc)
+        }
     }
 
     /// Where the pen tip is for a cursor state: on the arc while flying, at the stroke head while inking.
