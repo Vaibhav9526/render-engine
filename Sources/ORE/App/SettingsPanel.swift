@@ -185,6 +185,12 @@ public final class SettingsPanel: NSObject, NSWindowDelegate {
         }
     }
 
+    /// A PNG of the window's content as it looks now, rendered offscreen at 2x, for checking the design without opening it.
+    public func previewPNG() -> Data? {
+        guard let content = window.contentView else { return nil }
+        return WindowStyle.pngSnapshot(of: content)
+    }
+
     public func show() {
         refreshStatus()
         NSApp.activate(ignoringOtherApps: true)

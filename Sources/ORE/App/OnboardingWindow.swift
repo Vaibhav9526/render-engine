@@ -162,6 +162,13 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
         WindowStyle.fit(page, in: window, root: root, width: 560)
     }
 
+    /// A PNG of the window's content as it looks now, rendered offscreen at 2x, for checking the design without opening it.
+    public func previewPNG() -> Data? {
+        refresh()
+        guard let content = window.contentView else { return nil }
+        return WindowStyle.pngSnapshot(of: content)
+    }
+
     /// Shows the window, starts the one-second refresh and brings the app forward.
     public func show() {
         refresh()

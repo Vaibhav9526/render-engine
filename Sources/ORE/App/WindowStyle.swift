@@ -191,6 +191,22 @@ enum WindowStyle {
         root.layoutSubtreeIfNeeded()
     }
 
+    /// Renders `view` offscreen into PNG data at `scale` pixels per point. The view need not be on screen.
+    static func pngSnapshot(of view: NSView, scale: CGFloat = 2) -> Data? {
+        view.layoutSubtreeIfNeeded()
+        let bounds = view.bounds
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                         pixelsWide: Int((bounds.width * scale).rounded()),
+                                         pixelsHigh: Int((bounds.height * scale).rounded()),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = bounds.size
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: bounds, to: rep)
+        }
+        return rep.representation(using: .png, properties: [:])
+    }
+
     /// A rounded card with a subtle fill and border, for grouping a row of controls.
     static func card(radius: CGFloat = 12) -> SurfaceView {
         let card = SurfaceView(radius: radius)
