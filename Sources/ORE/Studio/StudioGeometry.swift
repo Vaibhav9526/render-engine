@@ -9,6 +9,13 @@ final class StudioStage {
     let shadow: StudioShadowFrame
     let hasTransparency: Bool
     var targets: StudioTargets?
+    /// Beat-timed motion (poses, camera moves, labels). When set it replaces the built-in spin/bob/orbit.
+    var animation: StageAnimation?
+    /// Set by the renderer each frame: the stage's start, the session time and the timeline that holds the motion marks.
+    var motionContext: (start: Double, time: Double, timeline: Timeline)?
+    /// The animated frame used for the last render, so labels can be projected from the same poses.
+    private(set) var lastFrame: StageFrame?
+    var labelTextures: [StageMarkIndex: StageLabelTexture] = [:]
 
     init(rect: SIMD4<Float>, parts: [StudioPart], camera: Camera3D) {
         self.rect = rect
@@ -48,6 +55,8 @@ final class StudioStage {
     }
 
     func frame(at time: Float, viewport: StudioViewport) -> StudioFrame {
+        if let animation, let ctx = motionContext { return animatedFrame(animation, ctx, viewport: viewport) }
+        lastFrame = nil
         let distance = Float(camera.distance ?? 3.2)
         let angle = time * Float(camera.orbit ?? 0.35)
         let eye = SIMD3(sin(angle) * distance, Float(camera.height ?? 1.1), cos(angle) * distance)
@@ -77,6 +86,31 @@ final class StudioStage {
         return StudioFrame(viewProjection: viewport.crop * projection * view, eye: eye, forward: forward, yaw: angle,
                            shadow: shadow, objects: objects)
     }
+}
+
+extension StudioStage {
+    /// Build the frame from the beat-timed motion model instead of the built-in turntable.
+    fileprivate func animatedFrame(_ animation: StageAnimation, _ ctx: (start: Double, time: Double, timeline: Timeline),
+                                   viewport: StudioViewport) -> StudioFrame {
+        let sf = animation.frame(stageStart: ctx.start, time: ctx.time, aspect: rect.z / rect.w, timeline: ctx.timeline)
+        setLastFrame(sf)
+        let objects: [StudioObject] = parts.enumerated().compactMap { index, part in
+            guard let m = sf.models[index], m.color.a > 0 else { return nil }
+            // Normal matrix: inverse transpose of the model, without translation.
+            let n = simd_transpose(simd_inverse(m.localToWorld))
+            let normal = float4x4(columns: (SIMD4(n.columns.0.x, n.columns.0.y, n.columns.0.z, 0), SIMD4(n.columns.1.x, n.columns.1.y, n.columns.1.z, 0),
+                                            SIMD4(n.columns.2.x, n.columns.2.y, n.columns.2.z, 0), SIMD4(0, 0, 0, 1)))
+            var color = m.color.simd
+            // Glow lifts the colour toward white (a cheap emissive).
+            let lift = min(max(m.glow, 0), 1) * 0.45
+            color = SIMD4(color.x + (1 - color.x) * lift, color.y + (1 - color.y) * lift, color.z + (1 - color.z) * lift, color.w)
+            return StudioObject(mesh: part.mesh, model: m.localToWorld, normal: normal, color: color, opaque: color.w >= 0.999, id: part.id)
+        }
+        return StudioFrame(viewProjection: viewport.crop * sf.view.viewProjection, eye: sf.view.eye, forward: sf.view.forward,
+                           yaw: sf.view.yaw, shadow: shadow, objects: objects)
+    }
+
+    fileprivate func setLastFrame(_ f: StageFrame) { lastFrame = f }
 }
 
 struct StudioPart {

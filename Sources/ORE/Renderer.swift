@@ -40,6 +40,13 @@ public final class CompiledScene {
         var rowCenters: [Point?] = []
         for mark in beat.marks {
             markCounter += 1
+            if let action = StageAction(rawValue: mark.do) {
+                // Pose, camera and label marks act on a 3D stage; they have no ink of their own.
+                rowPaths.append(nil)
+                rowCenters.append(nil)
+                rowNat.append(action.naturalDuration(mark))
+                continue
+            }
             if let shape = PaperShape(mark) {
                 rowPaths.append(nil)
                 rowCenters.append(shape.center)
@@ -99,6 +106,9 @@ public final class Renderer {
     private var meshes: [String: GPUMesh] = [:]
     private var depthTexture: MTLTexture?
     private let paperPass: PaperPass
+    private let labelPass: StageLabelPass
+    /// Every 3D stage with its part definitions, so motion and labels can be rebuilt as beats stream in.
+    private var stageEntries: [(stage: StudioStage, defs: [Part3D], index: StageMarkIndex)] = []
     /// Pen texture per mark (grain / swipe), keyed like `halos`.
     private var inks: [Int: PaperInk] = [:]
     private var layers = Array(repeating: [(beat: Int, mark: Int)](), count: PaperLayer.allCases.count)
@@ -117,7 +127,7 @@ public final class Renderer {
         self.timeline = timeline
         guard let q = device.makeCommandQueue() else { throw EngineError("no command queue") }
         queue = q
-        let lib = try device.makeLibrary(source: Shaders.source + "\n" + PaperShaders.source, options: nil)
+        let lib = try device.makeLibrary(source: Shaders.source + "\n" + PaperShaders.source + "\n" + StageLabelPass.shader, options: nil)
         paperPass = try PaperPass(device: device, library: lib)
 
         func pipeline(_ vs: String, _ fs: String, color: MTLPixelFormat, depth: Bool, blend: Bool, minBlend: Bool = false) throws -> MTLRenderPipelineState {
@@ -145,6 +155,8 @@ public final class Renderer {
         mapPipeline = try pipeline("map_vertex", "map_fragment", color: .rg16Float, depth: false, blend: false, minBlend: true)
         compPipeline = try pipeline("comp_vertex", "comp_fragment", color: .bgra8Unorm, depth: true, blend: true)
         studio = try StudioRenderer(device: device)
+        labelPass = StageLabelPass(pipeline: try pipeline("comp_vertex", "stage_leader", color: .bgra8Unorm, depth: true, blend: true),
+                                   textPipeline: compPipeline)
         cursorPipeline = try pipeline("cursor_vertex", "cursor_fragment", color: .bgra8Unorm, depth: true, blend: true)
 
         let off = MTLDepthStencilDescriptor()
@@ -161,6 +173,7 @@ public final class Renderer {
         prepared = []
         halos = [:]
         inks = [:]
+        stageEntries = []
         layers = Array(repeating: [], count: PaperLayer.allCases.count)
         drawOrder = []
         try prepareNewBeats()
@@ -188,7 +201,7 @@ public final class Renderer {
                         row.append(nil)
                     }
                 case "stage3d":
-                    let stage = makeStage(mark)
+                    let stage = makeStage(mark, at: StageMarkIndex(beat: i, mark: k))
                     if stage != nil { try studio.prepare(on: queue) }
                     row.append(stage)
                 default:
@@ -210,8 +223,29 @@ public final class Renderer {
             prepared.append(row)
         }
         drawOrder = layers.flatMap { $0 }
+        refreshStageMotion()
         cb.commit()
         cb.waitUntilCompleted()
+    }
+
+    /// Rebuild each stage's motion model and label textures from the marks seen so far (beats keep arriving while it plays).
+    private func refreshStageMotion() {
+        let tracks = StageMark.tracks(in: compiled.scene)
+        for entry in stageEntries {
+            let events = tracks[entry.index] ?? []
+            entry.stage.animation = StageAnimation(parts: entry.defs, camera: entry.stage.camera, events: events)
+            for event in events where event.action == .label3d && entry.stage.labelTextures[event.index] == nil {
+                var label = event.mark
+                guard let text = label.text, !text.isEmpty else { continue }
+                label.size = min(72, max(8, label.size ?? 18))
+                let width = Double(entry.stage.rect.z) * 0.38 - 8
+                guard width > 0, let t = renderText(text, at: .zero, font: label.font ?? Fonts.handwriting, size: CGFloat(label.size ?? 18),
+                                                    scale: preparedScale, maxWidth: width) else { continue }
+                let rect = SIMD4(entry.stage.rect.x, entry.stage.rect.y, entry.stage.rect.z, entry.stage.rect.w)
+                entry.stage.labelTextures[event.index] = StageLabelTexture(
+                    texture: t.texture, size: Point(t.rect.z, t.rect.w), color: adaptedInk(.ink, mark: label, rect: rect))
+            }
+        }
     }
 
     /// Default (unstyled) ink turns near-white over dark content so it never disappears; explicit colours are left alone.
@@ -335,20 +369,23 @@ public final class Renderer {
         return m
     }
 
-    private func makeStage(_ mark: Mark) -> Prepared? {
+    private func makeStage(_ mark: Mark, at index: StageMarkIndex) -> Prepared? {
         guard let r = mark.rect, r.count == 4 else { return nil }
         func v3(_ a: [Double]?, _ d: Float) -> SIMD3<Float> {
             guard let a, a.count >= 3 else { return SIMD3(repeating: d) }
             return SIMD3(Float(a[0]), Float(a[1]), Float(a[2]))
         }
-        let parts: [StudioPart] = (mark.parts ?? []).enumerated().compactMap { index, p in
-            guard let m = mesh(p.kind) else { return nil }
-            return StudioPart(mesh: m, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
-                             color: RGBA(hex: p.color, fallback: RGBA(r: 0.45, g: 0.6, b: 0.95, a: 1)),
-                             delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0), id: UInt32(index + 1))
+        // Keep only parts whose shape is known, so the motion model and the studio index them identically.
+        let defs = (mark.parts ?? []).filter { mesh($0.kind) != nil }
+        let parts: [StudioPart] = defs.enumerated().map { index, p in
+            StudioPart(mesh: mesh(p.kind)!, pos: v3(p.pos, 0), scale: v3(p.scale, 1), rot: v3(p.rot, 0), spin: v3(p.spin, 0),
+                       color: RGBA(hex: p.color, fallback: RGBA(r: 0.45, g: 0.6, b: 0.95, a: 1)),
+                       delay: Float(p.delay ?? 0), bob: Float(p.bob ?? 0), id: UInt32(p.id ?? index + 1))
         }
         let cam = mark.camera ?? Camera3D()
-        return .stage(StudioStage(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam))
+        let stage = StudioStage(rect: SIMD4(Float(r[0]), Float(r[1]), Float(r[2]), Float(r[3])), parts: parts, camera: cam)
+        stageEntries.append((stage, defs, index))
+        return .stage(stage)
     }
 
     // MARK: Frame
@@ -394,6 +431,7 @@ public final class Renderer {
                                                     targetWidth: target.width, targetHeight: target.height)
                 else { continue }
                 let age = Float(time - timeline.plans[i][k].start)
+                stage.motionContext = (timeline.plans[i][k].start, time, timeline)
                 guard let image = studio.render(stage, in: viewport, at: age, commandBuffer: cb) else { continue }
                 stages[ObjectIdentifier(stage)] = image
                 if pick != nil { pickCandidates.append(.init(beat: i, mark: k, image: image)) }
@@ -432,7 +470,14 @@ public final class Renderer {
                     drawMap(title.texture, title.rect, title.color.simd, ink: .plain, progress: 1, opacity: Float(p), viewSize: viewSize, enc: enc)
                 }
             case .stage(let stage):
-                if let image = stages[ObjectIdentifier(stage)] { drawStage(image, enc: enc, target: target) }
+                if let image = stages[ObjectIdentifier(stage)] {
+                    drawStage(image, enc: enc, target: target)
+                    if let frame = stage.lastFrame, !stage.labelTextures.isEmpty {
+                        enc.setDepthStencilState(depthOff)
+                        let r = SIMD4(stage.rect.x + offset.x, stage.rect.y + offset.y, stage.rect.z, stage.rect.w)
+                        labelPass.draw(frame: frame, textures: stage.labelTextures, rect: r, viewSize: viewSize, scale: scale, encoder: enc)
+                    }
+                }
             }
         }
         drawCursor(enc: enc, viewSize: viewSize, time: time)

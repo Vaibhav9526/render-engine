@@ -316,6 +316,22 @@ func runSelfTests() -> Bool {
         let bright = Backdrop(uniform: 0.9, canvas: SIMD2(100, 100)), dark = Backdrop(uniform: 0.1, canvas: SIMD2(100, 100))
         check("backdrop reports luminance over any rect", abs(bright.luminance(in: SIMD4(10, 10, 20, 20)) - 0.9) < 1e-6 && abs(dark.luminance(in: SIMD4(0, 0, 100, 100)) - 0.1) < 1e-6)
     }
+    do {
+        if let scene = try? Scene.load(URL(fileURLWithPath: "Samples/stage-motion.json")) {
+            let marks = scene.beats.flatMap { $0.marks }.map { $0.do }
+            check("stage-motion sample has labels, poses and a camera move", marks.contains("label3d") && marks.contains("stage3d") && marks.contains("camera"))
+            let compiled = CompiledScene(scene)
+            let tl = compiled.makeTimeline()
+            tl.planOffline()
+            let labelNat = zip(scene.beats, compiled.naturals).flatMap { b, n in zip(b.marks, n).filter { $0.0.do == "label3d" }.map { $0.1 } }
+            check("label marks get a timed duration and no cursor stop", !labelNat.isEmpty && labelNat.allSatisfy { $0 > 0.3 })
+            let json = try! String(contentsOf: URL(fileURLWithPath: "Samples/stage-motion.json"), encoding: .utf8)
+            let kept = try? SceneValidator.parse(json, canvas: SIMD2(1280, 720))
+            check("validator keeps motion, label and camera marks", (kept?.beats.flatMap { $0.marks }.count ?? 0) == marks.count)
+        } else {
+            check("stage-motion sample loads", false)
+        }
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
