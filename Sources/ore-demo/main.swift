@@ -137,7 +137,8 @@ guard args.count >= 2, let device = MTLCreateSystemDefaultDevice() else { fail(u
 func loadScene(_ path: String) -> Scene {
     do {
         let scene = try Scene.load(URL(fileURLWithPath: path))
-        // --validate runs the scene through the same repairs the live agent path applies (arrow snapping, card fitting, ...).
+        // --validate runs the scene through SceneValidator.parse: the per-beat repairs the live path applies (arrow snapping, point
+        // expansion, 3D colour repair) plus card fitting across ALL beats, which the live path can only do within one beat.
         if args.contains("--validate") {
             let text = try String(contentsOfFile: path, encoding: .utf8)
             return try SceneValidator.parse(text, canvas: scene.canvasSize)

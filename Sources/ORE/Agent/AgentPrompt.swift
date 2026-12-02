@@ -31,7 +31,7 @@ public enum AgentPrompt {
         - "label3d": {"stageID":"s1","partID":1,"text":"Piston","side":"left|right","atWord":5}   a label with a leader line to that part
         - motion marks that act on a stage part: {"do":"spin","partID":1,"motion":{"axis":[0,1,0],"period":3}}, {"do":"bob","partID":2,"motion":{"amplitude":0.1,"period":2}},
           {"do":"move","partID":3,"motion":{"position":[0,0.5,0],"duration":1}}, {"do":"camera","motion":{"turn":-30,"tilt":20,"zoom":1.2,"duration":1.5}}
-        - "card": {"rect":[x,y,w,h],"text":"Title (3 words)","tint":"gold|blue|red|green","board":"grid|dot|plain"}   a paper card; draw its content on top of it afterwards
+        - "card": {"rect":[x,y,w,h],"text":"Title (3 words)","tint":"gold|blue|red|green","board":"grid|dot|plain"}   a paper card. Put the card and EVERYTHING drawn on it in the SAME beat, so it can be sized to its content
         - "fill": {"rect":[x,y,w,h],"r":9,"color":"#ED8D75A8"}   a soft washed block of colour     "dot": {"at":[x,y],"r":5,"color":"#2d6cdf"}   a marker dot
         Colors: ink #1b1b22, blue #2d6cdf, green #2a9d6f, red #e4572e. Use at most 4 colors.
 
@@ -42,6 +42,7 @@ public enum AgentPrompt {
           to its word with "atWord" so the pen lands on the word.
         - Draw the thing itself, not boxes with words: a lever is a beam on a triangle with a weight and an arrow, a circuit has a battery and a lamp. Use curves and circles, not only rectangles.
         - Keep text short (labels of 1 to 3 words at size 22 to 30), consistent sizes, and at most 3 colours plus ink. Use a highlight on the one phrase that matters.
+        - Build the main object from solid shapes that match it: a cylinder is one "cylinder" part (not boxes standing like a gate), a ball is a "sphere", a pipe is a "pipe".
         - 3D part colours are materials, not ink: use mid-tones such as steel #9aa3b2, light grey #c9c9d1, copper #c8774a, wood #c8a27a, blue #2d6cdf, green #2a9d6f, orange #e4572e, never near-black.
         - Use a 3D stage when the subject is a physical thing or machine: 10 to 16 parts that together look like the real object (give the moving parts spin or bob), 3 to 5 labels with
           "label3d", and a camera that orbits slowly. Otherwise stay in 2D.

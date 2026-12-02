@@ -14,10 +14,10 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 | Hand-drawn ink with taper, pressure, bowed lines | Done | Felt-pen model from the spec |
 | GPU stroke reveal (one uniform animates a stroke) | Done | Time-map technique |
 | Contrast halo and backdrop-adaptive ink | Partial | Halo is done. Adaptive ink is proven offscreen from a background colour and unit tests; it has not been seen with a live screenshot backdrop |
-| Paper cards, grid/dot/plain boards, tinted headers | Done | Ported from the Codex branch |
+| Paper cards, grid/dot/plain boards, tinted headers | Done | Ported from the Codex branch. Card sizing: live answers fit a card only to content in the same beat; content added in later beats can spill outside |
 | Wash fill, pencil grain, highlight swipe | Done | Inks follow the spec's filter contract; exact noise is not byte-identical |
 | Handwriting font | Done | Patrick Hand and Barlow (OFL) |
-| Voice synchronised to strokes | Partial | Phrase-level fitting plus word-exact ElevenLabs timestamps. Streams audio (starts on the first chunk), falls back audibly to the system voice with an on-screen notice, never stalls (watchdog) and flushes undrawn marks. Verified with a live `diagnose-voice` run on one machine; not yet measured for audible sync error, and the reference's realtime-websocket path is not replicated |
+| Voice synchronised to strokes | Partial | Phrase-level fitting plus word-exact ElevenLabs timestamps. Streams audio (starts on the first chunk), falls back audibly to the system voice with an on-screen notice, stalls for at most 8 s (watchdog) and flushes undrawn marks. Verified with a live `diagnose-voice` run on one machine; not yet measured for audible sync error, and the reference's realtime-websocket path is not replicated |
 | Pointing without drawing | Partial | A `point` mark sends the cursor to a spot and draws short red ticks beside it, as seen in the reference's demo video; the reference's native click-target pill and landing animation are not replicated |
 | Guiding cursor flying to marks | Partial | Flight gate and arc match the spec; the cursor art is original |
 | 3D studio: shadows, SSAO, outlines, AgX | Partial | Codex-written, hand-merged. Known defects: shadows look detached from the parts, label leader lines cross the models, and there is no per-part contact shadow |
@@ -26,7 +26,7 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 | Notch-style status pill | Partial | Pill with listening/thinking/speaking; the reference app has notch tabs, a drive state and home space |
 | Hold-to-talk, mic, screenshot, STT, TTS | Partial | Implemented and unit-tested; the full spoken loop has only been checked in pieces (a live voice stream and a silent playback test), never end to end by the author. Needs microphone, input-monitoring (optional) and screen-recording permission and an ElevenLabs key |
 | Sounds: listen, done, error, pen, whoosh, card, pop, notch | Partial | Nine effects generated with ElevenLabs sound effects (one take each) and wired to events; not matched by ear to the reference, which ships 20+ and derives pen sound from the pen's real speed |
-| Permissions onboarding | Partial | Checklist only; the reference app has a guided drawn onboarding tour |
+| Permissions onboarding | Partial | A redesigned welcome window (mascot, permission cards, status pills). Input Monitoring is optional (the menu bar can start listening); the reference has a guided drawn onboarding tour, which ORE does not |
 
 ## Not built (present in the reference app)
 
@@ -68,3 +68,12 @@ text, line, underline, curve, circle, ellipse, rect, highlight, arrow, point, ca
 - Photo marks, molecule scenes, sound accents (tada, ding, nope, stamp, sparkle, whoosh, boing, page turn).
 - Drawings continued across turns, and "next question" pills.
 - Stage and photo fade-ins (0.35 s and 0.5 s, ease-out), the card spring settle, cursor landing and the click ripple (native code, no numbers available).
+
+## ORE-only repairs applied to the model's output (not behaviour copied from the reference)
+These heuristics change what the model drew before it is rendered. They are ORE's own and can be wrong:
+- Arrow snapping: a tip that falls 24 to 60 pt short of a target ahead of the arrow is moved onto it. Arrows aimed at parts inside a 3D
+  stage, or at blank space further away, are not repaired.
+- `point` marks expand into an invisible stop on the target plus four red ticks.
+- Near-black or missing 3D part colours are replaced with steel grey.
+- Card fitting: while streaming, a card shrinks to content in its own beat (the prompt asks the model to put a card and its content in one
+  beat); in one-shot mode (`parse`, `snapshot --validate`) it is fitted to content across all beats, which the live path cannot do.

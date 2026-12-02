@@ -500,6 +500,24 @@ func runSelfTests() -> Bool {
         let r = fitted[0].marks[0].rect ?? []
         check("a card drawn early is fitted to content from later beats too", r.count == 4 && r[0] + r[2] >= 500 && r[1] + r[3] >= 600)
     }
+    do {
+        let canvas = SIMD2<Float>(1440, 900)
+        // N1: the streaming path (clean) fits a card to content drawn in the same beat; parse() leaves that to the whole-scene pass.
+        var card = Mark(do: "card"); card.rect = [100, 100, 700, 600]
+        var t = Mark(do: "text"); t.at = [140, 180]; t.text = "inside"
+        let live = SceneValidator.clean(Beat(say: "a b c", marks: [card, t]), canvas: canvas)
+        let lr = live?.marks.first?.rect ?? []
+        check("the live streaming path fits a card to same-beat content", lr.count == 4 && lr[2] * lr[3] < 700 * 600 * 0.6)
+        let scene = "{\"beats\":[{\"say\":\"a b c\",\"marks\":[{\"do\":\"card\",\"rect\":[100,100,700,600]},{\"do\":\"text\",\"at\":[140,180],\"text\":\"inside\"}]},{\"say\":\"d e f\",\"marks\":[{\"do\":\"text\",\"at\":[600,640],\"text\":\"later\"}]}]}"
+        let parsed = try? SceneValidator.parse(scene, canvas: canvas)
+        let pr = parsed?.beats.first?.marks.first?.rect ?? []
+        check("one-shot parse fits a card to content from later beats too", pr.count == 4 && pr[0] + pr[2] >= 600 && pr[1] + pr[3] >= 640)
+        // N3: an unknown font name falls back to the handwriting font's width; several lines measure as the widest line.
+        let known = SceneValidator.textWidth("Hello world", size: 28, font: nil)
+        check("an unknown font name measures like the handwriting font", abs(SceneValidator.textWidth("Hello world", size: 28, font: "title") - known) < 1e-6)
+        check("multi-line text is as wide as its widest line",
+              abs(SceneValidator.textWidth("ab\nHello world", size: 28, font: nil) - known) < 1e-6)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

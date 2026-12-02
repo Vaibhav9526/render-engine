@@ -47,13 +47,15 @@ public enum SceneValidator {
         var scene: Scene
         do { scene = try JSONDecoder().decode(Scene.self, from: Data(json.utf8)) } catch { throw SceneParseError.invalid("\(error)") }
         scene.canvas = [Double(canvas.x), Double(canvas.y)]
-        scene.beats = scene.beats.compactMap { clean($0, canvas: canvas) }
+        scene.beats = scene.beats.compactMap { clean($0, canvas: canvas, fitCards: false) }
         guard !scene.beats.isEmpty else { throw SceneParseError.empty }
         scene.beats = fitCardsAcrossBeats(scene.beats, canvas: canvas)
         return scene
     }
 
-    public static func clean(_ beat: Beat, canvas: SIMD2<Float>) -> Beat? {
+    /// `fitCards`: shrink cards to content drawn in the same beat. On while streaming (the prompt asks for a card and its
+    /// content in one beat); `parse` turns it off and fits across all beats once the whole scene is known.
+    public static func clean(_ beat: Beat, canvas: SIMD2<Float>, fitCards fit: Bool = true) -> Beat? {
         let say = beat.say.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !say.isEmpty else { return nil }
         let maxX = Double(canvas.x), maxY = Double(canvas.y)
@@ -87,9 +89,8 @@ public enum SceneValidator {
             }
             marks.append(m)
         }
-        // Cards are fitted by `fitCardsAcrossBeats` once the whole scene is known: while streaming, a card drawn in an early
-        // beat is filled by later beats, so shrinking it to its own beat would leave the rest spilling out.
-        return Beat(say: say, marks: snapArrows(expandPoints(marks)))
+        let repaired = snapArrows(expandPoints(marks))
+        return Beat(say: say, marks: fit ? fitCards(repaired, canvas: canvas) : repaired)
     }
 
     /// `point` means "look here" without drawing on the target: the cursor goes there and a few short red tick marks appear
@@ -169,12 +170,19 @@ public enum SceneValidator {
     }
 
     /// Measured width of a line of text in the font it will be drawn in (CoreText), not a guess per character.
-    static func textWidth(_ text: String, size: Double, font: String?) -> Double {
+    public static func textWidth(_ text: String, size: Double, font: String?) -> Double {
         Fonts.ensureRegistered()
-        let f = CTFontCreateWithName((font ?? Fonts.handwriting) as CFString, CGFloat(size), nil)
+        // A name that is not an installed PostScript font would silently become a system font and give the wrong width:
+        // fall back to the handwriting font, which is what the renderer will use for it too.
+        var f = CTFontCreateWithName((font ?? Fonts.handwriting) as CFString, CGFloat(size), nil)
+        if let font, (CTFontCopyPostScriptName(f) as String) != font { f = CTFontCreateWithName(Fonts.handwriting as CFString, CGFloat(size), nil) }
         let attrs = [NSAttributedString.Key(kCTFontAttributeName as String): f]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
-        return Double(CTLineGetTypographicBounds(line, nil, nil, nil)) + 8
+        // Several lines are as wide as the widest one.
+        let widest = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> Double in
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: String(line), attributes: attrs))
+            return Double(CTLineGetTypographicBounds(l, nil, nil, nil))
+        }.max() ?? 0
+        return widest + 8
     }
 
     /// Fit cards once the whole scene is known: a card's content is every later (or same-beat) mark that starts inside it.
