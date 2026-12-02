@@ -24,6 +24,7 @@ Hold **Control+Option**, ask a question out loud, let go.
 |---|---|
 | Voice | ElevenLabs TTS with character timestamps (word-exact sync), ElevenLabs STT, local macOS voice fallback |
 | Timing | Strokes are fitted into each spoken phrase (80 ms lead, 120 ms tail, slowdown capped at 1.4x) and re-fitted on every word |
+| Paper | Cards with tinted headers and grid/dot/plain boards, wash fills, pencil grain, highlight swipe |
 | Ink | GPU "time map" reveal (one uniform animates a stroke), felt-pen pressure and taper, bowed lines, contrast halos, ink that adapts to dark/light content under it, Patrick Hand lettering |
 | Cursor | Flight gate (450 ms first hold, none under 110 units, `min(550 ms, 200 ms + d/2400)`), arc flight, rides the pen tip, soft follower dot |
 | 3D | Lit stages with shadow map, half-resolution SSAO, ID-buffer outlines and picking, AgX tone mapping, procedural room lighting |
@@ -81,9 +82,10 @@ Working and tested without hardware: scheduling, parsing, rendering (offscreen s
 onboarding logic. **Needs a person at the machine:** microphone, global hotkey and screen-recording permissions, a live
 ElevenLabs call, and how the sounds feel.
 
-Not merged yet: paper cards with wash/grain/swipe filters (PR #31) and 3D labels with motion marks (PR #36). Both were written against
-an older renderer and need porting onto the current one. A known visual issue: a faint smear along the lower-left edge of the
-3D ground shadow. Full roadmap: GitHub issues.
+**ORE is not a full clone of the reference app.** It reproduces the drawing, voice, cursor, paper-card and 3D core. Pointing at
+real UI elements, computer control, agents, lessons, saved drawings, integrations and the browser bridge are not built; see
+[`docs/parity-audit.md`](docs/parity-audit.md) for the item-by-item list. 3D labels and motion marks are not ported yet
+(PR #36 targets the old renderer). Known visual issue: a faint streak along the lower-left edge of the 3D ground shadow.
 
 ## Contributing
 
