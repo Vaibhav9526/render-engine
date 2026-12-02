@@ -37,16 +37,19 @@ class SurfaceView: NSView {
 /// A filled, rounded button in the accent colour. It draws its own background so it looks the same in every window state.
 final class AccentButton: NSButton {
     private let small: Bool
+    private let fillColor: NSColor
 
-    init(title: String, target: AnyObject?, action: Selector?, small: Bool) {
+    init(title: String, target: AnyObject?, action: Selector?, small: Bool,
+         fill: NSColor = .controlAccentColor, text: NSColor = .white) {
         self.small = small
+        self.fillColor = fill
         super.init(frame: .zero)
         self.title = title
         self.target = target
         self.action = action
         isBordered = false
         wantsLayer = true
-        contentTintColor = .white
+        contentTintColor = text
         font = .systemFont(ofSize: small ? 12 : 13, weight: .medium)
         translatesAutoresizingMaskIntoConstraints = false
     }
@@ -61,17 +64,17 @@ final class AccentButton: NSButton {
 
     override var wantsUpdateLayer: Bool { true }
 
+    /// A disabled button is dimmed as a whole (title and fill), so it reads as unavailable.
     override var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet { alphaValue = isEnabled ? 1 : 0.4 }
     }
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+            layer?.backgroundColor = fillColor.cgColor
         }
         layer?.cornerRadius = small ? 6 : 8
         layer?.cornerCurve = .continuous
-        layer?.opacity = isEnabled ? 1 : 0.4
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -101,13 +104,23 @@ final class StatusPill: SurfaceView {
     private let dot = SurfaceView(radius: 3)
     private let text = WindowStyle.label("", size: 12, weight: .medium)
 
-    init() {
+    /// A pill of a fixed width, so pills in a column share their left and right edges.
+    init(width: CGFloat = 120) {
         super.init(radius: 11)
         let row = NSStackView(views: [dot, text])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
-        WindowStyle.pin(row, into: self, insets: NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10))
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            widthAnchor.constraint(equalToConstant: width),
+            heightAnchor.constraint(equalToConstant: 22),
+        ])
         dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
     }
@@ -244,6 +257,13 @@ enum WindowStyle {
     }
 
     /// The main call to action: an accent-coloured rounded button, the default one for Return.
+    /// A quiet filled button with a coloured title, for a secondary but still visible action such as "Remove key".
+    /// It is the same size and shape as `primaryButton`, so the two sit well side by side.
+    static func secondaryButton(_ title: String, textColor: NSColor, target: AnyObject?, action: Selector?) -> NSButton {
+        AccentButton(title: title, target: target, action: action, small: false,
+                     fill: NSColor.labelColor.withAlphaComponent(0.1), text: textColor)
+    }
+
     static func primaryButton(_ title: String, target: AnyObject?, action: Selector?,
                               size: NSControl.ControlSize = .regular) -> NSButton {
         AccentButton(title: title, target: target, action: action, small: size == .small)

@@ -89,26 +89,34 @@ private final class PermissionCard: SurfaceView {
         textStack.spacing = 2
         textStack.setCustomSpacing(4, after: texts[1])
 
+        // One control column with a fixed right edge. Allow is never removed, only hidden, so every card
+        // has the same pill and the same button positions.
         let actions = NSStackView(views: [allowButton, settings])
         actions.orientation = .horizontal
+        actions.alignment = .centerY
         actions.spacing = WindowStyle.grid
-        let trailing = NSStackView(views: [pill, actions])
-        trailing.orientation = .vertical
-        trailing.alignment = .trailing
-        trailing.spacing = WindowStyle.grid
+        let controls = NSStackView(views: [pill, actions])
+        controls.orientation = .vertical
+        controls.alignment = .trailing
+        controls.spacing = WindowStyle.grid
 
-        let row = NSStackView(views: [WindowStyle.iconTile(symbol: kind.symbol, tint: kind.tint), textStack, trailing])
+        // The spacer takes all spare width, so the controls stay on the fixed right edge in every card.
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let row = NSStackView(views: [WindowStyle.iconTile(symbol: kind.symbol, tint: kind.tint), textStack, spacer, controls])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 14
-        WindowStyle.pin(row, into: self, insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+        WindowStyle.pin(row, into: self, insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 24))
     }
 
     required init?(coder: NSCoder) { fatalError("PermissionCard is built in code") }
 
     func update(granted: Bool) {
         pill.set(granted ? "Allowed" : "Not allowed", color: granted ? .systemGreen : .systemOrange)
-        allowButton.isHidden = granted
+        // Enabled state first: the button's own dimming sets alphaValue, and hiding must win over it.
+        allowButton.isEnabled = !granted
+        allowButton.alphaValue = granted ? 0 : 1
     }
 }
 
@@ -163,8 +171,9 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     /// A PNG of the window's content as it looks now, rendered offscreen at 2x, for checking the design without opening it.
-    public func previewPNG() -> Data? {
-        refresh()
+    /// `assuming` fixes the permission state for the render (for checking the all-granted and none-granted looks).
+    public func previewPNG(assuming state: PermissionState? = nil) -> Data? {
+        refresh(state ?? PermissionState.current())
         guard let content = window.contentView else { return nil }
         return WindowStyle.pngSnapshot(of: content)
     }
@@ -186,8 +195,7 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     /// Re-reads the permissions and updates the cards, the progress line and the Done button.
-    private func refresh() {
-        let state = PermissionState.current()
+    private func refresh(_ state: PermissionState = PermissionState.current()) {
         var granted = 0
         for kind in Kind.allCases {
             let isGranted = kind.status(in: state) == .granted
