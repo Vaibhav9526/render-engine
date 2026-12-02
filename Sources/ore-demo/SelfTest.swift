@@ -134,6 +134,22 @@ func runSelfTests() -> Bool {
               a.contains("gpt-6.2-sol") && a.contains("model_reasoning_effort=\"medium\"") && a.contains("read-only")
               && a.contains("-i") && a.last == "P")
     }
+    do {
+        let chime = SoundSynth.listenStart()
+        check("listen chime: two notes, peak within [-1,1] and silent at both ends",
+              abs(Double(chime.count) - (0.13 + 0.16) * SoundSynth.sampleRate) < 3 && (chime.map { abs($0) }.max() ?? 2) <= 1
+              && chime.first == 0 && abs(chime.last ?? 1) < 1e-3)
+        let pen = SoundSynth.penScratch(duration: 0.5)
+        check("pen scratch has the requested length, bounded amplitude and no click at the ends",
+              pen.count == Int(0.5 * SoundSynth.sampleRate) && (pen.map { abs($0) }.max() ?? 2) <= 1 && abs(pen.first!) < 0.02 && abs(pen.last!) < 0.02)
+        let sc = scene(words: 20, marks: 3)
+        let tl = Timeline(scene: sc, naturalDurations: [[0.4, 0.4, 0.4]])
+        tl.beginBeat(0, at: 0)
+        let all = tl.marksStarting(after: -1, through: 100)
+        let none = tl.marksStarting(after: 100, through: 200)
+        check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
+              && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

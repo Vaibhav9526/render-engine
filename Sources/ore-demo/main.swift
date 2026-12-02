@@ -10,6 +10,7 @@ func fail(_ message: String) -> Never {
 let usage = """
 usage:
   ore-demo selftest
+  ore-demo sounds                       play every synthesised UI sound once
   ore-demo snapshot <scene.json> <time-seconds> <out.png> [#background]
   ore-demo run <scene.json> [--silent | --elevenlabs]
   ore-demo ask "<question>" [--screenshot file.png] [--dry] [--silent | --elevenlabs]
@@ -19,6 +20,18 @@ usage:
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "selftest" { exit(runSelfTests() ? 0 : 1) }
+if args.first == "sounds" {
+    let player = SoundPlayer()
+    for (name, sound) in [("listenStart", UISound.listenStart), ("listenStop", .listenStop), ("done", .done), ("error", .error)] {
+        print("playing", name)
+        player.play(sound)
+        Thread.sleep(forTimeInterval: 1.0)
+    }
+    print("playing pen scratch")
+    player.penScratch(duration: 0.6)
+    Thread.sleep(forTimeInterval: 1.0)
+    exit(0)
+}
 guard args.count >= 2, let device = MTLCreateSystemDefaultDevice() else { fail(usage) }
 
 func loadScene(_ path: String) -> Scene {
@@ -50,8 +63,11 @@ func play(_ scene: Scene) throws -> Never {
     let director = Director(timeline: timeline, clock: clock, speech: speech)
     let overlay = OverlayWindow(screen: screen, renderer: renderer, clock: clock)
     overlay.origin = 0
+    let sounds: SoundPlayer? = args.contains("--mute") ? nil : SoundPlayer()
+    overlay.sounds = sounds
     overlay.show()
     director.onFinish = {
+        sounds?.play(.done)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             overlay.hide()
             NSApp.terminate(nil)
