@@ -111,17 +111,19 @@ final class TTSStream {
 }
 
 /// ElevenLabs voice that streams: audio starts on the first chunk (a few hundred milliseconds), word times arrive with
-/// the audio, and drawing is released the moment sound starts. If ElevenLabs fails, the system voice speaks instead and
-/// `onNotice` says why, so a failure is never silent.
+/// the audio, and drawing is released the moment sound starts. Every failure is audible and visible: if ElevenLabs or the
+/// audio output fails, the system voice speaks instead and `onNotice` says why. Each phrase has its own player node, so its
+/// timeline starts at zero, and word and finish events follow the sound that has actually been rendered, not a timer.
 public final class ElevenLabsSpeech: SpeechProvider {
     private let config: ElevenLabsConfig
     private let clock: MediaClock
     private let fallback: SpeechProvider
     private let engine = AVAudioEngine()
-    private let node = AVAudioPlayerNode()
     private var streams: [String: TTSStream] = [:]
+    private var active: [Playback] = []
     private var generation = 0
-    /// Called with a human-readable reason when the ElevenLabs voice could not be used.
+    private var configObserver: NSObjectProtocol?
+    /// Called with a human-readable reason when the ElevenLabs voice or the audio output could not be used.
     public var onNotice: ((String) -> Void)?
     /// Seconds without a first chunk before giving up on ElevenLabs for this phrase.
     public var firstChunkTimeout = 6.0
@@ -130,9 +132,13 @@ public final class ElevenLabsSpeech: SpeechProvider {
         self.config = config
         self.clock = clock
         self.fallback = fallback ?? SystemSpeech(clock: clock)
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: TTSStream.format)
+        // Plugging in headphones or changing the output device stops the engine; bring it back and say so.
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.rebuildOutput()
+        }
     }
+
+    deinit { if let o = configObserver { NotificationCenter.default.removeObserver(o) } }
 
     public func prefetch(_ text: String) {
         guard streams[text] == nil else { return }
@@ -142,11 +148,36 @@ public final class ElevenLabsSpeech: SpeechProvider {
     }
 
     private final class Playback {
-        var started: Double?
+        let node = AVAudioPlayerNode()
+        var started: Double?          // clock time at which the first sample is expected to be heard
         var played = 0
         var wordsSent = 0
-        var endScheduled = false
+        var finishSent = false
         var gaveUp = false
+        var timer: Timer?
+        var scheduledAt: Double?
+    }
+
+    /// Start (or restart) the engine. Returns false, with a notice, if the audio output cannot run.
+    private func ensureEngine() -> Bool {
+        if engine.isRunning { return true }
+        engine.prepare()
+        do { try engine.start(); return true } catch {
+            onNotice?("Audio output could not start (\(error.localizedDescription)).")
+            return false
+        }
+    }
+
+    private func rebuildOutput() {
+        onNotice?("Audio device changed; reconnecting the output.")
+        for p in active {
+            engine.connect(p.node, to: engine.mainMixerNode, format: TTSStream.format)
+        }
+        if (try? engine.start()) != nil {
+            for p in active where !p.gaveUp { p.node.play() }
+        } else {
+            onNotice?("Audio output could not restart after the device change.")
+        }
     }
 
     public func speak(_ text: String, events: SpeechEvents) {
@@ -155,62 +186,94 @@ public final class ElevenLabsSpeech: SpeechProvider {
         if let old = streams[text], old.failure != nil { streams[text] = nil }   // a failed request is never reused
         prefetch(text)
         let stream = streams[text]!
-        let state = Playback()
+        let pb = Playback()
+        active.append(pb)
+
+        func teardown() {
+            pb.timer?.invalidate()
+            pb.timer = nil
+            pb.node.stop()
+            if pb.node.engine != nil { engine.detach(pb.node) }
+            active.removeAll { $0 === pb }
+        }
 
         func giveUp(_ why: String) {
-            guard !state.gaveUp, state.started == nil, generation == mine else { return }
-            state.gaveUp = true
+            guard !pb.gaveUp, pb.started == nil, generation == mine else { return }
+            pb.gaveUp = true
+            teardown()
             streams[text] = nil
             onNotice?("ElevenLabs voice unavailable: \(why). Using the system voice.")
             fallback.speak(text, events: events)
         }
 
-        func pump() {
-            guard generation == mine, !state.gaveUp else { return }
-            if stream.buffers.count > state.played {
-                if !engine.isRunning { try? engine.start() }
-                if !node.isPlaying { node.play() }
-                for b in stream.buffers[state.played...] { node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil) }
-                state.played = stream.buffers.count
-                if state.started == nil {
-                    // Audio is audible after the output device's own latency (large on Bluetooth).
-                    let t0 = clock.now() + 0.03 + engine.outputNode.presentationLatency
-                    state.started = t0
-                    events.speechStarted(at: t0)
-                }
+        /// Seconds of this phrase's audio the output has actually rendered.
+        func playedSeconds() -> Double? {
+            guard let last = pb.node.lastRenderTime, let t = pb.node.playerTime(forNodeTime: last), t.sampleTime >= 0 else { return nil }
+            return Double(t.sampleTime) / t.sampleRate
+        }
+
+        func tick() {
+            guard generation == mine, !pb.gaveUp, let t0 = pb.started else { return }
+            var played = playedSeconds()
+            if played == nil, let at = pb.scheduledAt, clock.now() - at > 2.0 {
+                // The output is not rendering: say so once and keep the phrase moving on wall-clock time.
+                if pb.scheduledAt != nil { onNotice?("Audio output is not playing; the voice may be silent."); pb.scheduledAt = nil }
+                played = max(0, clock.now() - t0)
             }
-            if let t0 = state.started {
-                let words = stream.words
-                while state.wordsSent < words.count {
-                    let i = state.wordsSent, w = words[i]
-                    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, t0 + w.start - clock.now())) { [weak self] in
-                        guard let self, self.generation == mine else { return }
-                        events.speechReachedWord(i, at: t0 + w.start)
-                    }
-                    state.wordsSent += 1
-                }
-                if stream.finished, !state.endScheduled {
-                    state.endScheduled = true
-                    if let f = stream.failure { onNotice?("ElevenLabs stream ended early: \(f)") }
-                    let end = t0 + stream.duration
-                    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, end - clock.now())) { [weak self] in
-                        guard let self, self.generation == mine else { return }
-                        events.speechFinished(at: end)
-                        self.streams[text] = nil
-                    }
-                }
-            } else if let f = stream.failure {
-                giveUp(f)
+            guard let now = played else { return }
+            let words = stream.words
+            while pb.wordsSent < words.count, words[pb.wordsSent].start <= now {
+                events.speechReachedWord(pb.wordsSent, at: clock.now())
+                pb.wordsSent += 1
+            }
+            if stream.finished, !pb.finishSent, now >= stream.duration - 0.02 {
+                pb.finishSent = true
+                if let f = stream.failure { onNotice?("ElevenLabs stream ended early: \(f)") }
+                events.speechFinished(at: clock.now())
+                teardown()
+                streams[text] = nil
             }
         }
+
+        func pump() {
+            guard generation == mine, !pb.gaveUp else { return }
+            if stream.buffers.count > pb.played {
+                if pb.started == nil {
+                    guard ensureEngine() else { giveUp("the audio output is not available"); return }
+                    engine.attach(pb.node)
+                    engine.connect(pb.node, to: engine.mainMixerNode, format: TTSStream.format)
+                    pb.node.play()
+                }
+                for b in stream.buffers[pb.played...] { pb.node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil) }
+                pb.played = stream.buffers.count
+                if pb.started == nil {
+                    // Audible after the output device's own latency (large on Bluetooth).
+                    let t0 = clock.now() + 0.03 + engine.outputNode.presentationLatency
+                    pb.started = t0
+                    pb.scheduledAt = clock.now()
+                    events.speechStarted(at: t0)
+                    pb.timer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in tick() }
+                }
+            } else if pb.started == nil, let f = stream.failure {
+                giveUp(f)
+            }
+            tick()
+        }
         stream.onUpdate = pump
-        DispatchQueue.main.asyncAfter(deadline: .now() + firstChunkTimeout) { giveUp("no audio after \(Int(self.firstChunkTimeout)) s") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + firstChunkTimeout) { [weak self] in
+            giveUp("no audio after \(Int(self?.firstChunkTimeout ?? 6)) s")
+        }
         pump()
     }
 
     public func stop() {
         generation += 1
-        node.stop()
+        for p in active {
+            p.timer?.invalidate()
+            p.node.stop()
+            if p.node.engine != nil { engine.detach(p.node) }
+        }
+        active.removeAll()
         streams.removeAll()
         fallback.stop()
     }

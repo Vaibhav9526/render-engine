@@ -154,6 +154,7 @@ public final class Assistant {
     private func answer(_ question: String, canvas: SIMD2<Float>, screenshot: URL?, generation mine: Int) async throws {
         guard let screen = NSScreen.main else { throw EngineError("no screen") }
         let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speechProvider(), sounds: sounds)
+        live.onNotice = { [weak self] message in self?.showNotice(message) }
         live.onFinish = { [weak self] in
             guard let self, self.generation == mine else { return }
             self.playback?.hideOverlay()

@@ -10,6 +10,10 @@ public final class Director: SpeechEvents {
     private var beat = -1
     private var waiting = false
     private var begun = Set<Int>()
+    /// Bumped by start() and stop(): closures scheduled before either must not act afterwards.
+    private var epoch = 0
+    /// Called when the director has to work around a problem (for example audio that never started).
+    public var onNotice: ((String) -> Void)?
     /// Seconds to wait for a phrase's audio to start before drawing without it.
     public var audioStartTimeout = 8.0
     private var streamOpen = false
@@ -29,6 +33,7 @@ public final class Director: SpeechEvents {
     }
 
     public func start() {
+        epoch += 1
         beat = -1
         finished = false
         begun = []
@@ -36,6 +41,7 @@ public final class Director: SpeechEvents {
     }
 
     public func stop() {
+        epoch += 1
         streamOpen = false
         waiting = false
         speech.stop()
@@ -72,15 +78,17 @@ public final class Director: SpeechEvents {
         }
         beat = next
         let mine = next
+        let myEpoch = epoch
         speech.speak(timeline.scene.beats[beat].say, events: self)
         // If the audio never starts (lost event, hung request) draw anyway at an estimated pace instead of stalling.
         DispatchQueue.main.asyncAfter(deadline: .now() + audioStartTimeout) { [weak self] in
-            guard let self, self.beat == mine, !self.begun.contains(mine), !self.finished else { return }
+            guard let self, self.epoch == myEpoch, self.beat == mine, !self.begun.contains(mine), !self.finished else { return }
+            self.onNotice?("The voice did not start; drawing without it.")
             self.speech.stop()
             self.speechStarted(at: self.clock.now())
             let estimate = self.timeline.estimatedDuration(ofBeat: mine)
             DispatchQueue.main.asyncAfter(deadline: .now() + estimate) { [weak self] in
-                guard let self, self.beat == mine, !self.finished else { return }
+                guard let self, self.epoch == myEpoch, self.beat == mine, !self.finished else { return }
                 self.speechFinished(at: self.clock.now())
             }
         }
@@ -101,6 +109,10 @@ public final class Director: SpeechEvents {
 
     public func speechFinished(at t: Double) {
         timeline.endBeat(beat, at: t)
-        DispatchQueue.main.asyncAfter(deadline: .now() + beatGap) { [weak self] in self?.advance() }
+        let myEpoch = epoch
+        DispatchQueue.main.asyncAfter(deadline: .now() + beatGap) { [weak self] in
+            guard let self, self.epoch == myEpoch else { return }
+            self.advance()
+        }
     }
 }

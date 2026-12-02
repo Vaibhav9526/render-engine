@@ -16,6 +16,8 @@ public final class LivePlayback {
     private let caption: CaptionWindow?
     private var started = false
     public private(set) var beatCount = 0
+    /// Problems the playback had to work around (audio that never started, an output that died).
+    public var onNotice: ((String) -> Void)? { didSet { director.onNotice = onNotice } }
     /// Fires once everything has been drawn and spoken (after a short linger).
     public var onFinish: (() -> Void)?
 
