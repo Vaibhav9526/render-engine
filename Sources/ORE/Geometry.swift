@@ -36,7 +36,7 @@ enum Geometry {
 
     /// Build the hand-drawn centreline for a mark, or nil for marks that are not strokes.
     static func stroke(for mark: Mark, index: Int) -> StrokePath? {
-        var size = Float(mark.size ?? 4)
+        var size = mark.size.map { Float($0) } ?? mark.tool?.width ?? 4
         let wobble = Float(mark.wobble ?? 0.9)
         var rng = SeededRandom(seed: mark.seed ?? UInt64(index &* 7919 &+ 17))
 
@@ -53,7 +53,11 @@ enum Geometry {
         case "highlight":
             guard let o = mark.at.flatMap(point), let w = mark.w, let h = mark.h else { return nil }
             let fw = Float(w), fh = Float(h)
-            raw = [Point(o.x, o.y + fh / 2), Point(o.x + fw, o.y + fh / 2)]
+            guard fw.isFinite, fh.isFinite, fw > 0, fh > 0 else { return nil }
+            raw = (0...12).map { step in
+                let t = Float(step) / 12
+                return o + Point(fw * t, fh / 2 - sin(t * .pi) * min(fh * 0.12, 3))
+            }
             size = fh
         case "rect":
             guard let o = mark.at.flatMap(point), let w = mark.w, let h = mark.h else { return nil }
@@ -80,7 +84,7 @@ enum Geometry {
         guard total > 0.01 else { return nil }
         let along = cumulative.map { $0 / total }
 
-        let taper = mark.taper ?? (mark.do != "highlight")
+        let taper = mark.taper ?? (mark.do != "highlight" && mark.tool != .marker)
         let base = size / 2
         let widths = along.map { t -> Float in
             guard taper else { return base }

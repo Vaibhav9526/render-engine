@@ -150,6 +150,29 @@ func runSelfTests() -> Bool {
         check("marksStarting reports each stroke once per window", all.count == 3 && none.isEmpty
               && tl.marksStarting(after: tl.plans[0][0].start, through: 100).count == 2)
     }
+    do {
+        let data = Data("""
+        {"beats":[{"say":"Paper and ink","marks":[
+          {"do":"card","rect":[-5,0,240,180],"board":"dot","tint":"blue","text":"Notes"},
+          {"do":"fill","at":[30,60],"w":80,"h":40,"outline":"#223344","wash":false},
+          {"do":"dot","at":[40,50]},
+          {"do":"highlight","at":[20,30],"w":60,"h":18,"underlay":true,"surface":"sky"},
+          {"do":"line","pts":[[5,5],[80,5]],"tool":"marker"}
+        ]}]}
+        """.utf8)
+        if let scene = try? JSONDecoder().decode(Scene.self, from: data) {
+            let compiled = CompiledScene(scene)
+            let marks = scene.beats[0].marks
+            check("paper mark options decode from scene JSON",
+                  marks[0].board == .dot && marks[0].tint == .blue && marks[1].wash == false
+                  && marks[3].underlay == true && marks[3].surface == .sky && marks[4].tool == .marker)
+            check("paper timeline uses guarded card bounds, dot centers and effect durations",
+                  compiled.centers[0][0] == Point(122, 92) && compiled.centers[0][1] == Point(70, 80)
+                  && compiled.centers[0][2] == Point(40, 50) && Array(compiled.naturals[0].prefix(4)) == [0.45, 0.53, 0.25, 0.35])
+        } else {
+            check("paper mark options decode from scene JSON", false)
+        }
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }
