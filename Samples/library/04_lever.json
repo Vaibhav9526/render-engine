@@ -1,0 +1,45 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "A lever is a rigid bar that turns around a fixed point called the fulcrum.",
+      "marks": [
+        { "do": "text", "at": [80, 70], "text": "How a lever works", "size": 52, "color": "#1b1b22" },
+        { "do": "underline", "pts": [[80, 134], [740, 138]], "size": 5, "color": "#e4572e" },
+        { "do": "line", "pts": [[200, 440], [1240, 440]], "size": 14, "color": "#1b1b22" },
+        { "do": "line", "pts": [[650, 640], [720, 456]], "size": 6, "color": "#1b1b22" },
+        { "do": "line", "pts": [[720, 456], [790, 640]], "size": 6, "color": "#1b1b22" },
+        { "do": "line", "pts": [[620, 640], [820, 640]], "size": 6, "color": "#1b1b22" },
+        { "do": "text", "at": [840, 600], "text": "Fulcrum", "size": 30, "color": "#2d6cdf" }
+      ]
+    },
+    {
+      "say": "Push down on the long side, and a small force can lift a very heavy load.",
+      "marks": [
+        { "do": "arrow", "pts": [[1180, 300], [1180, 420]], "size": 6, "color": "#e4572e", "atWord": 0 },
+        { "do": "text", "at": [1100, 250], "text": "Small push", "size": 32, "color": "#e4572e", "atWord": 0 },
+        { "do": "rect", "at": [190, 360], "w": 100, "h": 80, "size": 4, "color": "#1b1b22", "atWord": 12 },
+        { "do": "text", "at": [170, 300], "text": "Heavy load", "size": 30, "color": "#1b1b22", "atWord": 12 }
+      ]
+    },
+    {
+      "say": "The farther your push is from the fulcrum, the less force you need to move the load.",
+      "marks": [
+        { "do": "highlight", "at": [740, 420], "w": 500, "h": 40, "color": "#FFE066", "atWord": 2 },
+        { "do": "text", "at": [860, 470], "text": "Long arm", "size": 28, "color": "#2d6cdf", "atWord": 2 },
+        { "do": "text", "at": [240, 470], "text": "Short arm", "size": 28, "color": "#2d6cdf", "atWord": 9 }
+      ]
+    },
+    {
+      "say": "You will find levers in a seesaw, a wheelbarrow, and a bottle opener.",
+      "marks": [
+        { "do": "text", "at": [120, 740], "text": "Seesaw", "size": 36, "color": "#2d6cdf", "atWord": 6 },
+        { "do": "underline", "pts": [[120, 790], [250, 792]], "size": 4, "color": "#2d6cdf", "atWord": 6 },
+        { "do": "text", "at": [470, 740], "text": "Wheelbarrow", "size": 36, "color": "#2a9d6f", "atWord": 8 },
+        { "do": "underline", "pts": [[470, 790], [660, 792]], "size": 4, "color": "#2a9d6f", "atWord": 8 },
+        { "do": "text", "at": [880, 740], "text": "Bottle opener", "size": 36, "color": "#e4572e", "atWord": 11 },
+        { "do": "underline", "pts": [[880, 790], [1110, 792]], "size": 4, "color": "#e4572e", "atWord": 11 }
+      ]
+    }
+  ]
+}

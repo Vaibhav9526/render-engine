@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.ore.clicky-oss</string>
+    <key>CFBundleName</key>
+    <string>Clicky OSS</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Clicky uses the microphone for push-to-talk.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Clicky uses screen capture to answer questions about your screen.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Clicky can use Speech Recognition to transcribe push-to-talk audio.</string>
+</dict>
+</plist>

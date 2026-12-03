@@ -1,0 +1,37 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "Every web page starts with a request from your browser to a server somewhere on the internet.",
+      "marks": [
+        { "do": "text", "at": [80, 70], "text": "How a web page loads", "size": 48, "color": "#1b1b22" },
+        { "do": "text", "at": [80, 200], "text": "Your browser", "size": 34, "color": "#2d6cdf" },
+        { "do": "rect", "at": [80, 250], "w": 340, "h": 380, "size": 4, "color": "#2d6cdf" },
+        { "do": "text", "at": [1020, 200], "text": "Web server", "size": 34, "color": "#2a9d6f" },
+        { "do": "rect", "at": [1020, 250], "w": 340, "h": 380, "size": 4, "color": "#2a9d6f" },
+        { "do": "text", "at": [1020, 660], "text": "Stores index.html", "size": 28, "color": "#2a9d6f" }
+      ]
+    },
+    {
+      "say": "Your browser sends a request asking for the page address, called a URL.",
+      "marks": [
+        { "do": "arrow", "pts": [[440, 340], [1000, 340]], "size": 6, "color": "#2d6cdf", "atWord": 2 },
+        { "do": "text", "at": [470, 296], "text": "GET /index.html", "size": 28, "color": "#2d6cdf", "atWord": 4 }
+      ]
+    },
+    {
+      "say": "The server finds the file and sends back a response with a status code and the content.",
+      "marks": [
+        { "do": "arrow", "pts": [[1000, 460], [440, 460]], "size": 6, "color": "#2a9d6f", "atWord": 6 },
+        { "do": "text", "at": [470, 490], "text": "200 OK plus HTML", "size": 28, "color": "#2a9d6f", "atWord": 6 }
+      ]
+    },
+    {
+      "say": "Your browser reads that HTML, loads the images and styles, and then draws the page for you.",
+      "marks": [
+        { "do": "highlight", "at": [70, 644], "w": 360, "h": 56, "color": "#FFE066", "atWord": 12 },
+        { "do": "text", "at": [80, 660], "text": "Page appears on screen", "size": 28, "color": "#1b1b22", "atWord": 12 }
+      ]
+    }
+  ]
+}

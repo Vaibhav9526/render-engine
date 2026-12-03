@@ -93,6 +93,12 @@ enum Shaders {
     }
 
     fragment float4 cursor_fragment(CursorOut in [[stage_in]], constant CursorU& u [[buffer(0)]]) {
+        if (u.pad.x > 0.5) {
+            // Follower dot: a soft disc centred on the tip.
+            float d = length(in.local) - 5.0;
+            float a = (1.0 - smoothstep(-0.5, 0.5, d)) * 0.9 + (1.0 - smoothstep(0.0, 9.0, max(d, 0.0))) * 0.25;
+            return float4(u.color.rgb * a, a) * u.alpha;
+        }
         const float2 a = float2(0.0, 0.0), b = float2(0.0, 25.0), c = float2(17.0, 18.0);
         float d = sd_triangle(in.local, a, b, c);
         float fill = 1.0 - smoothstep(-0.5, 0.5, d);
@@ -103,39 +109,6 @@ enum Shaders {
         r = float4(float3(1.0) * keyline, keyline) + r * (1.0 - keyline);
         r = float4(u.color.rgb * fill, fill) + r * (1.0 - fill);
         return r * u.alpha;
-    }
-
-    // ---- 3D parts --------------------------------------------------------------------------------
-
-    struct U3 { float4x4 mvp; float4x4 model; float4 color; float4 light; float4 eye; };
-    struct O3 { float4 position [[position]]; float3 n; float3 wp; };
-
-    vertex O3 v3(uint vid [[vertex_id]], const device float* verts [[buffer(0)]], constant U3& u [[buffer(1)]]) {
-        float3 p = float3(verts[vid * 6 + 0], verts[vid * 6 + 1], verts[vid * 6 + 2]);
-        float3 n = float3(verts[vid * 6 + 3], verts[vid * 6 + 4], verts[vid * 6 + 5]);
-        O3 o;
-        o.position = u.mvp * float4(p, 1.0);
-        o.n = (u.model * float4(n, 0.0)).xyz;
-        o.wp = (u.model * float4(p, 1.0)).xyz;
-        return o;
-    }
-
-    fragment float4 f3(O3 in [[stage_in]], constant U3& u [[buffer(1)]]) {
-        float3 n = normalize(in.n);
-        float3 l = normalize(u.light.xyz);
-        float3 v = normalize(u.eye.xyz - in.wp);
-        float ndl = dot(n, l);
-        float diffuse = max(ndl, 0.0);
-        float hemi = 0.5 + 0.5 * n.y;
-        float3 base = u.color.rgb;
-        float3 ambient = mix(base * 0.35, base * 0.60 + float3(0.05, 0.06, 0.09), hemi);
-        float3 h = normalize(l + v);
-        float spec = pow(max(dot(n, h), 0.0), 48.0) * 0.35;
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.18;
-        float3 c = ambient + base * diffuse * 0.75 + spec + rim;
-        c = c / (1.0 + 0.15 * c);
-        float a = u.color.a;
-        return float4(c * a, a);
     }
     """
 }
