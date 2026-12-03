@@ -18,20 +18,25 @@ public final class StageRenderer {
     private let height: Int
     private var sampleTarget: MTLTexture?
 
-    public init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+    public convenience init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+        guard let device, let queue = device.makeCommandQueue() else { throw StageError("Metal is unavailable") }
+        try self.init(scene: scene, queue: queue)
+    }
+
+    init(scene: StageScene, queue: MTLCommandQueue) throws {
         let width = scene.width ?? 800
         let height = scene.height ?? 600
         guard (1...2048).contains(width), (1...2048).contains(height) else {
             throw StageError("3D canvas width and height must be within 1...2048")
         }
-        guard let device, let commandQueue = device.makeCommandQueue() else { throw StageError("Metal is unavailable") }
+        let device = queue.device
         self.device = device
-        self.commandQueue = commandQueue
+        self.commandQueue = queue
         self.width = width
         self.height = height
         stage = try StudioStage(scene: scene, device: device)
         studio = try StudioRenderer(device: device)
-        try studio.prepare(on: commandQueue)
+        try studio.prepare(on: queue)
     }
 
     /// Screen anchors in top-left canvas points, omitting parts that have yet

@@ -41,12 +41,12 @@ enum InkShaders {
         return float2(mix(s.ta, s.tb, t), 1.0 - cov);
     }
 
-    struct CompU { float4 rect; float2 viewSize; float2 pad0; float4 color; float progress; float soft; float2 pad1; };
+    struct CompU { float4 rect; float2 viewSize; float2 offset; float4 color; float progress; float soft; float2 pad1; };
     struct CompOut { float4 position [[position]]; float2 uv; };
 
     vertex CompOut comp_vertex(uint vid [[vertex_id]], constant CompU& u [[buffer(0)]]) {
         float2 c = float2(vid & 1u, (vid >> 1u) & 1u);
-        float2 p = u.rect.xy + c * u.rect.zw;
+        float2 p = u.rect.xy + c * u.rect.zw - u.offset;
         CompOut o;
         o.position = float4(p.x / u.viewSize.x * 2.0 - 1.0, 1.0 - p.y / u.viewSize.y * 2.0, 0.0, 1.0);
         o.uv = c;
@@ -78,9 +78,10 @@ enum InkShaders {
         return float4(alpha * runner.color.rgb + (1 - alpha) * halo, alpha + halo * (1 - alpha));
     }
 
-    fragment float4 ink_backdrop(CompOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
+    fragment float4 ink_backdrop(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]],
+                                 texture2d<float> image [[texture(0)]]) {
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
-        return image.sample(linear, in.uv);
+        return image.sample(linear, in.uv) * u.progress;
     }
 
     """

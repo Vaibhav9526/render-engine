@@ -17,6 +17,10 @@ public struct Mark: Codable, Equatable {
     public var color: String?
     public var tint: String?
     public var board: String?
+    /// "window" for a window card or "handwritten" for a 3D label.
+    public var style: String?
+    /// Names a window card or associates a mark with that card.
+    public var cardID: String?
     public var tool: String?
     public var font: String?
     public var alpha: Double?
