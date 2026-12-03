@@ -181,10 +181,10 @@ func agentTests() {
           })
     let prompt = AgentPrompt.instructions(canvas: canvas)
     check("prompt requests say-first concise beats and omits word pins",
-          prompt.contains("8–12 JSON Lines") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
+          prompt.contains("8–12 JSON Lines at most") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
           && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
     check("prompt narrates one part per beat in a warm tone, uses 3D selectively, and grounds screen targets",
-          prompt.contains("one part per beat") && prompt.contains("always speak while sketching")
+          prompt.contains("describes the part being shown in that beat")
           && prompt.contains("cheerful, warm, playful, light") && prompt.contains("only when asked for 3D or")
           && prompt.contains("point to or ring the real thing") && prompt.contains("cropped image"))
     check("spatial context and its attachment label accompany the original question",
@@ -399,6 +399,13 @@ func appTests() {
     check("the reference icon and both mascot poses load from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
 }
 
+func modePromptTests() {
+    let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
+    check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
+    check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
+    check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
+}
+
 func cropPromptTests() {
     let withCrop = AgentPrompt.user(question: "What is this?", displays: [], spatialContext: "hover at (10, 20)", cropImages: 1)
     check("with a crop and no screens the prompt names the crop", withCrop.contains("crop of the region the person pointed at") && withCrop.contains("hover at (10, 20)"))
@@ -414,6 +421,7 @@ case "selftest":
     sayQueueTests()
     spatialTests()
     cropPromptTests()
+    modePromptTests()
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }
