@@ -64,6 +64,11 @@ public final class CompiledScene {
                 continue
             }
             switch mark.do {
+            case "point":
+                rowPaths.append(nil)
+                rowNat.append(0.25)
+                rowAdv.append(0.06)
+                rowCenters.append(mark.at.flatMap(Geometry.point))
             case "text":
                 rowPaths.append(nil)
                 rowNat.append(0.4 + 0.015 * letters)
@@ -112,6 +117,8 @@ public final class Renderer {
     public let device: MTLDevice
     public let queue: MTLCommandQueue
     public let timeline: Timeline
+    // The live overlay presents its guide separately so it can cross display boundaries.
+    var rendersTimelineCursor = true
     /// Shift applied to every scene coordinate, in points (used to centre a fixed canvas on a screen).
     public var offset = SIMD2<Float>(0, 0)
 
@@ -510,7 +517,7 @@ public final class Renderer {
                 }
             }
         }
-        drawCursor(enc: enc, viewSize: viewSize, time: time)
+        if rendersTimelineCursor { drawCursor(enc: enc, viewSize: viewSize, time: time) }
         enc.endEncoding()
         if let pick { StudioPicking.encode(pick, candidates: pickCandidates, into: cb) }
         return cb
@@ -547,19 +554,24 @@ public final class Renderer {
             let w0 = (1 - e) * (1 - e), w1 = 2 * (1 - e) * e, w2 = e * e
             return a * w0 + ctrl * w1 + b * w2
         case .drawing(let p):
-            if let path = compiled.paths[c.beat][c.mark] {
-                let f = Float(p)
-                let idx = path.along.firstIndex(where: { $0 >= f }) ?? (path.points.count - 1)
-                return path.points[idx]
-            }
-            // Text has no centreline: the pen sweeps left to right along the baseline.
-            if c.beat < prepared.count, c.mark < prepared[c.beat].count, case .map(_, let r, _)? = prepared[c.beat][c.mark] {
-                return Point(r.x + Float(p) * r.z, r.y + r.w * 0.65)
-            }
-            return c.leg.to
+            return inkPosition(c, progress: p)
         case .resting:
             return c.leg.to
         }
+    }
+
+    func inkPosition(_ cursor: CursorState, progress: Double) -> Point {
+        if let path = compiled.paths[cursor.beat][cursor.mark] {
+            let fraction = Float(progress)
+            let index = path.along.firstIndex(where: { $0 >= fraction }) ?? (path.points.count - 1)
+            return path.points[index]
+        }
+        // Text has no centreline: the pen sweeps left to right along the baseline.
+        if cursor.beat < prepared.count, cursor.mark < prepared[cursor.beat].count,
+           case .map(_, let rect, _)? = prepared[cursor.beat][cursor.mark] {
+            return Point(rect.x + Float(progress) * rect.z, rect.y + rect.w * 0.65)
+        }
+        return cursor.leg.to
     }
 
     private func drawCursor(enc: MTLRenderCommandEncoder, viewSize: Point, time: Double) {

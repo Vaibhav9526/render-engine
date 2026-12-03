@@ -1,4 +1,5 @@
 import Foundation
+import ORECursor
 import simd
 
 /// A scene is a list of narration beats. Each beat owns the marks drawn while it is spoken.
@@ -40,6 +41,8 @@ public struct Mark: Codable {
     public var `do`: String
     public var pts: [[Double]]?
     public var at: [Double]?
+    /// For a point in a numbered screenshot. Ordinary marks use canvas coordinates in `at`.
+    public var screenPoint: ScreenPointTag?
     public var r: Double?
     public var rx: Double?
     public var ry: Double?

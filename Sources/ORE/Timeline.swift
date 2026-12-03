@@ -1,4 +1,5 @@
 import Foundation
+import ORECursor
 import QuartzCore
 import simd
 
@@ -44,6 +45,11 @@ public struct PacingConfig {
     public var flightCap = 0.55
 
     public init() {}
+
+    public func flightHold(distance: Float?) -> Double {
+        GuideFlight.inkHold(distance: distance.map(Double.init), first: firstFlightHold, threshold: Double(shortMove),
+                            base: flightBase, perPoint: flightPerUnit, cap: flightCap)
+    }
 }
 
 /// One cursor trip: it leaves `from` at `depart`, and ink may start once it lands at `arrive`.
@@ -238,12 +244,7 @@ public final class Timeline {
         var holds: [Double] = []
         for k in pending {
             guard let c = center(i, k) else { holds.append(0); continue }
-            if let p = pos {
-                let d = simd_distance(p, c)
-                holds.append(d < pacing.shortMove ? 0 : min(pacing.flightCap, pacing.flightBase + Double(d) * pacing.flightPerUnit))
-            } else {
-                holds.append(pacing.firstFlightHold)
-            }
+            holds.append(pacing.flightHold(distance: pos.map { simd_distance($0, c) }))
             pos = c
         }
         let available = max(end - cursor - holds.reduce(0, +), 0.05)
@@ -274,6 +275,29 @@ public final class Timeline {
     private func center(_ i: Int, _ k: Int) -> Point? {
         guard i < centers.count, k < centers[i].count else { return nil }
         return centers[i][k]
+    }
+
+    struct GuideStop {
+        let id: SIMD2<Int>
+        let destination: Point
+        let label: String?
+    }
+
+    /// Include already-due stops if a word retimed them across a display refresh.
+    func guideStops(through time: Double, excluding submitted: Set<SIMD2<Int>>) -> [GuideStop] {
+        var stops: [GuideStop] = []
+        for beat in plans.indices {
+            for mark in plans[beat].indices {
+                let id = SIMD2(beat, mark)
+                let source = scene.beats[beat].marks[mark]
+                guard source.do == "point", !submitted.contains(id),
+                      (legs[beat][mark]?.depart ?? plans[beat][mark].start) <= time,
+                      let destination = center(beat, mark) else { continue }
+                let label = source.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+                stops.append(GuideStop(id: id, destination: destination, label: label))
+            }
+        }
+        return stops
     }
 
     /// Where the cursor stands just before mark `k` of beat `i`: the last earlier mark that has a centre.
@@ -319,6 +343,9 @@ public final class Timeline {
             for k in plans[i].indices where !plans[i][k].started {
                 plans[i][k].start = cursor
                 plans[i][k].duration = max(plans[i][k].natural * 0.5, 0.04)
+                if let destination = center(i, k) {
+                    legs[i][k] = CursorLeg(from: destination, to: destination, depart: cursor, arrive: cursor)
+                }
                 cursor += plans[i][k].duration + 0.05
             }
         }

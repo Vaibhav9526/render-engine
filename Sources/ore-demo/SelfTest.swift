@@ -3,6 +3,7 @@ import Metal
 import AVFoundation
 import AppKit
 import ORE
+import ORECursor
 import simd
 
 private func scene(words: Int, marks: Int) -> Scene {
@@ -248,6 +249,9 @@ func runSelfTests() -> Bool {
     }
     do {
         // The Paste button must work without relying on any keyboard shortcut. A private pasteboard keeps the real clipboard untouched.
+        let originalService = KeyStore.service
+        KeyStore.service = "dev.ore.selftest.settings.\(UUID().uuidString)"
+        defer { KeyStore.service = originalService }
         _ = NSApplication.shared
         let panel = SettingsPanel()
         let pb = NSPasteboard(name: NSPasteboard.Name("dev.ore.selftest.\(UUID().uuidString)"))
@@ -525,6 +529,69 @@ func runSelfTests() -> Bool {
               ex.count == 3 && ex[0].do == "dot" && ex[0].alpha == 0 && ex[1].do == "fill" && ex[1].color == "#E5483C" && ex[2].do == "text" && ex[2].text == "kick step 9" && ex[2].color == "#FFFFFF")
         let tag = ex[1].rect ?? []
         check("the tag sits beside the target and is wide enough for its text", tag.count == 4 && tag[0] > 200 && tag[1] > 200 && tag[2] > 60)
+    }
+    do {
+        let flight = GuideFlight(from: .zero, to: CGPoint(x: 800, y: 0))
+        let midpoint = flight.pose(at: 0.5)
+        check("guide cubic preserves the raised MIT arc, midpoint scale pulse, and end positions",
+              flight.duration == 1 && abs(flight.control1.y - 160 / 3.0) < 1e-9
+              && abs(flight.control2.y - 160 / 3.0) < 1e-9
+              && midpoint.position == CGPoint(x: 400, y: 40) && midpoint.scale == 1.3
+              && flight.pose(at: -1).position == .zero && flight.pose(at: 2).position == CGPoint(x: 800, y: 0))
+        let early = flight.pose(at: 0.25)
+        check("guide flight clamps duration and applies smoothstep before sampling the cubic",
+              GuideFlight(from: .zero, to: CGPoint(x: 10, y: 0)).duration == 0.6
+              && GuideFlight(from: .zero, to: CGPoint(x: 2_000, y: 0)).duration == 1.4
+              && abs(early.position.x - 125) < 1e-9)
+        check("guide follows down-right, lands at +8,+12, and only cancels a return beyond 100",
+              GuideFlight.follow(near: .zero) == CGPoint(x: 35, y: -25)
+              && GuideFlight.landing(near: .zero) == CGPoint(x: 8, y: -12)
+              && !GuideFlight.shouldCancelReturn(from: .zero, to: CGPoint(x: 60, y: 80))
+              && GuideFlight.shouldCancelReturn(from: .zero, to: CGPoint(x: 61, y: 80)))
+        var spring = GuideSpring(position: .zero, rate: 22)
+        let target = CGPoint(x: 100, y: -10)
+        spring.step(toward: target, elapsed: 1 / 60)
+        let first = spring.position
+        spring.step(toward: target, elapsed: 1)
+        check("guide spring follows with lag and converges without overshoot",
+              first.x > 0 && first.x < 100 && spring.position.x > 99.99 && spring.position.x <= 100)
+        let label = GuideLabel("ABé")
+        check("guide label streams graphemes at 30, 45, and 60 ms, holds for 3 s, and fades over 0.5 s",
+              label.presentation(at: 0.029).text.isEmpty && label.presentation(at: 0.035).text == "A"
+              && label.presentation(at: 0.080).text == "AB" && label.presentation(at: 0.140).text == "ABé"
+              && label.presentation(at: 3.135).opacity == 1
+              && abs(label.presentation(at: 3.385).opacity - 0.5) < 1e-9
+              && label.presentation(at: 3.64).opacity == 0)
+    }
+    do {
+        let pacing = PacingConfig()
+        let timeline = Timeline(scene: scene(words: 30, marks: 4), naturalDurations: [[0.4, 0.4, 0.4, 0.4]],
+                                centers: [[Point(0, 0), Point(109, 0), Point(349, 0), Point(1549, 0)]])
+        timeline.beginBeat(0, at: 0)
+        let holds = timeline.flightsDeparting(after: -1, through: 100, minimum: 0.0001)
+        check("timeline gates the first mark for 450 ms, skips moves <110, and caps long holds at 550 ms",
+              holds.count == 3 && zip(holds, [0.45, 0.3, 0.55]).allSatisfy { abs($0 - $1) < 1e-9 }
+              && abs(pacing.flightHold(distance: 110) - (0.2 + 110 / 2400.0)) < 1e-9)
+        let parse = BeatStreamParser(canvas: Point(1280, 720), liveGuidance: true)
+        let raw = #"{"say":"Look here [POINT:1600,500:save button:screen2] then there. [POINT:none]","marks":[]}"#
+        let beat = parse.feed(raw + "\n").first
+        let mapped = beat?.marks.first?.screenPoint
+        let display = CGRect(x: -1440, y: 100, width: 1440, height: 900)
+        let image = CGSize(width: 2880, height: 1800)
+        check("streamed screen tags stay out of speech and preserve the unscaled coordinate and word cue",
+              beat?.say == "Look here then there." && beat?.marks.count == 1 && beat?.marks.first?.atWord == 1
+              && beat?.marks.first?.text == "save button" && mapped?.screen == 2
+              && mapped?.location(in: display, screenshotPixels: image) == CGPoint(x: -640, y: 750))
+        let clamped = ScreenPointTag(x: -9, y: 2500, screen: 2)
+        check("screen tags clamp outside pixels, flip Y, add negative or stacked origins, and reject empty images",
+              clamped.location(in: display, screenshotPixels: image) == CGPoint(x: -1440, y: 100)
+              && clamped.location(in: display, screenshotPixels: .zero) == nil
+              && ScreenPointTag(x: 0, y: 0).location(in: CGRect(x: 20, y: -700, width: 1000, height: 700),
+                                                      screenshotPixels: image) == CGPoint(x: 20, y: 0))
+        let sceneJSON = #"{"beats":[{"say":"Select it [POINT:7,12:settings]","marks":[]}]}"#
+        let fallback = try? SceneValidator.parse(sceneJSON, canvas: Point(1280, 720), liveGuidance: true)
+        check("one-shot fallback preserves named screenshot targets and defaults to screen1",
+              fallback?.beats.first?.say == "Select it" && fallback?.beats.first?.marks.first?.screenPoint?.screen == 1)
     }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0

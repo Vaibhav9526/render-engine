@@ -116,7 +116,8 @@ public final class CodexAppServer {
     // MARK: Asking
 
     /// Start a fresh thread and run one turn, calling `onDelta` for each streamed chunk of text.
-    public func ask(instructions: String, prompt: String, screenshot: URL?, onDelta: @escaping (String) -> Void) async throws {
+    public func ask(instructions: String, prompt: String, screenshot: URL?, otherScreens: [URL] = [],
+                    onDelta: @escaping (String) -> Void) async throws {
         try await start()
         let thread = try await request("thread/start", [
             "model": config.model, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never",
@@ -129,6 +130,7 @@ public final class CodexAppServer {
 
         var input: [[String: Any]] = [["type": "text", "text": prompt]]
         if let shot = screenshot { input.append(["type": "localImage", "path": shot.path]) }
+        input += otherScreens.map { ["type": "localImage", "path": $0.path] }
         _ = try await request("turn/start", ["threadId": threadID, "input": input, "effort": config.reasoningEffort])
 
         let timeout = Task {
@@ -154,8 +156,9 @@ public final class CodexAppServer {
     /// Ask a question; `onBeat` fires on the main queue for each validated beat as soon as its line is complete.
     @discardableResult
     public func askScene(_ question: String, canvas: SIMD2<Float>, screenshot: URL? = nil,
+                         capturedDisplays: String? = nil, otherScreens: [URL] = [],
                          onBeat: @escaping (Beat) -> Void) async throws -> StreamStats {
-        let parser = BeatStreamParser(canvas: canvas)
+        let parser = BeatStreamParser(canvas: canvas, liveGuidance: true)
         let t0 = Date()
         var first: Double?
         var count = 0
@@ -167,7 +170,8 @@ public final class CodexAppServer {
             }
         }
         try await ask(instructions: AgentPrompt.instructions(canvas: canvas, streaming: true),
-                      prompt: AgentPrompt.user(question: question), screenshot: screenshot) { emit(parser.feed($0)) }
+                      prompt: AgentPrompt.user(question: question, capturedDisplays: capturedDisplays),
+                      screenshot: screenshot, otherScreens: otherScreens) { emit(parser.feed($0)) }
         emit(parser.finish())
         guard count > 0 else { throw SceneParseError.empty }
         return StreamStats(timeToFirstBeat: first, total: Date().timeIntervalSince(t0), beats: count)

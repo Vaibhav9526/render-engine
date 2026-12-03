@@ -84,7 +84,16 @@ public enum AgentPrompt {
     Put any "stage3d" in the third beat or later, so the earlier beats are spoken while it is being written; keep its JSON compact (omit fields you do not need).
     """
 
-    public static func user(question: String) -> String {
-        "The user said: \"\(question)\"\nAnswer now."
+    public static func user(question: String, capturedDisplays: String? = nil) -> String {
+        let message = "The user said: \"\(question)\"\nAnswer now."
+        guard let capturedDisplays else { return message }
+        return """
+        \(message)
+        The attached images, in order, are \(capturedDisplays).
+        Draw ordinary marks on the canvas for screen1. To guide the user to real UI on any attached screen, put a
+        [POINT:x,y:short name:screenN] tag inside the beat's "say" string next to the corresponding words.
+        For this tag only, use the listed image's pixel coordinates, measured from its top-left.
+        Use the attached screen number and avoid a duplicate "point" mark for that same stop.
+        """
     }
 }

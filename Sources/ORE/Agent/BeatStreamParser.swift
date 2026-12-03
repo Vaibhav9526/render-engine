@@ -4,9 +4,13 @@ import Foundation
 public final class BeatStreamParser {
     private var buffer = ""
     private let canvas: SIMD2<Float>
+    private let liveGuidance: Bool
     public private(set) var skipped = 0
 
-    public init(canvas: SIMD2<Float>) { self.canvas = canvas }
+    public init(canvas: SIMD2<Float>, liveGuidance: Bool = false) {
+        self.canvas = canvas
+        self.liveGuidance = liveGuidance
+    }
 
     /// Feed a chunk of streamed text; returns every beat completed by it.
     public func feed(_ chunk: String) -> [Beat] {
@@ -36,9 +40,9 @@ public final class BeatStreamParser {
         // Tolerate a model that wraps the beat as {"beats":[...]} on one line.
         if let wrapper = try? JSONDecoder().decode(Scene.self, from: data), !wrapper.beats.isEmpty, wrapper.beats.count >= 1,
            (try? JSONDecoder().decode(Beat.self, from: data)) == nil {
-            return wrapper.beats.compactMap { SceneValidator.clean($0, canvas: canvas) }.first
+            return wrapper.beats.compactMap { SceneValidator.clean($0, canvas: canvas, liveGuidance: liveGuidance) }.first
         }
         guard let beat = try? JSONDecoder().decode(Beat.self, from: data) else { skipped += 1; return nil }
-        return SceneValidator.clean(beat, canvas: canvas)
+        return SceneValidator.clean(beat, canvas: canvas, liveGuidance: liveGuidance)
     }
 }

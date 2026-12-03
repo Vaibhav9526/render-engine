@@ -1,5 +1,6 @@
 import Foundation
 import CoreText
+import ORECursor
 
 public enum SceneParseError: Error, CustomStringConvertible {
     case noJSON
@@ -42,12 +43,12 @@ public enum SceneValidator {
         return nil
     }
 
-    public static func parse(_ text: String, canvas: SIMD2<Float>) throws -> Scene {
+    public static func parse(_ text: String, canvas: SIMD2<Float>, liveGuidance: Bool = false) throws -> Scene {
         guard let json = extractJSON(text) else { throw SceneParseError.noJSON }
         var scene: Scene
         do { scene = try JSONDecoder().decode(Scene.self, from: Data(json.utf8)) } catch { throw SceneParseError.invalid("\(error)") }
         scene.canvas = [Double(canvas.x), Double(canvas.y)]
-        scene.beats = scene.beats.compactMap { clean($0, canvas: canvas, fitCards: false) }
+        scene.beats = scene.beats.compactMap { clean($0, canvas: canvas, fitCards: false, liveGuidance: liveGuidance) }
         guard !scene.beats.isEmpty else { throw SceneParseError.empty }
         scene.beats = fitCardsAcrossBeats(scene.beats, canvas: canvas)
         return scene
@@ -55,16 +56,25 @@ public enum SceneValidator {
 
     /// `fitCards`: shrink cards to content drawn in the same beat. On while streaming (the prompt asks for a card and its
     /// content in one beat); `parse` turns it off and fits across all beats once the whole scene is known.
-    public static func clean(_ beat: Beat, canvas: SIMD2<Float>, fitCards fit: Bool = true) -> Beat? {
-        let say = beat.say.trimmingCharacters(in: .whitespacesAndNewlines)
+    public static func clean(_ beat: Beat, canvas: SIMD2<Float>, fitCards fit: Bool = true,
+                             liveGuidance: Bool = false) -> Beat? {
+        let tagged = ScreenPointTag.extract(from: beat.say)
+        let say = tagged.speech.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !say.isEmpty else { return nil }
         let maxX = Double(canvas.x), maxY = Double(canvas.y)
         func clampPt(_ p: [Double]) -> [Double] {
             p.count >= 2 ? [min(max(p[0], 0), maxX), min(max(p[1], 0), maxY)] : p
         }
         let wordCount = say.split(whereSeparator: { $0.isWhitespace }).count
+        let taggedMarks = tagged.cues.map { cue in
+            var mark = Mark(do: "point")
+            mark.screenPoint = cue.point
+            mark.text = cue.label
+            mark.atWord = cue.word
+            return mark
+        }
         var marks: [Mark] = []
-        for var m in beat.marks where kinds.contains(m.do) {
+        for var m in beat.marks + taggedMarks where kinds.contains(m.do) {
             m.pts = m.pts?.map(clampPt).filter { $0.count == 2 }
             m.at = m.at.map(clampPt)
             if m.pts != nil, (m.pts?.count ?? 0) < 2 { continue }
@@ -83,13 +93,20 @@ public enum SceneValidator {
             m.size = m.size.map { min(max($0, 1), 80) }
             switch m.do {
             case "text": if (m.text ?? "").isEmpty || m.at == nil { continue }
-            case "circle", "ellipse", "rect", "highlight", "point": if m.at == nil { continue }
+            case "circle", "ellipse", "rect", "highlight": if m.at == nil { continue }
+            case "point":
+                if m.screenPoint == nil && (m.at?.count ?? 0) != 2 { continue }
             case "stage3d": if m.rect == nil || (m.parts ?? []).isEmpty { continue }
             default: break
             }
             marks.append(m)
         }
-        let repaired = snapArrows(expandPoints(marks))
+        let drawable = liveGuidance ? marks.flatMap { mark -> [Mark] in
+            guard mark.do == "point", mark.screenPoint == nil,
+                  mark.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false else { return [mark] }
+            return [mark] + expandPoints([mark]).dropFirst()
+        } : expandPoints(marks)
+        let repaired = snapArrows(drawable)
         return Beat(say: say, marks: fit ? fitCards(repaired, canvas: canvas) : repaired)
     }
 
@@ -144,7 +161,7 @@ public enum SceneValidator {
             return (dx * dx + dy * dy).squareRoot()
         }
         let targets: [(Int, (Double, Double, Double, Double))] = marks.enumerated().compactMap { i, m in
-            guard ["text", "circle", "ellipse", "rect", "dot", "highlight"].contains(m.do), let e = extent(m) else { return nil }
+            guard ["text", "circle", "ellipse", "rect", "dot", "highlight", "point"].contains(m.do), let e = extent(m) else { return nil }
             return (i, e)
         }
         for (i, m) in marks.enumerated() where m.do == "arrow" {

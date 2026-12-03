@@ -1,5 +1,6 @@
 import AppKit
 import Metal
+import ORECursor
 
 /// The whole loop: hold the chord, speak, release; the answer is drawn and narrated on the overlay.
 public final class Assistant {
@@ -21,7 +22,9 @@ public final class Assistant {
     private var talkItem: NSMenuItem?
     private let hotkey = PushToTalk()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private var screenshot: URL?
+    private lazy var guide = GuidingCursorWindow()
+    private var captureTask: Task<CapturedScreens?, Never>?
+    private var drawingScreen: NSScreen?
     private var generation = 0
     public private(set) var state: State = .idle {
         didSet {
@@ -35,10 +38,10 @@ public final class Assistant {
             }
             talkItem?.title = state == .listening ? "Stop listening" : "Start listening"
             switch state {
-            case .idle: notch?.setState(.idle)
-            case .listening: notch?.setState(.listening)
-            case .thinking: notch?.setState(.thinking)
-            case .speaking: notch?.setState(.speaking)
+            case .idle: notch?.setState(.idle); guide.activity = .idle
+            case .listening: notch?.setState(.listening); guide.activity = .listening
+            case .thinking: notch?.setState(.thinking); guide.activity = .thinking
+            case .speaking: notch?.setState(.speaking); guide.activity = .speaking
             }
         }
     }
@@ -74,6 +77,7 @@ public final class Assistant {
         hotkey.start()
         notch = NSScreen.main.map { NotchSurface(screen: $0) }
         noticeWindow = NSScreen.main.map { CaptionWindow(screen: $0) }
+        guide.show()
         // First run: permissions first, then the key.
         if PermissionState.current().allGranted {
             if ElevenLabsConfig.load() == nil { settings.show() }
@@ -111,8 +115,6 @@ public final class Assistant {
         return SystemSpeech(clock: clock)   // no key: fall back to the local voice
     }
 
-    private var screenSize: CGSize { NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900) }
-
     private func pressed() {
         guard ElevenLabsConfig.load() != nil else {
             // No key yet: listening would only fail at transcription, so open Settings instead.
@@ -124,6 +126,8 @@ public final class Assistant {
         generation += 1
         playback?.stop()
         playback = nil
+        guide.reset()
+        captureTask?.cancel()
 
         state = .listening
         sounds.play(.listenStart)
@@ -131,13 +135,12 @@ public final class Assistant {
         levelTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.notch?.setLevel(self.mic.level)
+            self.guide.audioLevel = self.mic.level
         }
-        let shot = FileManager.default.temporaryDirectory.appendingPathComponent("ore-screen-\(UUID().uuidString).png")
-        screenshot = nil
-        let width = Int(screenSize.width)
-        DispatchQueue.global().async { [weak self] in
-            // Grab the screen as it was when the user started talking.
-            if (try? ScreenCapture.capture(width: width, to: shot)) != nil { DispatchQueue.main.async { self?.screenshot = shot } }
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        drawingScreen = screen
+        captureTask = screen.map { screen in
+            Task { @MainActor in try? await ScreenCapture.captureScreens(startingWith: screen) }
         }
         do { try mic.start() } catch { fail("microphone: \(error)") }
     }
@@ -148,19 +151,26 @@ public final class Assistant {
         levelTimer?.invalidate()
         levelTimer = nil
         sounds.play(.listenStop)
-        guard mic.recordedSeconds > 0.4 else { state = .idle; return }
+        let capture = captureTask
+        captureTask = nil
+        guard mic.recordedSeconds > 0.4, let screen = drawingScreen else {
+            capture?.cancel()
+            state = .idle
+            return
+        }
         state = .thinking
         let mine = generation
-        let canvas = SIMD2<Float>(Float(screenSize.width), Float(screenSize.height))
-        let shot = screenshot
         Task { @MainActor in
             do {
                 guard let config = ElevenLabsConfig.load() else { throw EngineError("no ElevenLabs key: open Settings") }
                 let question = try await ElevenLabsTranscriber(config: config).transcribe(wav: wav)
                 print("You: \(question)")
-                guard !question.isEmpty else { state = .idle; return }
-                try await answer(question, canvas: canvas, screenshot: shot, generation: mine)
+                guard !question.isEmpty else { capture?.cancel(); state = .idle; return }
+                let captured = await capture?.value
+                guard generation == mine else { return }
+                try await answer(question, screen: screen, captured: captured, generation: mine)
             } catch {
+                capture?.cancel()
                 fail("\(error)")
             }
         }
@@ -168,11 +178,20 @@ public final class Assistant {
 
     /// Stream the answer: the first beat is drawn and spoken while the model is still writing the rest.
     @MainActor
-    private func answer(_ question: String, canvas: SIMD2<Float>, screenshot: URL?, generation mine: Int) async throws {
-        guard let screen = NSScreen.main else { throw EngineError("no screen") }
+    private func answer(_ question: String, screen: NSScreen, captured: CapturedScreens?, generation mine: Int) async throws {
+        let size = screen.frame.size
+        let canvas = SIMD2<Float>(Float(size.width), Float(size.height))
+        let screenshot = captured?.images.first?.url
+        let others = captured?.images.dropFirst().map(\.url) ?? []
+        let displays = captured?.promptDescription
         let live = try LivePlayback(device: device, screen: screen, canvas: canvas, clock: clock, speech: speechProvider(), sounds: sounds)
+        live.persistentGuide = guide
+        live.capturedScreens = captured
         live.onNotice = { [weak self] message in self?.showNotice(message) }
-        live.onWord = { [weak self] word in self?.notch?.speakWord(word) }
+        live.onWord = { [weak self] word in
+            self?.notch?.speakWord(word)
+            self?.guide.spokenWord = word
+        }
         live.onFinish = { [weak self] in
             guard let self, self.generation == mine else { return }
             self.playback?.hideOverlay()
@@ -182,7 +201,8 @@ public final class Assistant {
         if let shot = screenshot { live.setBackdrop(Backdrop(imageURL: shot, canvas: canvas)) }
         playback = live
         do {
-            let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot) { [weak self] beat in
+            let stats = try await server.askScene(question, canvas: canvas, screenshot: screenshot,
+                                                  capturedDisplays: displays, otherScreens: others) { [weak self] beat in
                 guard let self, self.generation == mine else { return }
                 if live.beatCount == 0 { self.state = .speaking }
                 live.append(beat)
@@ -193,7 +213,8 @@ public final class Assistant {
         } catch where live.beatCount == 0 && generation == mine {
             // Streaming failed before anything was drawn: fall back to the one-shot path.
             FileHandle.standardError.write(Data("streaming failed (\(error)); falling back to one-shot\n".utf8))
-            let scene = try await agent.scene(for: question, canvas: canvas, screenshot: screenshot)
+            let scene = try await agent.scene(for: question, canvas: canvas, screenshot: screenshot,
+                                              capturedDisplays: displays, otherScreens: others, liveGuidance: true)
             guard generation == mine else { return }
             state = .speaking
             for beat in scene.beats { live.append(beat) }

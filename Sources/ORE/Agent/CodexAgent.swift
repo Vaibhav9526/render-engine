@@ -53,19 +53,20 @@ public final class CodexAgent {
 
     public func cancel() { process?.terminate() }
 
-    public func arguments(prompt: String, screenshot: URL?) -> [String] {
+    public func arguments(prompt: String, screenshot: URL?, otherScreens: [URL] = []) -> [String] {
         var args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
                     "--sandbox", "read-only", "-m", config.model, "-c", "model_reasoning_effort=\"\(config.reasoningEffort)\""]
         if let shot = screenshot { args += ["-i", shot.path] }
+        for shot in otherScreens { args += ["-i", shot.path] }
         args.append(prompt)
         return args
     }
 
     /// Run Codex once and return the model's final message text.
-    public func complete(prompt: String, screenshot: URL?) async throws -> String {
+    public func complete(prompt: String, screenshot: URL?, otherScreens: [URL] = []) async throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: config.executable)
-        p.arguments = arguments(prompt: prompt, screenshot: screenshot)
+        p.arguments = arguments(prompt: prompt, screenshot: screenshot, otherScreens: otherScreens)
         p.currentDirectoryURL = FileManager.default.temporaryDirectory
         let out = Pipe()
         p.standardOutput = out
@@ -90,13 +91,15 @@ public final class CodexAgent {
     }
 
     /// Ask a question and return a validated scene. Retries once, telling the model what was wrong.
-    public func scene(for question: String, canvas: SIMD2<Float>, screenshot: URL? = nil) async throws -> Scene {
-        let base = AgentPrompt.instructions(canvas: canvas) + "\n\n" + AgentPrompt.user(question: question)
-        let first = try await complete(prompt: base, screenshot: screenshot)
-        do { return try SceneValidator.parse(first, canvas: canvas) } catch let e as SceneParseError {
+    public func scene(for question: String, canvas: SIMD2<Float>, screenshot: URL? = nil,
+                      capturedDisplays: String? = nil, otherScreens: [URL] = [], liveGuidance: Bool = false) async throws -> Scene {
+        let base = AgentPrompt.instructions(canvas: canvas) + "\n\n"
+            + AgentPrompt.user(question: question, capturedDisplays: capturedDisplays)
+        let first = try await complete(prompt: base, screenshot: screenshot, otherScreens: otherScreens)
+        do { return try SceneValidator.parse(first, canvas: canvas, liveGuidance: liveGuidance) } catch let e as SceneParseError {
             let retry = base + "\n\nYour previous reply was rejected: \(e). Reply with only the corrected JSON object."
-            let second = try await complete(prompt: retry, screenshot: screenshot)
-            return try SceneValidator.parse(second, canvas: canvas)
+            let second = try await complete(prompt: retry, screenshot: screenshot, otherScreens: otherScreens)
+            return try SceneValidator.parse(second, canvas: canvas, liveGuidance: liveGuidance)
         }
     }
 }

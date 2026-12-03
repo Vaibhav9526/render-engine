@@ -1,5 +1,6 @@
 import AppKit
 import Metal
+import ORECursor
 
 /// Plays a scene whose beats arrive over time: the overlay appears with the first beat and later beats are
 /// compiled, prepared and queued behind it while it is already speaking and drawing.
@@ -14,6 +15,9 @@ public final class LivePlayback {
     private let overlay: OverlayWindow
     private let director: Director
     private let caption: CaptionWindow?
+    var persistentGuide: GuidingCursorWindow?
+    var capturedScreens: CapturedScreens?
+    private lazy var guide = persistentGuide ?? GuidingCursorWindow()
     private var started = false
     public private(set) var beatCount = 0
     /// Fires with each word as it is spoken (drives the mascot's mouth).
@@ -48,18 +52,36 @@ public final class LivePlayback {
         director.onFinish = { [weak self] in
             self?.sounds?.play(.done)
             self?.caption?.hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self?.onFinish?() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self else { return }
+                if self.persistentGuide != nil || !self.started {
+                    self.onFinish?()
+                } else {
+                    self.guide.whenIdle { [weak self] in self?.onFinish?() }
+                }
+            }
         }
     }
 
     /// Queue one beat. The first call also puts the overlay on screen and starts speaking.
     public func append(_ beat: Beat) {
+        var beat = beat
+        beat.marks = beat.marks.compactMap { mark in
+            guard mark.do == "point", let tag = mark.screenPoint else { return mark }
+            guard let point = capturedScreens?.location(of: tag) else { return nil }
+            let frame = overlay.panel.frame
+            var mapped = mark
+            mapped.at = [point.x - frame.minX - Double(renderer.offset.x), frame.maxY - point.y - Double(renderer.offset.y)]
+            return mapped
+        }
         let (naturals, advances, centers) = compiled.append(beat)
         director.appendBeat(beat, naturals: naturals, advances: advances, centers: centers)
         beatCount += 1
         if !started {
             started = true
             overlay.origin = 0
+            overlay.guide = guide
+            guide.show()
             overlay.show()
             director.start()
         }
@@ -78,10 +100,15 @@ public final class LivePlayback {
         director.stop()
         caption?.hide()
         overlay.hide()
+        if started {
+            if let persistentGuide { persistentGuide.reset() } else { guide.hide() }
+        }
+        started = false
     }
 
     public func hideOverlay() {
         caption?.hide()
         overlay.hide()
+        if started && persistentGuide == nil { guide.hide() }
     }
 }
