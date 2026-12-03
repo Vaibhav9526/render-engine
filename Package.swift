@@ -14,6 +14,6 @@ let package = Package(
         .target(name: "ORECursor", dependencies: ["OREScene"]),      // guiding cursor: follow, flight, landing, bubble
         .target(name: "OREAgent", dependencies: ["OREScene"]),       // model session (Codex app-server), beat stream parser, validator
         .target(name: "OREApp", dependencies: ["ORERender", "OREVoice", "ORECursor", "OREAgent"]), // menu bar, notch, settings, permissions
-        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice"]),
+        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice", "ORERender"]),
     ]
 )
