@@ -9,6 +9,7 @@ import OREApp
 import OREScene
 import OREVoice
 import ORESpatial
+import ORECursor
 import ORERender
 
 var failures = 0
@@ -420,6 +421,7 @@ case "selftest":
     agentTests()
     sayQueueTests()
     spatialTests()
+    penCursorTests()
     cropPromptTests()
     modePromptTests()
     parserTests()
@@ -442,6 +444,22 @@ case "notch-preview":
         print("Preview failed: \(error.localizedDescription)")
         exit(1)
     }
+case "pen-preview":
+    // The pen cursor on a light and a dark backdrop: ore pen-preview <out.png>
+    guard arguments.count >= 2 else { print("usage: ore pen-preview <out.png>"); exit(2) }
+    _ = NSApplication.shared
+    var halves: [Data] = []
+    for background in [NSColor(red: 0.98, green: 0.96, blue: 0.92, alpha: 1), NSColor(red: 0.09, green: 0.10, blue: 0.12, alpha: 1)] {
+        if let png = PenCursor.snapshot(background: background, size: CGSize(width: 160, height: 80), tip: CGPoint(x: 100, y: 40), ghost: CGPoint(x: 84, y: 40)) { halves.append(png) }
+    }
+    let both = NSImage(size: CGSize(width: 320, height: 80))
+    both.lockFocus()
+    for (i, d) in halves.enumerated() { NSImage(data: d)?.draw(in: NSRect(x: CGFloat(i) * 160, y: 0, width: 160, height: 80)) }
+    both.unlockFocus()
+    if let tiff = both.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: arguments[1])); print("wrote", arguments[1])
+    }
+    exit(0)
 case "spatial-preview":
     // Draws a sample trail and the ticks over a page-coloured background to a PNG: ore spatial-preview <out.png>
     guard arguments.count >= 2 else { print("usage: ore spatial-preview <out.png>"); exit(2) }
