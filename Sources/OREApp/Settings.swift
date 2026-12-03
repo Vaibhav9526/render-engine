@@ -1,4 +1,5 @@
 import AppKit
+import OREVoice
 import SwiftUI
 
 @MainActor
@@ -6,6 +7,9 @@ final class SettingsModel: ObservableObject {
     let cache: CredentialCache
     var pasteboard: NSPasteboard = .general
     @Published var draft = ""
+    @Published var voice: VoiceChoice = .remi
+    @Published var customID = ""
+    private var savedVoiceID = ElevenLabsConfig.defaultVoiceID
     @Published private(set) var hasSaved = false
     @Published private(set) var message = ""
 
@@ -15,12 +19,21 @@ final class SettingsModel: ObservableObject {
 
     func open() {
         draft = ""
-        hasSaved = cache.savedKey != nil
+        let stored = cache.saved
+        hasSaved = stored.key != nil
+        savedVoiceID = stored.voiceID
+        voice = VoiceChoice(voiceID: stored.voiceID)
+        customID = voice == .custom ? stored.voiceID : ""
         if ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"]?.isEmpty == false {
             message = "Using the key from your environment."
         } else {
-            message = hasSaved ? "Key saved in the macOS Keychain." : "Enter or paste an API key."
+            message = hasSaved ? "Settings saved in the macOS Keychain." : "Enter or paste an API key."
         }
+    }
+
+    var canSave: Bool {
+        guard let id = voice.voiceID(custom: customID) else { return false }
+        return id != savedVoiceID || CredentialCache.entry(draft) != nil
     }
 
     func paste() {
@@ -33,9 +46,12 @@ final class SettingsModel: ObservableObject {
     }
 
     func save() {
+        guard let voiceID = voice.voiceID(custom: customID) else { return }
+        let changingOnlyVoice = CredentialCache.entry(draft) == nil
         do {
-            try cache.save(draft)
+            try cache.save(draft, voiceID: voiceID)
             open()
+            if changingOnlyVoice { message = "Voice preference saved." }
         } catch { message = error.localizedDescription }
     }
 
@@ -94,6 +110,33 @@ struct SettingsView: View {
             .padding(12)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Voice").font(.system(size: 13, weight: .medium))
+                HStack(spacing: 8) {
+                    ForEach(VoiceChoice.allCases) { choice in
+                        voiceButton(choice)
+                    }
+                }
+                if model.voice == .custom {
+                    if preview {
+                        Text(model.customID.isEmpty ? "Enter an ElevenLabs voice ID" : model.customID)
+                            .font(.system(.body, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 5))
+                    } else {
+                        TextField("Custom voice ID", text: $model.customID)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+                    }
+                    if !model.customID.isEmpty && model.voice.voiceID(custom: model.customID) == nil {
+                        Text("Use letters, numbers, dashes or underscores.").font(.caption).foregroundStyle(.red)
+                    }
+                }
+            }
+            .padding(12)
+            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
             Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             HStack {
@@ -101,13 +144,38 @@ struct SettingsView: View {
                 Spacer()
                 Button("Save", action: model.save)
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                    .disabled(CredentialCache.entry(model.draft) == nil)
+                    .disabled(!model.canSave)
             }
         }
         .padding(22)
         .frame(width: 466)
         .background(ReferenceStyle.matte)
         .environment(\.colorScheme, .light)
+    }
+
+    private func voiceButton(_ choice: VoiceChoice) -> some View {
+        let selected = model.voice == choice
+        return Button {
+            model.voice = choice
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    Text(choice.rawValue).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 2)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? ReferenceStyle.blue : .secondary)
+                }
+                Text(choice == .remi ? "Bright" : choice == .rachel ? "Classic" : "Voice ID")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .padding(9)
+            .background(selected ? ReferenceStyle.paleBlue.opacity(0.55) : ReferenceStyle.matte,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? ReferenceStyle.blue.opacity(0.5) : ReferenceStyle.divider))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 

@@ -336,7 +336,7 @@ func renderTests() {
 @MainActor
 func appTests() {
     var reads = 0
-    var stored: String?
+    var stored: VoiceCredential?
     let cache = CredentialCache(read: { reads += 1; return stored }, write: { stored = $0 }, remove: { stored = nil })
     check("Keychain misses are cached across settings and voice reads",
           cache.savedKey == nil && cache.config(environment: [:]) == nil && reads == 1)
@@ -348,6 +348,38 @@ func appTests() {
         check("save and remove update the process cache without another Keychain read",
               cached == "test-value" && override == "fixture-override" && cache.savedKey == nil && stored == nil && reads == 1)
     } catch { check("credential cache saves and removes", false) }
+    do {
+        let remi = VoiceChoice.remi.voiceID(custom: "")
+        let rachel = VoiceChoice.rachel.voiceID(custom: "")
+        check("voice picker has Remi and Rachel IDs and validates custom paths",
+              remi == "bnTR7KqyVKMHBsS2Dt4z" && rachel == "21m00Tcm4TlvDq8ikWAM"
+              && VoiceChoice.custom.voiceID(custom: "  sample_voice-2  ") == "sample_voice-2"
+              && VoiceChoice.custom.voiceID(custom: "../invalid") == nil)
+        try cache.save("test-value", voiceID: rachel)
+        let defaultConfig = cache.config(environment: [:])
+        let override = cache.config(environment: ["ELEVENLABS_API_KEY": "fixture-override",
+                                                   "ELEVENLABS_VOICE_ID": "other_voice"])
+        try cache.save("", voiceID: "sample_voice-2")
+        let updated = stored
+        try cache.clear()
+        check("voice and key share one cached item and voice-only changes preserve the key",
+              defaultConfig?.voiceID == rachel && override?.apiKey == "fixture-override"
+              && override?.voiceID == "other_voice"
+              && updated == VoiceCredential(key: "test-value", voiceID: "sample_voice-2")
+              && stored == VoiceCredential(key: nil, voiceID: "sample_voice-2") && reads == 1)
+        let reloaded = CredentialCache(read: { stored }, write: { _ in }, remove: {})
+        check("saved voice is restored for environment credentials and legacy keys fall back to Remi",
+              reloaded.config(environment: ["ELEVENLABS_API_KEY": "fixture-only"])?.voiceID == "sample_voice-2"
+              && VoiceCredential(key: "legacy").voiceID == remi)
+    } catch { check("voice settings round-trip", false) }
+    check("Core Animation supplies notch and word springs, mascot bounce, stagger, and Reduce Motion", AppShell.testMotion())
+    let sounds = SoundPlayer()
+    check("all nine sounds decode without playing", SoundCue.allCases.allSatisfy { (sounds.duration(of: $0) ?? 0) > 0 })
+    var lookups = 0
+    let missingSounds = SoundPlayer(resourceURL: { _ in lookups += 1; return nil })
+    missingSounds.play(.done)
+    missingSounds.play(.done)
+    check("a missing sound plays silently and is looked up once", lookups == 1)
     check("Settings Paste stores private-pasteboard text and Edit registers Command-V", AppShell.testSettingsPaste())
 
     var chord = TalkChord()
