@@ -1,0 +1,235 @@
+import CoreGraphics
+import Foundation
+import OREScene
+
+struct SceneValidator {
+    let canvas: CGSize
+    let displays: [ScreenshotDisplay]
+
+    private static let paths: Set<String> = ["line", "underline", "curve", "arrow"]
+    private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot"]
+    private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
+    private static let partKinds: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "gear", "roundedbox",
+                                                 "capsule", "hemisphere", "frustum", "spring", "pipe", "piston", "valve", "vase"]
+
+    func decodeMark(_ data: Data) -> Mark? {
+        guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
+        let kind = wire.kind
+        let text = wire.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let at = wire.at.flatMap(clampedPoint)
+        let path = wire.points?.compactMap(clampedPoint)
+        let rect = wire.rect.flatMap(clampedRect)
+        let parts = wire.parts?.filter { Self.partKinds.contains($0.kind) }.map { part in
+            var part = part
+            part.color = Self.materialColor(part.color)
+            return part
+        }
+        if Self.paths.contains(kind) {
+            guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
+        } else if Self.anchored.contains(kind) {
+            guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
+            if kind == "text", text?.isEmpty != false { return nil }
+        } else if ["card", "fill", "stage3d"].contains(kind) {
+            guard rect != nil else { return nil }
+            if kind == "stage3d", parts?.isEmpty != false { return nil }
+        } else if !Self.stageActions.contains(kind) {
+            return nil
+        }
+
+        let timing = Self.timing(kind: kind, text: text, path: path)
+        var mark = Mark(kind: kind, text: text, duration: timing.duration, advance: timing.advance)
+        mark.at = at
+        mark.points = path
+        mark.rect = rect
+        if let at {
+            mark.width = wire.width.map { min(max($0, 0), max(0, Double(canvas.width - at.x))) }
+            mark.height = wire.height.map { min(max($0, 0), max(0, Double(canvas.height - at.y))) }
+        }
+        mark.radius = wire.radius.map { max($0, 0) }
+        mark.radiusX = wire.radiusX.map { max($0, 0) }
+        mark.radiusY = wire.radiusY.map { max($0, 0) }
+        mark.size = wire.size.map { min(max($0, 1), 80) }
+        mark.color = wire.color
+        mark.tint = wire.tint
+        mark.board = wire.board
+        mark.stageID = wire.stageID
+        mark.partID = wire.partID
+        mark.parts = parts
+        mark.camera = wire.camera
+        mark.motion = wire.motion
+        mark.side = wire.side
+        return mark
+    }
+
+    private func clampedPoint(_ raw: [Double]) -> CGPoint? {
+        guard raw.count == 2, raw.allSatisfy(\.isFinite) else { return nil }
+        return CGPoint(x: min(max(raw[0], 0), max(0, Double(canvas.width))),
+                       y: min(max(raw[1], 0), max(0, Double(canvas.height))))
+    }
+
+    private func clampedRect(_ raw: [Double]) -> CGRect? {
+        guard raw.count == 4, raw[2] > 0, raw[3] > 0,
+              let origin = clampedPoint(Array(raw.prefix(2))) else { return nil }
+        let width = min(raw[2], Double(canvas.width - origin.x))
+        let height = min(raw[3], Double(canvas.height - origin.y))
+        guard width > 0, height > 0 else { return nil }
+        return CGRect(x: origin.x, y: origin.y, width: width, height: height)
+    }
+
+    private static func timing(kind: String, text: String?, path: [CGPoint]?) -> (duration: Double, advance: Double) {
+        let letters = Double(min(text?.count ?? 0, 120))
+        switch kind {
+        case "text": return (0.4 + 0.015 * letters, 0.7 * (0.35 + 0.012 * letters))
+        case "point", "dot": return (0.25, 0.06)
+        case "card": return (0.45, 0.3)
+        case "stage3d": return (0.35, 0.12)
+        case "fill", "highlight": return (0.35, 0.245)
+        default:
+            guard let path else { return (0.3, 0.21) }
+            let length = zip(path, path.dropFirst()).reduce(CGFloat(0)) { sum, pair in
+                sum + hypot(pair.1.x - pair.0.x, pair.1.y - pair.0.y)
+            }
+            let pen = min(max(0.25 + Double(length) / 1400, 0.3), 1.4)
+            return kind == "arrow" ? (pen + 0.16, pen + 0.10) : (pen, pen * 0.7)
+        }
+    }
+
+    private static func materialColor(_ source: String?) -> String {
+        let hex = source?.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "#" }) ?? ""
+        var expanded = String(hex)
+        if hex.count == 3 { expanded = hex.map { "\($0)\($0)" }.joined() }
+        guard expanded.count == 6 || expanded.count == 8,
+              let rgb = UInt32(expanded.prefix(6), radix: 16),
+              UInt64(expanded, radix: 16) != nil else { return "#9aa3b2" }
+        let red = Double((rgb >> 16) & 255)
+        let green = Double((rgb >> 8) & 255)
+        let blue = Double(rgb & 255)
+        return (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255 < 0.2 ? "#9aa3b2" : "#" + expanded
+    }
+
+    private static let pointTags = try? NSRegularExpression(pattern: #"\[POINT:([^\]\r\n]*)\]"#)
+
+    func narration(_ text: String) -> (say: String, cues: [Mark]) {
+        var say = ""
+        var cues: [Mark] = []
+        var last = text.startIndex
+        let matches = Self.pointTags?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        for match in matches {
+            guard let range = Range(match.range, in: text), let content = Range(match.range(at: 1), in: text) else { continue }
+            say += text[last..<range.lowerBound]
+            if range.upperBound != text.endIndex, let previous = say.last,
+               (previous.isLetter || previous.isNumber),
+               (text[range.upperBound].isLetter || text[range.upperBound].isNumber) {
+                say += " "
+            }
+            last = range.upperBound
+            if let cue = pointCue(text[content]) { cues.append(cue) }
+        }
+        say += text[last...]
+        let compact = say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let narration = matches.isEmpty ? compact :
+            compact.replacingOccurrences(of: #" +([,.!?;:])"#, with: "$1", options: .regularExpression)
+        return (narration, cues)
+    }
+
+    private func pointCue(_ content: Substring) -> Mark? {
+        let fields = content.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 2 || fields.count == 3 else { return nil }
+        let coordinates = fields[0].split(separator: ",", omittingEmptySubsequences: false)
+        guard coordinates.count == 2,
+              let x = Double(coordinates[0].trimmingCharacters(in: .whitespaces)), x.isFinite,
+              let y = Double(coordinates[1].trimmingCharacters(in: .whitespaces)), y.isFinite else { return nil }
+        let label = fields[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return nil }
+        let numbered = fields.count == 3 ? fields[2] : "screen1"
+        guard numbered.hasPrefix("screen"), let screen = Int(numbered.dropFirst(6)), screen > 0 else { return nil }
+        let point = ScreenshotPoint(screen: screen, pixel: CGPoint(x: x, y: y))
+        var mark = Mark(kind: "point", text: String(label.prefix(28)), duration: 0.25, advance: 0.06)
+        mark.screenPoint = point
+        mark.screenLocation = displays.first(where: { $0.number == screen }).flatMap { point.location(on: $0) }
+        return mark
+    }
+
+    static func repairArrows(_ marks: [Mark]) -> [Mark] {
+        marks.indices.map { repairArrow(at: $0, in: marks) }
+    }
+
+    static func repairArrow(at index: Int, in marks: [Mark]) -> Mark {
+        var arrow = marks[index]
+        guard arrow.kind == "arrow", var points = arrow.points, let tail = points.first, let tip = points.last else { return arrow }
+        let targets = marks.enumerated().compactMap { offset, mark in bounds(of: mark).map { (offset, $0) } }
+        let source = targets.min { distance(tail, $0.1) < distance(tail, $1.1) }
+            .flatMap { distance(tail, $0.1) < 80 ? $0.0 : nil }
+        let direction = CGPoint(x: tip.x - tail.x, y: tip.y - tail.y)
+        let closest = targets.filter { offset, rect in
+            offset != source && direction.x * (rect.midX - tip.x) + direction.y * (rect.midY - tip.y) > 0
+        }.min { distance(tip, $0.1) < distance(tip, $1.1) }
+        guard let rect = closest?.1 else { return arrow }
+        let gap = distance(tip, rect)
+        guard gap > 24, gap < 60 else { return arrow }
+        let edge = nearestPoint(tip, on: rect)
+        let dx = edge.x - tail.x
+        let dy = edge.y - tail.y
+        let length = hypot(dx, dy)
+        guard length > 40 else { return arrow }
+        points[points.count - 1] = CGPoint(x: edge.x - 8 * dx / length, y: edge.y - 8 * dy / length)
+        arrow.points = points
+        return arrow
+    }
+
+    private static func bounds(of mark: Mark) -> CGRect? {
+        guard ["text", "circle", "ellipse", "rect", "dot", "highlight"].contains(mark.kind) else { return nil }
+        if let rect = mark.rect { return rect }
+        guard let at = mark.at else { return nil }
+        switch mark.kind {
+        case "circle", "ellipse", "dot":
+            let rx = mark.radiusX ?? mark.radius ?? 0
+            let ry = mark.radiusY ?? mark.radius ?? 0
+            return CGRect(x: at.x - rx, y: at.y - ry, width: rx * 2, height: ry * 2)
+        case "text":
+            // A headless estimate is enough for the snap window. Exact font metrics belong to the renderer.
+            let size = mark.size ?? 28
+            return CGRect(x: at.x, y: at.y, width: Double(mark.text?.count ?? 0) * size * 0.55 + 8, height: size * 1.2)
+        default:
+            return CGRect(x: at.x, y: at.y, width: mark.width ?? 0, height: mark.height ?? 0)
+        }
+    }
+
+    private static func nearestPoint(_ point: CGPoint, on rect: CGRect) -> CGPoint {
+        CGPoint(x: min(max(point.x, rect.minX), rect.maxX), y: min(max(point.y, rect.minY), rect.maxY))
+    }
+
+    private static func distance(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
+        let edge = nearestPoint(point, on: rect)
+        return hypot(edge.x - point.x, edge.y - point.y)
+    }
+}
+
+// Only the fields understood by OREScene are decoded. Model timing metadata is ignored.
+private struct WireMark: Decodable {
+    let kind: String
+    let text: String?
+    let at: [Double]?
+    let points: [[Double]]?
+    let rect: [Double]?
+    let width: Double?
+    let height: Double?
+    let radius: Double?
+    let radiusX: Double?
+    let radiusY: Double?
+    let size: Double?
+    let color: String?
+    let tint: String?
+    let board: String?
+    let stageID: String?
+    let partID: Int?
+    let parts: [StagePartMotion]?
+    let camera: StageCamera?
+    let motion: StageMotion?
+    let side: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
+        case text, at, rect, size, color, tint, board, stageID, partID, parts, camera, motion, side
+    }
+}
