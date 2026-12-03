@@ -1,15 +1,17 @@
 import Foundation
 
 public struct ElevenLabsConfig {
+    /// Remi: a bright, upbeat, playful American voice (ElevenLabs library). The first use adds it to the account.
+    public static let defaultVoiceID = "bnTR7KqyVKMHBsS2Dt4z"
     public var apiKey: String
     public var voiceID: String
     public var modelID: String
-    public init(apiKey: String, voiceID: String = "21m00Tcm4TlvDq8ikWAM", modelID: String = "eleven_flash_v2_5") {
+    public init(apiKey: String, voiceID: String = ElevenLabsConfig.defaultVoiceID, modelID: String = "eleven_flash_v2_5") {
         self.apiKey = apiKey; self.voiceID = voiceID; self.modelID = modelID
     }
     public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> ElevenLabsConfig? {
         guard let key = env["ELEVENLABS_API_KEY"], !key.isEmpty else { return nil }
-        return ElevenLabsConfig(apiKey: key, voiceID: env["ELEVENLABS_VOICE_ID"] ?? "21m00Tcm4TlvDq8ikWAM",
+        return ElevenLabsConfig(apiKey: key, voiceID: env["ELEVENLABS_VOICE_ID"] ?? ElevenLabsConfig.defaultVoiceID,
                                 modelID: env["ELEVENLABS_MODEL_ID"] ?? "eleven_flash_v2_5")
     }
 }
@@ -31,6 +33,18 @@ public struct SynthesisResult {
 public enum ElevenLabsClient {
     /// Streams one sentence with word timestamps. Safe to call for many sentences at once.
     public static func synthesize(_ text: String, config: ElevenLabsConfig) async throws -> SynthesisResult {
+        // The first request for a library voice adds it to the account; concurrent first requests get a 409 until it is done.
+        var attempt = 0
+        while true {
+            do { return try await synthesizeOnce(text, config: config) }
+            catch let e as VoiceError where e.description.contains("already_running") && attempt < 4 {
+                attempt += 1
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+
+    static func synthesizeOnce(_ text: String, config: ElevenLabsConfig) async throws -> SynthesisResult {
         var comps = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(config.voiceID)/stream/with-timestamps")!
         comps.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
         var req = URLRequest(url: comps.url!)
