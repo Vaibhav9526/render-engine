@@ -228,24 +228,24 @@ struct OnboardingView: View {
 
     private func row(_ permission: AppPermission) -> some View {
         HStack(spacing: 12) {
-                    Image(systemName: permission.symbol).font(.system(size: 16, weight: .medium))
-                        .frame(width: 31, height: 31)
-                        .background(ReferenceStyle.paleBlue, in: RoundedRectangle(cornerRadius: 8))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(permission.title).font(.system(size: 13, weight: .medium))
-                        Text(permission.summary).font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    if permission.granted(permissions) {
-                        Label("Allowed", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 11)).foregroundStyle(.green)
-                    } else {
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Button("Allow") { request(permission) }
-                            Button("Open Settings") { openSettings(permission) }
-                                .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(ReferenceStyle.blue)
-                        }
-                    }
+            Image(systemName: permission.symbol).font(.system(size: 16, weight: .medium))
+                .frame(width: 31, height: 31)
+                .background(ReferenceStyle.paleBlue, in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(permission.title).font(.system(size: 13, weight: .medium))
+                Text(permission.summary).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if permission.granted(permissions) {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 11)).foregroundStyle(.green)
+            } else {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Button("Allow") { request(permission) }
+                    Button("Open Settings") { openSettings(permission) }
+                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(ReferenceStyle.blue)
+                }
+            }
         }
         .padding(11)
         .frame(width: 422)
