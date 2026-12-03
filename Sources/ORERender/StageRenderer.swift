@@ -1,6 +1,7 @@
 import AppKit
 import Metal
 import OREScene
+import simd
 
 struct StageError: LocalizedError {
     let errorDescription: String?
@@ -31,6 +32,23 @@ public final class StageRenderer {
         stage = try StudioStage(scene: scene, device: device)
         studio = try StudioRenderer(device: device)
         try studio.prepare(on: commandQueue)
+    }
+
+    /// Screen anchors in top-left canvas points, omitting parts that have yet
+    /// to appear. IDs are one-based indices in the source stage.
+    public func projectedParts(at time: Double, canvas: CGSize) -> [Int: CGPoint] {
+        guard time.isFinite, Float(time).isFinite else { return [:] }
+        guard (1...8192).contains(canvas.width), (1...8192).contains(canvas.height) else { return [:] }
+        let viewport = StudioViewport(width: Int(canvas.width), height: Int(canvas.height))
+        let frame = stage.frame(at: max(0, Float(time)), viewport: viewport)
+        return frame.objects.reduce(into: [:]) { anchors, part in
+            let clip = frame.viewProjection * part.model.columns.3
+            guard clip.w > 0 else { return }
+            let x = Double(clip.x / clip.w)
+            let y = Double(clip.y / clip.w)
+            guard (-1...1).contains(x), (-1...1).contains(y) else { return }
+            anchors[Int(part.id)] = CGPoint(x: (x + 1) * canvas.width / 2, y: (1 - y) * canvas.height / 2)
+        }
     }
 
     /// Encodes into a BGRA8 render target on this renderer's queue. Supply nil for a transparent background.
