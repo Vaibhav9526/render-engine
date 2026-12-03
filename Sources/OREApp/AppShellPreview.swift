@@ -19,6 +19,11 @@ public enum AppShellPreview {
                                   refresh: {}, proceed: {}), name: "onboarding", to: directory)
         let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}))
         try export(SettingsView(model: model, preview: true), name: "settings", to: directory)
+        model.voice = .rachel
+        try export(SettingsView(model: model, preview: true), name: "settings-rachel", to: directory)
+        model.voice = .custom
+        model.customID = "voice_example_01"
+        try export(SettingsView(model: model, preview: true), name: "settings-custom", to: directory)
         if let icon = ReferenceStyle.menuIcon {
             try export(Image(nsImage: icon).resizable().scaledToFit().frame(width: 20, height: 20).padding(8)
                 .background(ReferenceStyle.matte), name: "menu-icon", to: directory)

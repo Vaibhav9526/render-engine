@@ -60,9 +60,11 @@ and AgX. The live assistant still needs to connect the stage to its timeline.
 
 Run `swift run -c release ore assistant` to launch ORE in the menu bar. Open Permissions to allow Screen Recording and Microphone. Hold Control+Option to ask a question, or use Start listening in the ORE menu when Input Monitoring is unavailable.
 
-Paste an ElevenLabs key into Settings and save it to the macOS Keychain. ORE reads that credential once per process and refreshes its in-memory copy on save or removal. An `ELEVENLABS_API_KEY` environment value takes precedence.
+Paste an ElevenLabs key into Settings and choose Remi, Rachel, or a custom voice ID. Remi is the default. ORE reads the key and voice from one Keychain record once per process and updates its in-memory copy on save or removal. `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` override the corresponding saved values.
 
-The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch follows listening, thinking, and speaking. Captions highlight the current word from playback events. Drawing and gesture overlays have separate integration work.
+The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch springs open, the mascot changes motion with the listening, thinking, and speaking states, and the current caption word pops on a playback event. Onboarding cards enter in order. These animations respect Reduce Motion.
+
+The shell plays sounds for listening, response completion, errors, and entering the speaking state. The [built-in cue set](Sources/OREApp/Resources/Sounds/README.md) also has pen, whoosh, card and pop effects for drawing callers. Missing sound files are silent.
 
 Run `swift run -c release ore notch-preview /tmp/ore-preview` to export the shell surfaces without opening a window. [Reference artwork provenance](Sources/OREApp/Resources/Reference/PROVENANCE.md).
 

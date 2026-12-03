@@ -1,6 +1,7 @@
 import AppKit
 import OREAgent
 import OREVoice
+import QuartzCore
 import SwiftUI
 
 @MainActor
@@ -18,7 +19,7 @@ public enum AppShell {
         _ = NSApplication.shared
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        var saved: String?
+        var saved: VoiceCredential?
         let model = SettingsModel(cache: CredentialCache(read: { saved }, write: { saved = $0 }, remove: { saved = nil }))
         model.pasteboard = pasteboard
         SettingsModel.installMenus()
@@ -26,7 +27,7 @@ public enum AppShell {
         pasteboard.setString("  sample-value\n", forType: .string)
         model.paste()
         model.save()
-        guard saved == "sample-value", model.draft.isEmpty else { return false }
+        guard saved?.key == "sample-value", model.draft.isEmpty else { return false }
         let field = KeyField.Field()
         field.onPaste = model.paste
         pasteboard.clearContents()
@@ -37,12 +38,33 @@ public enum AppShell {
         let editPaste = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")
         return editPaste?.keyEquivalent == "v" && field.performKeyEquivalent(with: key) && model.draft == "second-value"
     }
+
+    public static func testMotion() -> Bool {
+        let layer = CALayer()
+        ShellMotion.notchOpen.apply(to: layer, reduceMotion: false)
+        let notch = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
+        let springOpen = notch?.animations?.compactMap { $0 as? CASpringAnimation }.count == 2
+        ShellMotion.captionWord.apply(to: layer, reduceMotion: false)
+        let caption = layer.animation(forKey: "ore.motion") as? CASpringAnimation
+        ShellMotion.mascot(.speaking).apply(to: layer, reduceMotion: false)
+        let mascot = layer.animation(forKey: "ore.motion") as? CABasicAnimation
+        ShellMotion.onboardingCard(0).apply(to: layer, reduceMotion: false)
+        let first = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
+        ShellMotion.onboardingCard(2).apply(to: layer, reduceMotion: false)
+        let third = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
+        ShellMotion.notchOpen.apply(to: layer, reduceMotion: true)
+        return springOpen && caption?.keyPath == "transform.scale" && caption?.duration == 0.3
+            && mascot?.autoreverses == true && mascot?.repeatCount == .infinity
+            && (third?.beginTime ?? 0) - (first?.beginTime ?? 0) >= 0.15 && third?.fillMode == .backwards
+            && layer.animation(forKey: "ore.motion") == nil
+    }
 }
 
 @MainActor
 private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let hotkey = PushToTalk()
     private let microphone = Microphone()
+    private let sounds = SoundPlayer()
     private let agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = FloatingSurface()
@@ -59,6 +81,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var answer: Task<Void, Never>?
     private var playback: ReplyPlayback?
     private var turnID = UUID()
+    private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         SettingsModel.installMenus()
@@ -114,6 +137,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openOnboarding() {
         refreshPermissions()
+        if !onboardingWindow.isVisible { onboardingPresentation = UUID() }
         onboardingWindow.show(onboardingView())
     }
 
@@ -124,7 +148,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if onboardingWindow.isVisible { onboardingWindow.update(onboardingView()) }
     }
 
-    private func onboardingView() -> OnboardingView {
+    private func onboardingView() -> some View {
         OnboardingView(permissions: permissionState, request: { [weak self] permission in
             Task { @MainActor in
                 await permission.request()
@@ -136,7 +160,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.permissionState.canContinue else { return }
             self.onboardingWindow.hide()
             if CredentialCache.shared.config() == nil { self.openSettings() }
-        })
+        }, animated: true)
+        .id(onboardingPresentation)
     }
 
     @objc private func toggleListening() {
@@ -156,6 +181,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             try microphone.start()
             holdingShortcut = shortcut
             changeActivity(.listening)
+            sounds.play(.listenStart)
             if let screen { capture = Task { try? await CapturedDisplay.capture(screen) } }
         } catch {
             showNotice("The microphone could not start.")
@@ -168,6 +194,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let microphoneAudio: Data?
         do { microphoneAudio = try microphone.finish() }
         catch { showNotice("The recording could not be read."); return }
+        sounds.play(.listenEnd)
         guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
 
         changeActivity(.thinking)
@@ -183,6 +210,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
         reply.onFinish = { [weak self] in
             guard let self, self.turnID == id else { return }
+            self.sounds.play(.done)
             self.caption.hide()
             self.playback = nil
             self.changeActivity(.idle)
@@ -228,6 +256,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func changeActivity(_ activity: NotchActivity) {
         guard activity != self.activity else { return }
+        if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
         if activity == .idle { notch.hide() }
@@ -236,18 +265,20 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func updateNotch(level: Float) {
         guard let screen = screen ?? NSScreen.main else { return }
-        notch.show(NotchView(activity: activity, level: level), screen: screen, atTop: true)
+        notch.show(NotchView(activity: activity, level: level, animated: true),
+                   screen: screen, atTop: true, entrance: .notchOpen)
     }
 
     private func updateCaption(_ text: String, word: Int?) {
         guard let screen = screen ?? NSScreen.main else { return }
-        caption.show(CaptionView(text: text, word: word).frame(maxWidth: min(700, screen.visibleFrame.width - 36)),
+        caption.show(CaptionView(text: text, word: word, animated: true).frame(maxWidth: min(700, screen.visibleFrame.width - 36)),
                      screen: screen, atTop: false)
     }
 
     private func showNotice(_ text: String) {
         cancelTurn()
         changeActivity(.idle)
+        sounds.play(.error)
         updateCaption(text, word: nil)
     }
 }
@@ -287,6 +318,7 @@ private final class FloatingSurface {
     private let view = NSHostingView(rootView: AnyView(EmptyView()))
 
     init() {
+        view.wantsLayer = true
         panel.contentView = view
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -298,15 +330,21 @@ private final class FloatingSurface {
         panel.level = .screenSaver
     }
 
-    func show(_ content: some View, screen: NSScreen, atTop: Bool) {
+    func show(_ content: some View, screen: NSScreen, atTop: Bool, entrance: ShellMotion? = nil) {
         view.rootView = AnyView(content)
         let size = view.fittingSize
         let frame = screen.visibleFrame
         let y = atTop ? min(frame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - size.height : frame.minY + 54
         let bounds = CGRect(x: frame.midX - size.width / 2, y: y, width: size.width, height: size.height)
         if panel.frame != bounds { panel.setFrame(bounds, display: true) }
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+            if let layer = view.layer { entrance?.apply(to: layer) }
+        }
     }
 
-    func hide() { panel.orderOut(nil) }
+    func hide() {
+        view.layer?.removeAnimation(forKey: "ore.motion")
+        panel.orderOut(nil)
+    }
 }
