@@ -32,27 +32,11 @@ enum InkTiming {
     }
 
     static func plan(_ scene: InkScene) throws -> [(Mark, Placement)] {
-        if let durations = scene.lineDurations {
-            guard durations.count == scene.beats.count, durations.allSatisfy({ (0...3_600).contains($0) }) else {
-                throw InkError("Provide one finite line duration per beat")
-            }
+        do {
+            return try InkTimeline.plan(scene).map { ($0.mark, Placement(index: $0.placement.index, start: $0.placement.start, duration: $0.placement.duration)) }
+        } catch let error as InkTimelineError {
+            throw InkError(error.message)
         }
-        var time = 0.0
-        var output: [(Mark, Placement)] = []
-        for (index, beat) in scene.beats.enumerated() {
-            guard beat.marks.allSatisfy({ (0...3_600).contains($0.duration) && (0...3_600).contains($0.advance) }) else {
-                throw InkError("Mark duration and advance must be finite and nonnegative")
-            }
-            let natural = beat.marks.dropLast().reduce(0) { $0 + $1.advance } + (beat.marks.last?.duration ?? 0)
-            let length = scene.lineDurations?[index] ?? natural
-            let line = LinePlanner.plan(beat.marks, lineDuration: length)
-            for mark in line.marks {
-                output.append((beat.marks[mark.index], Placement(
-                    index: output.count, start: time + mark.start, duration: mark.duration)))
-            }
-            time += length
-        }
-        return output
     }
 }
 

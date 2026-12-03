@@ -19,7 +19,7 @@ let package = Package(
         .target(name: "OREAgent", dependencies: ["OREScene"]),       // model session (Codex app-server), beat stream parser, validator
         .target(name: "OREApp", dependencies: ["OREScene", "ORERender", "OREVoice", "ORECursor", "OREAgent"],
                 resources: [.copy("Resources/Reference"), .copy("Resources/Sounds")]),
-        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice", "ORERender", "OREAgent", "ORESpatial"], exclude: ["AppInfo.plist"],
+        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice", "ORERender", "OREAgent", "ORESpatial", "ORECursor"], exclude: ["AppInfo.plist"],
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                                                          "-Xlinker", "__info_plist", "-Xlinker", appInfo])]),
     ]

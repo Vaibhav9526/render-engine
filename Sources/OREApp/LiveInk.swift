@@ -1,5 +1,6 @@
 import AppKit
 import OREScene
+import ORECursor
 import ORERender
 
 /// Turns the model's finished beats and the voice's real timing into a live drawing on a transparent overlay.
@@ -10,6 +11,9 @@ final class LiveInk {
     /// The size the model is told to draw in: the screen, scaled down if the renderer's 2048-point limit needs it.
     let canvas: CGSize
     private let window: InkOverlayWindow
+    private let penCursor: PenCursor
+    private let screenSize: CGSize
+    private var penPath = PenPath(scene: InkScene(width: 1, height: 1, beats: []))
     private var beats: [Int: Beat] = [:]
     private var durations: [Int: Double] = [:]
     private var starts: [Int: Double] = [:]
@@ -21,6 +25,8 @@ final class LiveInk {
     init(screen: NSScreen) {
         canvas = Self.fit(screen.frame.size)
         window = InkOverlayWindow(screen: screen)
+        penCursor = PenCursor(screen: screen)
+        screenSize = screen.frame.size
     }
 
     static func fit(_ size: CGSize, limit: Double = 2048) -> CGSize {
@@ -56,6 +62,7 @@ final class LiveInk {
     func stop() {
         stopped = true
         window.hide()
+        penCursor.hide()
     }
 
     private var ordered: [(id: Int, beat: Beat)] { beats.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
@@ -75,11 +82,21 @@ final class LiveInk {
         let scene = InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
         do {
             try window.setScene(scene)
+            penPath = PenPath(scene: scene)
             lastError = nil
-            if !shown { shown = true; window.show(clock: { [weak self] in self?.sceneTime() ?? 0 }) }
+            if !shown { shown = true; window.show(clock: { [weak self] in self?.tick() ?? 0 }) }
         } catch {
             lastError = "\(error)"
         }
+    }
+
+    /// One display-link frame: the scene time, with the pen cursor moved to where the pen is at that time. The cursor shows
+    /// once the first sentence has started and hides with the overlay.
+    private func tick() -> Double {
+        let time = sceneTime()
+        guard !stopped, !starts.isEmpty, let pen = penPath.position(at: time) else { return time }
+        penCursor.move(to: PenCursor.displayPoint(pen, canvas: canvas, display: screenSize))
+        return time
     }
 
     /// Scene time on the scene's own axis: the planned start of the latest sentence that has begun, plus the real time
