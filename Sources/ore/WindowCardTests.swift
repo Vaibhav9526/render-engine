@@ -1,4 +1,5 @@
 import AppKit
+import OREAgent
 import ORERender
 import OREScene
 
@@ -43,18 +44,23 @@ func windowCardTests() {
         scene.stage = StageScene(rect: CGRect(x: 93, y: 15, width: 125, height: 143), cardID: "one", orbit: 0,
                                  parts: [StagePart(kind: "sphere", color: "#3D69AB")])
         let embedded = try InkRenderer(scene: scene)
+        var pending = scene
+        pending.stageStart = 3
+        let blank = try windowPixels(InkRenderer(scene: pending), at: 2.5)
         let result = try windowPixels(embedded, at: 2.5)
         check("embedded 3D fills the window body and clips at its edges",
-              result.differences(from: both, x: 125..<150, y: 52..<150) > 50
-                  && result.differences(from: both, x: 0..<320, y: 0..<49) == 0
-                  && result.differences(from: both, x: 150..<320, y: 50..<180) == 0)
+              result.differences(from: blank, x: 125..<150, y: 52..<150) > 50
+                  && result.differences(from: blank, x: 0..<320, y: 0..<49) == 0
+                  && result.differences(from: blank, x: 150..<320, y: 50..<180) == 0)
         scene.stage?.rect = CGRect(x: 35, y: 55, width: 105, height: 100)
         scene.stage?.cardID = nil
         let autoHost = try InkRenderer(scene: scene)
         let auto = try windowPixels(autoHost, at: 2.5)
+        check("model-hosting window body is white with the same muted title bar",
+              auto.near(25, 90, [255, 255, 255]) && auto.near(46, 36, [201, 208, 220]))
         check("an embedded rect without an ID selects its containing window",
-              auto.differences(from: both, x: 38..<135, y: 55..<148) > 50
-                  && auto.differences(from: both, x: 150..<320, y: 20..<170) == 0)
+              auto.differences(from: blank, x: 38..<135, y: 55..<148) > 50
+                  && auto.differences(from: blank, x: 150..<320, y: 20..<170) == 0)
 
         var label = Mark(kind: "label3d", text: "Pivot", duration: 0.4, advance: 0.2)
         label.style = "handwritten"
@@ -127,7 +133,7 @@ private struct WindowPixels {
         count(x: x, y: y) { bitmap.colorAt(x: $0, y: $1) != other.bitmap.colorAt(x: $0, y: $1) }
     }
 
-    private func count(x: Range<Int>, y: Range<Int>, where matches: (Int, Int) -> Bool) -> Int {
+    func count(x: Range<Int>, y: Range<Int>, where matches: (Int, Int) -> Bool) -> Int {
         y.reduce(0) { rows, row in rows + x.reduce(0) { $0 + (matches($1, row) ? 1 : 0) } }
     }
 }
@@ -137,4 +143,85 @@ private func windowPixels(_ renderer: InkRenderer, at time: Double) throws -> Wi
         throw CocoaError(.fileReadCorruptFile)
     }
     return WindowPixels(bitmap: bitmap)
+}
+
+func agentStageTests() {
+    let canvas = CGSize(width: 840, height: 740)
+    var parser = BeatStreamParser(canvas: canvas)
+    let records = """
+    {"say":"Here is a small model with a few movable parts.","marks":[{"do":"card","rect":[340,300,135,100],"text":"A model","style":"window","cardID":"model-card"},{"do":"stage3d","stageID":"s1","cardID":"model-card","rect":[350,328,110,59],"camera":{"distance":4,"height":1,"orbit":0},"parts":[{"kind":"cyl","id":7,"pos":[-0.6,0.9,0],"scale":[0.5,0.6,0.5],"rot":[0,0,5],"mat":"steel"},{"kind":"new-shape","id":9,"pos":[0.6,0.9,0],"scale":[0,0.6,0.5],"mat":"unrecognized"}]}]}
+    {"say":"First move the second part, then spin and bob the first.","marks":[{"do":"move","stageID":"s1","partID":9,"motion":{"position":[1.2,1.6,0],"duration":1}},{"do":"spin","stageID":"s1","partID":7,"motion":{"axis":[0,1,0],"period":2}},{"do":"bob","stageID":"s1","partID":7,"motion":{"axis":[0,1,0],"period":3,"amplitude":0.2}},{"do":"label3d","stageID":"s1","partID":7,"text":"Spinner"}]}
+    """
+    let beats = (parser.feed(records + "\n") + parser.finish()).compactMap { event -> Beat? in
+        if case .beatDone(_, let beat) = event { return beat }
+        return nil
+    }
+    do {
+        let scene = try InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: beats,
+                                 lineDurations: [2, 3]).withAgentStage()
+        guard let stage = scene.stage, stage.parts.count == 2, let label = scene.beats.last?.marks.last else {
+            check("agent stage wire vocabulary converts to a typed stage", false)
+            return
+        }
+        check("agent stage keeps timed IDs, pose inputs and handwritten labels",
+              stage.fitSheet == true && stage.cardID == "model-card" && stage.orbit == 0
+                  && stage.parts[0].rot == SIMD3(0, 0, 5) && label.partID == 1 && label.style == "handwritten"
+                  && (scene.stageStart ?? 0) > 0)
+        check("agent unknown shape, material and zero scale fall back safely",
+              stage.parts[1].kind == "box" && stage.parts[1].scale?.x == 1 && stage.parts[1].mat == "unrecognized"
+                  && (try? StageRenderer(scene: stage)) != nil)
+        check("agent spin, bob and move map onto the stage clock",
+              stage.parts[0].actions?.count == 2 && stage.parts[1].actions?.count == 1)
+        let renderer = try StageRenderer(scene: stage)
+        let before = renderer.projectedParts(at: 1.6, canvas: canvas)
+        let after = renderer.projectedParts(at: 3.1, canvas: canvas)
+        check("an agent move updates the rendered part anchor",
+              (after[2]?.x ?? 0) - (before[2]?.x ?? 0) > 25)
+    } catch {
+        check("agent stage conversion: \(error.localizedDescription)", false)
+    }
+
+    let fixtures: [(String, [StagePart])] = [
+        ("tall", [StagePart(kind: "box", scale: SIMD3(0.07, 65, 0.07), mat: "paint:blue")]),
+        ("wide", [StagePart(kind: "box", scale: SIMD3(90, 0.06, 0.26), mat: "paint:orange")]),
+        ("tiny", [StagePart(kind: "sphere", scale: SIMD3(repeating: 0.0002), mat: "brass")]),
+        ("engine", [StagePart(kind: "box", scale: SIMD3(4, 0.4, 1.8), mat: "paint:blue")]
+            + (-1...1).flatMap { i in
+                let x = Float(i) * 1.2
+                return [StagePart(kind: "cyl", pos: SIMD3(x, 0.57, 0), scale: SIMD3(0.45, 0.75, 0.45), mat: "steel"),
+                        StagePart(kind: "piston", pos: SIMD3(x, 1.12, 0), scale: SIMD3(0.7, 0.65, 0.7), mat: "alu"),
+                        StagePart(kind: "gear", pos: SIMD3(x, 0.38, 1), scale: SIMD3(0.75, 0.8, 0.75), mat: "brass")]
+            })
+    ]
+    for (name, parts) in fixtures {
+        do {
+            let stage = StageScene(rect: CGRect(x: 355, y: 322, width: 130, height: 96), orbit: 0, fitSheet: true, parts: parts)
+            var scene = InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: [], stage: stage)
+            let painted = try windowPixels(InkRenderer(scene: scene), at: 2.5)
+            scene.stageStart = 10
+            let mask = try windowPixels(InkRenderer(scene: scene), at: 0)
+            check("\(name) sheet stays hidden before its own stage mark", mask.alpha(420, 370) == 0)
+            let xs = (0..<scene.width).filter { painted.alpha($0, 370) == 255 }
+            let ys = (0..<scene.height).filter { painted.alpha(420, $0) == 255 }
+            guard let firstX = xs.first, let lastX = xs.last, let firstY = ys.first, let lastY = ys.last else {
+                check("\(name) stage has a solid sheet", false)
+                continue
+            }
+            let width = lastX - firstX + 1, height = lastY - firstY + 1
+            let matchesAspect = name == "tall" ? height > width : (name == "wide" ? width > height : true)
+            check("\(name) sheet grows from mesh aspect within the canvas limits",
+                  (419...589).contains(width) && (319...519).contains(height) && matchesAspect)
+            let body = (firstY + 34)..<lastY
+            let middle = (firstX + 12)..<(lastX - 11)
+            let colored = painted.count(x: middle, y: body) { x, y in
+                let c = painted.bitmap.colorAt(x: x, y: y)
+                return c.map { max($0.redComponent, $0.blueComponent) - min($0.redComponent, $0.blueComponent) > 0.13 } ?? false
+            }
+            let whiteMargin = painted.count(x: firstX + 2..<firstX + 8, y: body) { painted.near($0, $1, [255, 255, 255]) }
+            check("\(name) geometry is visible inside a white sheet with an unbroken margin",
+                  colored > 15 && whiteMargin > body.count * 5)
+        } catch {
+            check("\(name) adaptive stage: \(error.localizedDescription)", false)
+        }
+    }
 }

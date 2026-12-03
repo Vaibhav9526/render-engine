@@ -10,14 +10,20 @@ public struct StageScene: Codable, Equatable {
     public var cardID: String?
     /// Optional orbit rate in radians per second. Zero holds the opening view.
     public var orbit: Float?
+    /// A model-authored sheet uses the rect as a placement hint and fits the mesh to the canvas.
+    public var fitSheet: Bool?
+    public var title: String?
     public var parts: [StagePart]
 
-    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, orbit: Float? = nil, parts: [StagePart]) {
+    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, orbit: Float? = nil,
+                fitSheet: Bool? = nil, title: String? = nil, parts: [StagePart]) {
         self.width = width
         self.height = height
         self.rect = rect
         self.cardID = cardID
         self.orbit = orbit
+        self.fitSheet = fitSheet
+        self.title = title
         self.parts = parts
     }
 }
@@ -34,6 +40,7 @@ public struct StagePart: Codable, Equatable {
     public var pose: [StagePose]?
     /// One-based index of an earlier part. Position remains in stage coordinates at rest.
     public var parent: Int?
+    public var actions: [StagePartAction]?
     /// A real-tone name or six-digit hex. Overrides any tint in `mat`.
     public var color: String?
     public var roughness: Float?
@@ -44,7 +51,8 @@ public struct StagePart: Codable, Equatable {
     public init(kind: String, pos: SIMD3<Float>? = nil, scale: SIMD3<Float>? = nil,
                 rot: SIMD3<Float>? = nil, mat: String? = nil, color: String? = nil,
                 roughness: Float? = nil, metalness: Float? = nil, clearcoat: Float? = nil,
-                opacity: Float? = nil, pose: [StagePose]? = nil, parent: Int? = nil) {
+                opacity: Float? = nil, pose: [StagePose]? = nil, parent: Int? = nil,
+                actions: [StagePartAction]? = nil) {
         self.kind = kind
         self.pos = pos
         self.scale = scale
@@ -57,6 +65,7 @@ public struct StagePart: Codable, Equatable {
         self.opacity = opacity
         self.pose = pose
         self.parent = parent
+        self.actions = actions
     }
 }
 
@@ -68,4 +77,11 @@ public struct StagePose: Codable, Equatable {
         self.time = time
         self.rotation = rotation
     }
+}
+
+/// Timeline actions use local stage time and stay active until replaced by another action of the same kind.
+public enum StagePartAction: Codable, Equatable {
+    case spin(start: Float, axis: SIMD3<Float>, period: Float)
+    case bob(start: Float, axis: SIMD3<Float>, period: Float, amplitude: Float)
+    case move(start: Float, position: SIMD3<Float>, duration: Float)
 }

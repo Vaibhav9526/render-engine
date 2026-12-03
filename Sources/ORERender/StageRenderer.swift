@@ -39,6 +39,8 @@ public final class StageRenderer {
         try studio.prepare(on: queue)
     }
 
+    var projectedAspect: CGFloat { stage.projectedAspect }
+
     /// Screen anchors in top-left canvas points, omitting parts that have yet
     /// to appear. IDs are one-based indices in the source stage.
     public func projectedParts(at time: Double, canvas: CGSize) -> [Int: CGPoint] {

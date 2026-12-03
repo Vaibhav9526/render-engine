@@ -1,3 +1,4 @@
+import CoreGraphics
 import Metal
 import OREScene
 import simd
@@ -21,6 +22,7 @@ final class StudioStage {
     var targets: StudioTargets?
     let shadow: StudioShadowFrame
     private let framing: StageFraming
+    let projectedAspect: CGFloat
     private let supports: [Int?]
 
     init(scene: StageScene, device: MTLDevice) throws {
@@ -73,7 +75,8 @@ final class StudioStage {
             guard material.color.w > 0 else { continue }
             let rotation = Mat.rotation(degrees * (.pi / 180))
             let angle = pose.map { abs($0.rotation.x) + abs($0.rotation.y) + abs($0.rotation.z) }.max() ?? 0
-            let sweep = 2 * sin(min(180, angle) * .pi / 360)
+            let animation = StudioPartAnimation(rest: pos, actions: source.actions ?? [])
+            let sweep = animation.spinsContinuously ? 2 : 2 * sin(min(180, angle) * .pi / 360)
             let transform = Mat.translation(pos) * rotation * Mat.scale(scale)
             var partLow = SIMD3<Float>(repeating: .infinity)
             var partHigh = -partLow
@@ -85,10 +88,10 @@ final class StudioStage {
                 high = simd_max(high, world)
                 partLow = simd_min(partLow, world)
                 partHigh = simd_max(partHigh, world)
-                var margin = simd_length(world - pos) * sweep
+                var margin = simd_length(world - pos) * sweep + animation.displacement
                 var ancestor = parent
                 while let i = ancestor {
-                    margin += simd_length(world - parts[i].pos) * angleBounds[i]
+                    margin += simd_length(world - parts[i].pos) * angleBounds[i] + parts[i].animation.displacement
                     ancestor = parts[i].parent
                 }
                 points.append((world, margin))
@@ -96,7 +99,7 @@ final class StudioStage {
             partIndices[index + 1] = parts.count
             angleBounds.append(sweep)
             parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
-                                    pose: pose, parent: parent, material: material, id: UInt32(index + 1)))
+                                    pose: pose, parent: parent, animation: animation, units: 1, material: material, id: UInt32(index + 1)))
         }
         // A wholly transparent stage is legal and yields an empty image.
         let center = points.isEmpty ? .zero : (low + high) / 2
@@ -117,7 +120,9 @@ final class StudioStage {
                 abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
             }
         }
-        framing = StageFraming(points: extent, orbit: orbit)
+        let framing = StageFraming(points: extent, orbit: orbit, occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79)
+        self.framing = framing
+        projectedAspect = framing.projectedAspect(of: (low - center) / radius, through: (high - center) / radius)
         shadow = StudioShadowFrame(ground: floor)
         hasTransparency = parts.contains { !$0.opaque }
     }
@@ -132,15 +137,18 @@ final class StudioStage {
             let growth = placement.growth
             var pos = part.pos
             pos.y = placement.bottom + (pos.y - part.low.y) * growth
-            var pose = part.poseRotation(at: time)
+            let offset = part.animation.translation(at: time) / part.units
+            var pose = part.poseRotation(at: time) * part.animation.rotation(at: time)
             if let parent = part.parent {
                 let origin = transforms[parent]
-                var offset = (part.pos - parts[parent].pos) * placements[parent].growth
+                var offset = offset + (part.pos - parts[parent].pos) * placements[parent].growth
                 // Grow away from the contact plane in the parent's rotating coordinates.
                 offset.y += (part.pos.y - part.low.y) * (growth - placements[parent].growth)
                 let v = origin.pose * SIMD4(offset, 0)
                 pos = origin.position + SIMD3(v.x, v.y, v.z)
                 pose = origin.pose * pose
+            } else {
+                pos += offset
             }
             transforms.append((pos, pose))
             guard growth > 0.001 else { continue }
@@ -188,9 +196,11 @@ struct StageFraming {
     let top: Float
 
     let orbit: Float
+    let occupancy: Float
 
-    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond) {
+    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond, occupancy: Float = 0.79) {
         self.orbit = orbit
+        self.occupancy = occupancy
         radial = points.map { simd_length(SIMD2($0.0.x, $0.0.z)) + $0.1 }.max() ?? 0
         bottom = points.map { $0.0.y - $0.1 }.min() ?? 0
         top = points.map { $0.0.y + $0.1 }.max() ?? 0
@@ -200,7 +210,7 @@ struct StageFraming {
         let phase = orbit == 0 ? 0 : time.truncatingRemainder(dividingBy: 2 * .pi / abs(orbit)) * orbit
         let yaw = 0.57 + phase
         let cosTilt = cos(Self.tilt), sinTilt = sin(Self.tilt)
-        let vertical = tan(Self.fov / 2) * 0.79
+        let vertical = tan(Self.fov / 2) * occupancy
         let horizontal = vertical * aspect
         // Fit the entire turntable sweep. These support distances cover the
         // bounding cylinder in each of the four perspective frustum planes.
@@ -214,9 +224,34 @@ struct StageFraming {
         let direction = SIMD3(sin(yaw) * cosTilt, sinTilt, cos(yaw) * cosTilt)
         let eye = direction * distance
         let view = Mat.lookAt(eye: eye, target: .zero, up: SIMD3(0, 1, 0))
-        let projection = Mat.perspective(fovY: Self.fov, aspect: aspect, near: max(0.01, distance - 1.25), far: distance + 9)
+        let closest = top * sinTilt + radial * cosTilt
+        let farthest = bottom * sinTilt - radial * cosTilt
+        let near = max(0.001, distance - closest - 0.12)
+        let far = max(near + 0.25, distance - farthest + 0.12)
+        let projection = Mat.perspective(fovY: Self.fov, aspect: aspect, near: near, far: far)
         return (projection * view, eye, -direction, yaw)
     }
+    func projectedAspect(of low: SIMD3<Float>, through high: SIMD3<Float>) -> CGFloat {
+        guard low.x.isFinite, high.x.isFinite else { return 1 }
+        let view = camera(at: 0, aspect: 1).viewProjection
+        var lower = SIMD2<Float>(repeating: .infinity)
+        var upper = -lower
+        for x in [low.x, high.x] {
+            for y in [low.y, high.y] {
+                for z in [low.z, high.z] {
+                    let p = view * SIMD4(x, y, z, 1)
+                    guard p.w > 0 else { continue }
+                    let point = SIMD2(p.x, p.y) / p.w
+                    lower = simd_min(point, lower)
+                    upper = simd_max(point, upper)
+                }
+            }
+        }
+        let extent = upper - lower
+        guard extent.x > 0, extent.y > 0 else { return 1 }
+        return CGFloat(extent.x / extent.y)
+    }
+
 }
 
 struct StudioPart {
@@ -228,6 +263,8 @@ struct StudioPart {
     let high: SIMD3<Float>
     let pose: [StagePose]
     let parent: Int?
+    let animation: StudioPartAnimation
+    let units: Float
     let material: StageMaterial
     let id: UInt32
     var opaque: Bool { material.color.w >= 1 && material.effects.y == 0 }
@@ -249,7 +286,8 @@ struct StudioPart {
 
     func normalized(center: SIMD3<Float>, radius: Float) -> Self {
         Self(mesh: mesh, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
-             low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, material: material, id: id)
+             low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, animation: animation, units: radius,
+             material: material, id: id)
     }
 }
 

@@ -91,7 +91,7 @@ final class LiveInk {
         guard beats.values.contains(where: { !$0.marks.isEmpty }), let last = ordered.last else { return }
         for attempt in 0..<2 {
             do {
-                let scene = makeScene(through: last.id)
+                let scene = try makeScene(through: last.id).withAgentStage()
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
                 try target.setScene(scene)

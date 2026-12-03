@@ -51,7 +51,7 @@ struct PaperShape {
     let wash: Bool
     let title: String
 
-    init?(_ mark: Mark) {
+    init?(_ mark: Mark, whiteBody: Bool = false) {
         let kind: Kind
         switch mark.kind {
         case "card": kind = mark.style == "window" ? .window : .card
@@ -78,7 +78,7 @@ struct PaperShape {
         board = mark.board == "grid" ? 1 : (mark.board == "dot" ? 2 : 0)
         wash = kind == .fill
         if kind == .window {
-            base = InkColor.parse("#EEF1F6")!
+            base = whiteBody ? SIMD4(repeating: 1) : InkColor.parse("#EEF1F6")!
             accent = InkColor.parse("#C9D0DC")!
         } else if kind == .card {
             base = SIMD4(0.98, 0.96, 0.92, 1)

@@ -10,8 +10,6 @@ struct SceneValidator {
     private static let paths: Set<String> = ["line", "underline", "curve", "arrow"]
     private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot"]
     private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
-    private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
-                                                 "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase"]
 
     func decodeMark(_ data: Data) -> Mark? {
         guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
@@ -20,7 +18,7 @@ struct SceneValidator {
         let at = wire.at.flatMap(clampedPoint)
         let path = wire.points?.compactMap(clampedPoint)
         let rect = wire.rect.flatMap(clampedRect)
-        let parts = wire.parts?.filter { Self.partKinds.contains($0.kind) }.map { part in
+        let parts = wire.parts?.map { part in
             var part = part
             if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
@@ -54,6 +52,8 @@ struct SceneValidator {
         mark.color = wire.color
         mark.tint = wire.tint
         mark.board = wire.board
+        mark.style = wire.style
+        mark.cardID = wire.cardID
         mark.stageID = wire.stageID
         mark.partID = wire.partID
         mark.parts = parts
@@ -226,6 +226,8 @@ private struct WireMark: Decodable {
     let color: String?
     let tint: String?
     let board: String?
+    let style: String?
+    let cardID: String?
     let stageID: String?
     let partID: Int?
     let parts: [StagePartMotion]?
@@ -235,6 +237,6 @@ private struct WireMark: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, stageID, partID, parts, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, cardID, stageID, partID, parts, camera, motion, side
     }
 }

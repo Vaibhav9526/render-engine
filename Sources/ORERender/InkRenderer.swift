@@ -58,33 +58,6 @@ struct InkSurface {
     }
 }
 
-struct InkWindow {
-    let index: Int
-    let shape: PaperShape
-    let start: Double
-    static let padding: Float = 16
-
-    var bounds: CGRect {
-        let r = shape.rect
-        return CGRect(x: Double(r.x), y: Double(r.y), width: Double(r.z), height: Double(r.w))
-    }
-
-    var body: CGRect {
-        let header = Double(shape.headerHeight)
-        return CGRect(x: bounds.minX, y: bounds.minY + header, width: bounds.width, height: bounds.height - header)
-    }
-
-    var surface: InkSurface {
-        let r = shape.rect
-        return InkSurface(size: InkPoint(r.z, r.w) + 2 * Self.padding,
-                          origin: InkPoint(r.x, r.y) - Self.padding, labelBounds: body)
-    }
-
-    func appearance(at time: Double) -> Float {
-        let t = Float(min(1, max(0, (time - start) / 0.45)))
-        return 1 - pow(1 - t, 3)
-    }
-}
 
 private enum InkDrawing {
     case paper(PaperShape, InkMap?)
@@ -129,6 +102,7 @@ public final class InkRenderer {
               scene.beats.count <= 128, scene.beats.reduce(0, { $0 + $1.marks.count }) <= 256 else {
             throw InkError("Ink canvas needs dimensions within 1...2048 and at most 256 marks")
         }
+        let scene = try scene.withAgentStage()
         let timeline = try InkTiming.plan(scene)
         guard let device, let queue = device.makeCommandQueue(), let buffer = queue.makeCommandBuffer() else {
             throw InkError("Metal is unavailable")
@@ -143,52 +117,15 @@ public final class InkRenderer {
         guard scene.answerEnd.map({ $0.isFinite && $0 >= 0 }) ?? true else {
             throw InkError("Answer end must be finite and nonnegative")
         }
-        var windowList: [InkWindow] = []
-        var windowIDs: [String: Int] = [:]
-        for (mark, timing) in timeline where mark.kind == "card" && mark.style == "window" {
-            guard let shape = PaperShape(mark), shape.rect.z <= canvas.x,
-                  shape.rect.w > PaperShape.windowHeaderHeight, shape.rect.w <= canvas.y else {
-                throw InkError("Window cards require positive dimensions within the canvas size")
-            }
-            if let id = mark.cardID {
-                guard !id.isEmpty, windowIDs[id] == nil else { throw InkError("Window card IDs must be unique") }
-                windowIDs[id] = timing.index
-            }
-            windowList.append(InkWindow(index: timing.index, shape: shape, start: timing.start))
-        }
-        windows = windowList
-        let stagedMark = scene.stage == nil ? timeline.first { $0.0.kind == "stage3d" } : nil
-        let stagedIDs = try stagedMark.map { try StageScene.partIDs($0.0.parts ?? []) }
-        let embedded: StageScene?
-        if let (mark, _) = stagedMark, let stagedIDs {
-            let hasWindow = mark.cardID != nil || mark.rect.map { rect in
-                windowList.contains { $0.body.contains(CGPoint(x: rect.midX, y: rect.midY)) }
-            } == true
-            embedded = try StageScene(mark: mark, embedded: hasWindow, ids: stagedIDs)
-        } else {
-            embedded = scene.stage
-        }
-        stageStart = scene.stageStart ?? stagedMark?.1.start ?? 0
+        stageStart = scene.stageStart ?? 0
         guard stageStart.isFinite else { throw InkError("Stage start must be finite") }
-        stageRect = embedded?.rect
-        var host: Int?
-        if let r = embedded?.rect {
-            guard [r.origin.x, r.origin.y].allSatisfy({ $0.isFinite && abs($0) <= 8_192 }),
-                  (1...2_048).contains(r.size.width), (1...2_048).contains(r.size.height) else {
-                throw InkError("Embedded stage rect needs finite coordinates and a size within 1...2048")
-            }
-            if let id = embedded?.cardID {
-                host = windowIDs[id]
-            } else {
-                host = windowList.last { $0.body.contains(CGPoint(x: r.midX, y: r.midY)) }?.index
-            }
-            guard let host, let window = windowList.first(where: { $0.index == host }),
-                  window.body.intersects(r) else { throw InkError("Embedded stage rect must intersect its window body") }
-        } else if embedded?.cardID != nil {
-            throw InkError("A stage with a card ID requires a rect")
-        }
-        stageWindow = host
-        stageRenderer = try embedded.map { try StageRenderer(scene: $0, queue: queue) }
+        let stage = try scene.stage.map { try StageRenderer(scene: $0, queue: queue) }
+        stageRenderer = stage
+        let layout = try InkWindowLayout(timeline: timeline, stage: scene.stage, aspect: stage?.projectedAspect,
+                                         stageStart: stageStart, canvas: canvas)
+        windows = layout.windows
+        stageRect = layout.stageRect
+        stageWindow = layout.host
         let library = try device.makeLibrary(source: InkShaders.source + PaperShaders.source, options: nil)
         paper = try PaperPass(device: device, library: library)
 
@@ -214,19 +151,20 @@ public final class InkRenderer {
                                         canvas: canvas, scale: scale)
         var prepared: [(InkDrawing, InkTiming.Placement, Int?)] = []
         var chipIndex = 0
-        for (mark, timing) in timeline {
-            if let a = mark.alpha, !(0...1).contains(a) { throw InkError("Ink alpha must be within 0...1") }
-            let isWindow = mark.kind == "card" && mark.style == "window"
-            let isLabel = mark.kind == "label3d" || mark.kind == "chip"
-            let window = isWindow ? timing.index : (mark.cardID.flatMap { windowIDs[$0] }
-                ?? (isLabel && mark.partID != nil ? host : nil))
-            if !isWindow, let id = mark.cardID, windowIDs[id] == nil {
+        let cardEntries = layout.windows.map { ($0.card, InkTiming.Placement(index: $0.index, start: $0.start, duration: 0.45)) }
+        for (source, timing) in timeline.filter({ layout.cards[$0.1.index] == nil }) + cardEntries {
+            if let a = source.alpha, !(0...1).contains(a) { throw InkError("Ink alpha must be within 0...1") }
+            let windowCard = layout.cards[timing.index]
+            let isWindow = windowCard != nil
+            let isLabel = source.kind == "label3d" || source.kind == "chip"
+            let window = windowCard?.index ?? source.cardID.flatMap { layout.ids[$0] }
+                ?? (isLabel && source.partID != nil ? layout.host : nil)
+            if !isWindow, source.kind != "stage3d", let id = source.cardID, layout.ids[id] == nil {
                 throw InkError("Unknown window card ID '\(id)'")
             }
-            if isLabel, let stageID = stagedMark?.0.stageID, let labelStage = mark.stageID, labelStage != stageID {
-                continue
-            }
-            if let shape = PaperShape(mark) {
+            var mark = source
+            if !isWindow, let window, let card = layout.cards[window] { mark = card.repositioned(source) }
+            if let shape = windowCard?.shape ?? PaperShape(mark) {
                 let available = shape.rect.z - 24
                 let title = try builder.text(shape.title, at: .zero, font: InkFonts.label,
                                              size: isWindow ? 13 : 15, maxWidth: available)
@@ -234,7 +172,7 @@ public final class InkRenderer {
             } else if mark.kind == "text", let point = mark.at.flatMap(Geometry.point), let text = mark.text {
                 let font = mark.font == "barlow" ? InkFonts.label : InkFonts.handwriting
                 let size = min(max(mark.size ?? 26, 8), 90)
-                let right = windowList.first { $0.index == window }.map { Float($0.body.maxX) - 6 } ?? canvas.x
+                let right = window.flatMap { layout.cards[$0] }.map { Float($0.body.maxX) - 6 } ?? canvas.x
                 if let map = try builder.text(String(text.prefix(256)), at: point, font: font, size: size,
                                               maxWidth: right - point.x) {
                     prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing, window))
@@ -246,13 +184,11 @@ public final class InkRenderer {
                 let ink = handwritten ? (InkColor.parse(mark.color) ?? InkColor.dark) : InkLabelChip.fill(mark.color, index: chipIndex)
                 if !handwritten { chipIndex += 1 }
                 let size = handwritten ? min(max(mark.size ?? 22, 8), 48) : 16
-                let part = mark.partID.flatMap { id in stagedIDs.map { $0[id] } ?? id }
-                if mark.partID != nil && part == nil { continue }
                 if let map = try builder.text(text, at: .zero,
                                               font: handwritten ? InkFonts.handwriting : "Barlow-SemiBold", size: size,
                                               maxWidth: min(canvas.x - 44, 216)) {
                     prepared.append((.label(map, ink: ink, position: mark.at.flatMap(Geometry.point),
-                                            fallback: mark.anchor.flatMap(Geometry.point), part: part,
+                                            fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID,
                                             handwritten: handwritten), timing, window))
                 }
             } else if let stroke = Geometry.stroke(for: mark, index: timing.index),
@@ -417,31 +353,3 @@ public final class InkRenderer {
 }
 
 
-private extension StageScene {
-    static func partIDs(_ parts: [StagePartMotion]) throws -> [Int: Int] {
-        var ids: [Int: Int] = [:]
-        for (index, part) in parts.enumerated() {
-            let id = part.id ?? index + 1
-            guard ids.updateValue(index + 1, forKey: id) == nil else {
-                throw InkError("Duplicate stage part ID \(id)")
-            }
-        }
-        return ids
-    }
-
-    init(mark: Mark, embedded: Bool, ids: [Int: Int]) throws {
-        func vector(_ value: [Double]?) throws -> SIMD3<Float>? {
-            guard let value else { return nil }
-            guard value.count == 3 else { throw InkError("Stage transforms require three components") }
-            return SIMD3(Float(value[0]), Float(value[1]), Float(value[2]))
-        }
-        let parts = try (mark.parts ?? []).map { source in
-            let parent = source.parent.flatMap { ids[$0] }
-            guard source.parent == nil || parent != nil else { throw InkError("Unknown stage parent ID") }
-            return try StagePart(kind: source.kind, pos: vector(source.pos), scale: vector(source.scale),
-                                 rot: vector(source.rot), mat: source.mat, color: source.color,
-                                 pose: source.pose, parent: parent)
-        }
-        self.init(rect: embedded ? mark.rect : nil, cardID: mark.cardID, orbit: mark.camera?.orbit.map(Float.init), parts: parts)
-    }
-}
