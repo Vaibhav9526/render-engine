@@ -8,13 +8,16 @@ public struct StageScene: Codable, Equatable {
     public var rect: CGRect?
     /// Identifies the window card that clips this stage. With no ID, the rect centre selects the card.
     public var cardID: String?
+    /// Optional orbit rate in radians per second. Zero holds the opening view.
+    public var orbit: Float?
     public var parts: [StagePart]
 
-    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, parts: [StagePart]) {
+    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, orbit: Float? = nil, parts: [StagePart]) {
         self.width = width
         self.height = height
         self.rect = rect
         self.cardID = cardID
+        self.orbit = orbit
         self.parts = parts
     }
 }

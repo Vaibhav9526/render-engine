@@ -25,6 +25,10 @@ final class StudioStage {
 
     init(scene: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+        let orbit = scene.orbit ?? StageFraming.radiansPerSecond
+        guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
+            throw StageError("3D orbit rate must be between −2π and 2π radians per second")
+        }
         var meshes: [String: (MeshData, GPUMesh)] = [:]
         var parts: [StudioPart] = []
         var low = SIMD3<Float>(repeating: .infinity)
@@ -113,7 +117,7 @@ final class StudioStage {
                 abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
             }
         }
-        framing = StageFraming(points: extent)
+        framing = StageFraming(points: extent, orbit: orbit)
         shadow = StudioShadowFrame(ground: floor)
         hasTransparency = parts.contains { !$0.opaque }
     }
@@ -183,14 +187,18 @@ struct StageFraming {
     let bottom: Float
     let top: Float
 
-    init(points: [(SIMD3<Float>, Float)]) {
+    let orbit: Float
+
+    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond) {
+        self.orbit = orbit
         radial = points.map { simd_length(SIMD2($0.0.x, $0.0.z)) + $0.1 }.max() ?? 0
         bottom = points.map { $0.0.y - $0.1 }.min() ?? 0
         top = points.map { $0.0.y + $0.1 }.max() ?? 0
     }
 
     func camera(at time: Float, aspect: Float) -> (viewProjection: float4x4, eye: SIMD3<Float>, forward: SIMD3<Float>, yaw: Float) {
-        let yaw = 0.57 + time.truncatingRemainder(dividingBy: 2 * .pi / Self.radiansPerSecond) * Self.radiansPerSecond
+        let phase = orbit == 0 ? 0 : time.truncatingRemainder(dividingBy: 2 * .pi / abs(orbit)) * orbit
+        let yaw = 0.57 + phase
         let cosTilt = cos(Self.tilt), sinTilt = sin(Self.tilt)
         let vertical = tan(Self.fov / 2) * 0.79
         let horizontal = vertical * aspect

@@ -54,6 +54,9 @@ public struct StagePartMotion: Codable, Equatable {
     public var rot: [Double]?
     public var mat: String?
     public var color: String?
+    public var pose: [StagePose]?
+    /// ID of an earlier stage part, using its explicit ID or its one-based source index.
+    public var parent: Int?
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
