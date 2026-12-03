@@ -42,23 +42,31 @@ extension InkRenderer {
         }
         var stageTexture: MTLTexture?
         var projections: [Int: CGPoint]?
+        let sheet = snapshotStageRect ?? CGRect(x: 0, y: 0, width: width, height: height)
         if let scene = snapshotStage {
             let stage = try StageRenderer(scene: scene, device: device)
             let localTime = max(0, time - snapshotStageStart)
-            guard let texture = device.makeTexture(descriptor: descriptor),
+            let stageDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: Int(sheet.width) * 2, height: Int(sheet.height) * 2, mipmapped: false)
+            stageDescriptor.storageMode = .private
+            stageDescriptor.usage = [.renderTarget, .shaderRead]
+            guard let texture = device.makeTexture(descriptor: stageDescriptor),
                   let stageBuffer = stage.commandQueue.makeCommandBuffer() else { throw InkError("Could not allocate 3D layer") }
-            try stage.encode(at: localTime, into: texture, on: stageBuffer)
+            // A sheet has a white background; the full-canvas stage stays transparent.
+            let white = snapshotStageRect == nil ? nil : MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+            try stage.encode(at: localTime, into: texture, on: stageBuffer, background: white)
             stageBuffer.commit()
             stageBuffer.waitUntilCompleted()
             if let error = stageBuffer.error { throw error }
             stageTexture = texture
-            projections = stage.projectedParts(at: localTime, canvas: CGSize(width: width, height: height))
+            projections = stage.projectedParts(at: localTime, canvas: sheet.size)
+                .mapValues { CGPoint(x: $0.x + sheet.minX, y: $0.y + sheet.minY) }
         }
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw InkError("Could not draw ink") }
         if let backdropTexture { drawBackdrop(backdropTexture, on: encoder) }
         if let stageTexture {
             drawLayers(.cards, at: time, on: encoder, backdrop: backdrop)
-            drawBackdrop(stageTexture, on: encoder)
+            drawImage(stageTexture, in: sheet, on: encoder)
             drawLayers(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections)
         } else {
             encode(at: time, on: encoder, backdrop: backdrop)

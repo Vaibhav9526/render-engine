@@ -31,8 +31,9 @@ struct SceneValidator {
             guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
             if kind == "text", text?.isEmpty != false { return nil }
         } else if ["card", "fill", "stage3d"].contains(kind) {
-            guard rect != nil else { return nil }
-            if kind == "stage3d", parts?.isEmpty != false { return nil }
+            // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
+            if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
+            else { guard rect != nil else { return nil } }
         } else if !Self.stageActions.contains(kind) {
             return nil
         }

@@ -121,7 +121,8 @@ final class LiveInk {
                 lengths.append(0)
             }
         }
-        return InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
+        // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
+        return StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
     }
 
     /// One display-link frame: the scene time, with the pen cursor moved to where the pen is at that time. The cursor shows

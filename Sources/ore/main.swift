@@ -437,6 +437,38 @@ func cropPromptTests() {
     check("without a crop the prompt is just the question", AgentPrompt.user(question: "Hi", displays: [], cropImages: 0) == "Hi")
 }
 
+func stageBuilderTests() {
+    func part(_ pos: [Float], _ scale: [Float]) -> StagePart {
+        StagePart(kind: "box", pos: SIMD3(pos[0], pos[1], pos[2]), scale: SIMD3(scale[0], scale[1], scale[2]))
+    }
+    let canvas = CGSize(width: 1440, height: 900)
+    let tall = StageBuilder.sheetRect(parts: [part([0, 0, 0], [0.5, 8, 0.5])], requested: nil, canvas: canvas)
+    let wide = StageBuilder.sheetRect(parts: [part([0, 0, 0], [12, 0.5, 1])], requested: nil, canvas: canvas)
+    let tiny = StageBuilder.sheetRect(parts: [part([0, 0, 0], [0.1, 0.1, 0.1])], requested: CGRect(x: 1000, y: 300, width: 60, height: 60), canvas: canvas)
+    check("a tiny model still gets a sheet of at least 420 x 320", tiny.width >= 420 && tiny.height >= 320)
+    check("a wide model gets a wider sheet than a tall one", wide.width / wide.height > tall.width / tall.height)
+    func inside(_ r: CGRect) -> Bool {
+        let withinSize: Bool = r.width <= 1440.0 * 0.7 + 1 && r.height <= 900.0 * 0.7 + 1
+        let withinCanvas: Bool = r.minX >= 0 && r.minY >= 0 && r.maxX <= 1440 && r.maxY <= 900
+        return withinSize && withinCanvas
+    }
+    check("a sheet never exceeds 70% of the canvas or leaves it", inside(tall) && inside(wide) && inside(tiny))
+    let small = StageBuilder.sheetRect(parts: [part([0, 0, 0], [1, 1, 1])], requested: nil, canvas: CGSize(width: 600, height: 400))
+    check("on a small canvas the sheet still fits inside it", small.maxX <= 600 && small.maxY <= 400 && small.minX >= 0)
+    let mark: Mark = {
+        var m = Mark(kind: "stage3d", duration: 0.35, advance: 0.12)
+        let json = ##"[{"kind":"box","id":1,"pos":[0,1,0],"scale":[2,1,1],"mat":"steel"},{"kind":"weird","id":2,"pos":[1],"mat":"unobtainium","color":"#zzzzzz"}]"##
+        m.parts = try? JSONDecoder().decode([StagePartMotion].self, from: Data(json.utf8))
+        return m
+    }()
+    let converted = StageBuilder.parts(from: mark)
+    check("agent parts convert to renderer parts, with bad vectors dropped and nothing thrown",
+          converted.count == 2 && converted[0].pos == SIMD3(0, 1, 0) && converted[1].pos == nil && converted[1].mat == "unobtainium")
+    let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: [Beat(say: "a", marks: []), Beat(say: "b", marks: [mark])], lineDurations: [2, 3])
+    check("the scene gets its stage, sheet and a start time at the beat that shows it", scene.stage?.parts.count == 2 && scene.stageRect != nil && scene.stageStart == 2)
+    check("a reply without a stage3d mark has no stage", StageBuilder.inkScene(width: 800, height: 600, beats: [Beat(say: "a", marks: [])], lineDurations: [1]).stage == nil)
+}
+
 func denseIndexTests() {
     var dense = DenseLineIndex()
     // Beats 0, 2 and 5 have narration; 1, 3 and 4 are silent (cue-only).
@@ -480,6 +512,7 @@ case "selftest":
     cropPromptTests()
     modePromptTests()
     hotKeyTests()
+    stageBuilderTests()
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }
@@ -678,6 +711,21 @@ case "ask":
     NSApp.setActivationPolicy(.accessory)
     Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
     NSApp.run()
+case "snapshot-agent":
+    // ore snapshot-agent <beats.jsonl> <seconds> <out.png> <#rrggbb|transparent>: the model's own JSON Lines, through the real
+    // parser and stage builder, rendered offscreen.
+    guard arguments.count == 5, let time = Double(arguments[2]) else { print("usage: ore snapshot-agent <beats.jsonl> <seconds> <out.png> <bg>"); exit(2) }
+    do {
+        let text = try String(contentsOf: URL(fileURLWithPath: arguments[1]), encoding: .utf8)
+        var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
+        var beats: [Int: Beat] = [:]
+        for event in parser.feed(text + "\n") { if case let .beatDone(id, beat) = event { beats[id] = beat } }
+        let list = (0..<((beats.keys.max() ?? -1) + 1)).map { beats[$0] ?? Beat(say: "", marks: []) }
+        let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: list, lineDurations: list.map { _ in 3 })
+        if let rect = scene.stageRect { print("sheet:", Int(rect.width), "x", Int(rect.height), "at", Int(rect.minX), Int(rect.minY)) }
+        let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
+        try png.write(to: URL(fileURLWithPath: arguments[3]))
+    } catch { print("snapshot-agent failed:", error); exit(1) }
 case "bench-live":
     // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
     guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }

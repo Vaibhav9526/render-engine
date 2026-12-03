@@ -66,6 +66,7 @@ public final class InkRenderer {
     let canvas: InkPoint
     let snapshotStage: StageScene?
     let snapshotStageStart: Double
+    let snapshotStageRect: CGRect?
     private let scale: Float
     private let paper: PaperPass
     private let inkPipeline: MTLRenderPipelineState
@@ -90,6 +91,7 @@ public final class InkRenderer {
         self.scale = scale
         snapshotStage = scene.stage
         snapshotStageStart = scene.stageStart ?? 0
+        snapshotStageRect = scene.stageRect
         guard snapshotStageStart.isFinite else { throw InkError("Stage start must be finite") }
         let library = try device.makeLibrary(source: InkShaders.source + PaperShaders.source, options: nil)
         paper = try PaperPass(device: device, library: library)
@@ -216,6 +218,16 @@ public final class InkRenderer {
                 drawChip(map, fill: fill, requested: position, anchor: anchor, progress: progress, on: encoder)
             }
         }
+    }
+
+    /// Draws a texture into a rectangle of the canvas (canvas points, top-left origin).
+    func drawImage(_ texture: MTLTexture, in rect: CGRect, on encoder: MTLRenderCommandEncoder) {
+        var quad = CompUniforms(rect: SIMD4(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height)),
+                                viewSize: canvas, color: .zero, progress: 1)
+        encoder.setRenderPipelineState(backgroundPipeline)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentTexture(texture, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     func drawBackdrop(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) {

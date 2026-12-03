@@ -9,6 +9,8 @@ public final class InkLiveCompositor {
     private let ink: InkRenderer
     private let stage: StageRenderer?
     private let stageStart: Double
+    private let sheet: CGRect
+    private let whiteSheet: Bool
     private var stageTextures: [MTLTexture] = []
     private var stageFrame = 0
     private let stageEvent: MTLSharedEvent?
@@ -19,6 +21,8 @@ public final class InkLiveCompositor {
         let renderer = try InkRenderer(scene: scene, scale: scale)
         ink = renderer
         stageStart = scene.stageStart ?? 0
+        whiteSheet = scene.stageRect != nil
+        sheet = scene.stageRect ?? CGRect(x: 0, y: 0, width: scene.width, height: scene.height)
         stage = try scene.stage.map { try StageRenderer(scene: $0, device: renderer.deviceForLive) }
         backdrop = InkBackdrop(luminance: backdropLuminance)
         stageEvent = scene.stage == nil ? nil : renderer.deviceForLive.makeSharedEvent()
@@ -35,22 +39,25 @@ public final class InkLiveCompositor {
         if let stage, let stageEvent {
             let localTime = max(0, time - stageStart)
             // Two stage textures alternate, so the next frame's 3D pass never overwrites one the ink pass is still reading.
-            if stageTextures.first?.width != target.width || stageTextures.first?.height != target.height {
-                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: target.width, height: target.height, mipmapped: false)
+            let sheetW = Int(sheet.width) * 2, sheetH = Int(sheet.height) * 2
+            if stageTextures.first?.width != sheetW || stageTextures.first?.height != sheetH {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: sheetW, height: sheetH, mipmapped: false)
                 d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private
                 stageTextures = (0..<2).compactMap { _ in ink.deviceForLive.makeTexture(descriptor: d) }
             }
             if stageTextures.count == 2, let stageBuffer = stage.commandQueue.makeCommandBuffer() {
                 let texture = stageTextures[stageFrame % 2]
                 stageFrame += 1
-                try stage.encode(at: localTime, into: texture, on: stageBuffer)
+                try stage.encode(at: localTime, into: texture, on: stageBuffer,
+                                 background: whiteSheet ? MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1) : nil)
                 // The ink pass waits for the 3D pass on the GPU, so the main thread never blocks on it.
                 eventValue += 1
                 stageBuffer.encodeSignalEvent(stageEvent, value: eventValue)
                 stageBuffer.commit()
                 buffer.encodeWaitForEvent(stageEvent, value: eventValue)
                 stageTexture = texture
-                projections = stage.projectedParts(at: localTime, canvas: canvas)
+                projections = stage.projectedParts(at: localTime, canvas: sheet.size)
+                    .mapValues { CGPoint(x: $0.x + sheet.minX, y: $0.y + sheet.minY) }
             }
         }
         let pass = MTLRenderPassDescriptor()
@@ -61,7 +68,7 @@ public final class InkLiveCompositor {
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         if let stageTexture {
             ink.drawLayersForLive(.cards, at: time, on: encoder, backdrop: backdrop, projectedParts: nil)
-            ink.drawBackdropForLive(stageTexture, on: encoder)
+            ink.drawImageForLive(stageTexture, in: sheet, on: encoder)
             ink.drawLayersForLive(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections)
         } else {
             ink.encode(at: time, on: encoder, backdrop: backdrop)
@@ -79,6 +86,7 @@ extension InkRenderer {
                            projectedParts: [Int: CGPoint]?) {
         drawLayers(layers, at: time, on: encoder, backdrop: backdrop, projectedParts: projectedParts)
     }
+    func drawImageForLive(_ texture: MTLTexture, in rect: CGRect, on encoder: MTLRenderCommandEncoder) { drawImage(texture, in: rect, on: encoder) }
     func drawBackdropForLive(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) { drawBackdrop(texture, on: encoder) }
 }
 
