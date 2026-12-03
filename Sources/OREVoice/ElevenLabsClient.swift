@@ -32,11 +32,15 @@ public struct SynthesisResult {
 
 public enum ElevenLabsClient {
     /// Streams one sentence with word timestamps. Safe to call for many sentences at once.
-    public static func synthesize(_ text: String, config: ElevenLabsConfig) async throws -> SynthesisResult {
+    /// `onChunk` is called as audio arrives (on an arbitrary thread): the new PCM and all word start times known so far,
+    /// so playback can begin on the first chunk instead of after the whole sentence.
+    public typealias ChunkHandler = @Sendable (_ pcm: [Int16], _ wordOffsets: [Double]) -> Void
+
+    public static func synthesize(_ text: String, config: ElevenLabsConfig, onChunk: ChunkHandler? = nil) async throws -> SynthesisResult {
         // The first request for a library voice adds it to the account; concurrent first requests get a 409 until it is done.
         var attempt = 0
         while true {
-            do { return try await synthesizeOnce(text, config: config) }
+            do { return try await synthesizeOnce(text, config: config, onChunk: onChunk) }
             catch let e as VoiceError where e.description.contains("already_running") && attempt < 4 {
                 attempt += 1
                 try await Task.sleep(nanoseconds: 1_500_000_000)
@@ -44,7 +48,7 @@ public enum ElevenLabsClient {
         }
     }
 
-    static func synthesizeOnce(_ text: String, config: ElevenLabsConfig) async throws -> SynthesisResult {
+    static func synthesizeOnce(_ text: String, config: ElevenLabsConfig, onChunk: ChunkHandler?) async throws -> SynthesisResult {
         var comps = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(config.voiceID)/stream/with-timestamps")!
         comps.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
         var req = URLRequest(url: comps.url!)
@@ -67,6 +71,7 @@ public enum ElevenLabsClient {
             guard let chunk = parser.ingest(line: line) else { continue }
             if first == nil, !chunk.isEmpty { first = Date().timeIntervalSince(sent) }
             pcm += chunk
+            if !chunk.isEmpty { onChunk?(chunk, parser.words.map { $0.start }) }
         }
         let total = Date().timeIntervalSince(sent)
         let offsets = parser.words.map { $0.start }

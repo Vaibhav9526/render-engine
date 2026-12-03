@@ -216,6 +216,27 @@ func audioTests() {
         let order = ["start0", "end0", "start1", "end1"].compactMap { probe.log.firstIndex(of: $0) }
         return order == order.sorted() && order.count == 4 }())
     check("every word was reported", ["w0.0", "w0.1", "w0.2", "w1.0", "w1.1"].allSatisfy { probe.log.contains($0) })
+    // Streaming: sentence 1's audio arrives BEFORE sentence 0 has finished arriving; it must wait its turn.
+    let streamProbe = AudioProbe()
+    let streamed = GaplessPlayer(events: streamProbe)
+    streamed.muted = true
+    do {
+        streamed.beginLine(0); streamed.beginLine(1)
+        try streamed.append(0, pcm: [Int16](repeating: 0, count: 4_800))
+        try streamed.append(1, pcm: [Int16](repeating: 0, count: 4_800))      // early: held
+        streamed.setWords(0, offsets: [0, 0.1]); streamed.setWords(1, offsets: [0])
+        try streamed.append(0, pcm: [Int16](repeating: 0, count: 4_800))      // sentence 0 is still streaming in
+        streamed.endLine(0); streamed.endLine(1)
+    } catch { check("streamed audio starts (\(error))", false) }
+    let until2 = Date().addingTimeInterval(4)
+    while Date() < until2, !streamProbe.log.contains("end1") { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    streamed.stop()
+    check("early audio for a later sentence waits for the earlier one", {
+        let order = ["start0", "end0", "start1", "end1"].compactMap { streamProbe.log.firstIndex(of: $0) }
+        return order.count == 4 && order == order.sorted() }())
+    check("a sentence streamed in two pieces plays both pieces (0.4 s)", {
+        guard let s0 = streamProbe.times["start0"], let e0 = streamProbe.times["end0"] else { return false }
+        return e0 - s0 > 0.37 && e0 - s0 < 0.6 }())
     if let e0 = probe.times["end0"], let s1 = probe.times["start1"] {
         check("the second sentence starts within 30 ms of the first ending (gapless)", abs(s1 - e0) < 0.03)
     } else { check("gapless timing was recorded", false) }
@@ -341,13 +362,27 @@ case "voice-live":
                 }
                 let probe = Probe()
                 let player = GaplessPlayer(events: probe)
-                for (i, r) in results.enumerated() { try player.enqueue(index: i, pcm: r!.pcm, wordOffsets: r!.line.wordOffsets) }
-                let t0 = Date()
-                while Date().timeIntervalSince(t0) < 14, probe.ends.count < sentences.count { await Task.yield(); try await Task.sleep(nanoseconds: 20_000_000) }
+                let t0 = CACurrentMediaTime()
+                // Streamed playback: each sentence is requested at once and feeds the player chunk by chunk.
+                var audioSeconds = 0.0
+                try await withThrowingTaskGroup(of: Double.self) { group in
+                    for (i, t) in sentences.enumerated() {
+                        player.beginLine(i)
+                        group.addTask {
+                            let r = try await ElevenLabsClient.synthesize(t, config: config, onChunk: { pcm, words in
+                                DispatchQueue.main.async { try? player.append(i, pcm: pcm); player.setWords(i, offsets: words) }
+                            })
+                            DispatchQueue.main.async { player.endLine(i) }
+                            return r.line.duration
+                        }
+                    }
+                    for try await d in group { audioSeconds += d }
+                }
+                while CACurrentMediaTime() - t0 < 20, probe.ends.count < sentences.count { try await Task.sleep(nanoseconds: 20_000_000) }
                 player.stop()
                 if let first = probe.starts[0], let last = probe.ends[sentences.count - 1] {
-                    let audio = results.compactMap { $0?.line.duration }.reduce(0, +)
-                    print(String(format: "heard: %.2f s of wall time for %.2f s of audio (%.0f ms of silence in total)", last - first, audio, max(0, last - first - audio) * 1000))
+                    print(String(format: "streamed: first sound %.0f ms after the requests; %.2f s of wall time for %.2f s of audio (%.0f ms of silence in total)",
+                                 (first - t0) * 1000, last - first, audioSeconds, max(0, last - first - audioSeconds) * 1000))
                 }
                 print("played \(probe.ends.count) of \(sentences.count) lines, \(probe.words) word events")
             }
