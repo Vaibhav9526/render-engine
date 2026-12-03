@@ -28,6 +28,8 @@ public struct PacingConfig {
     public var gap = 0.12
     /// Never slow strokes down by more than this.
     public var maxSlowdown = 1.4
+    /// The pause between marks may stretch less than the marks themselves.
+    public var maxAdvanceSlowdown = 1.25
     /// Never squeeze strokes by more than this.
     public var minScale = 0.10
     /// Words per second assumed until real timing has been observed.
@@ -70,6 +72,11 @@ public struct PlannedMark {
     public var start: Double
     public var duration: Double
     public var natural: Double
+    /// How long after this mark starts the next one may start (the reference gives each kind its own, e.g. dots 0.06 s).
+    public var advance: Double
+    /// The advance at natural pace, set once. The planned `advance` is always derived from this, never from itself,
+    /// so refitting on every spoken word cannot compound the scale.
+    public var naturalAdvance: Double
     public var started: Bool { start.isFinite }
 }
 
@@ -98,7 +105,7 @@ public func cubicBezierEase(_ x: Double, _ x1: Double, _ y1: Double, _ x2: Doubl
 
 /// Owns when every mark starts and how long it takes. Pure data: no GPU, no audio, so it is unit-testable.
 public final class Timeline {
-    public let scene: Scene
+    public private(set) var scene: Scene
     public var pacing: PacingConfig
     public private(set) var plans: [[PlannedMark]]
     private var beatStart: [Double]
@@ -106,19 +113,43 @@ public final class Timeline {
     private var wordTimes: [[Double]]
     public private(set) var observedWordsPerSecond: Double
 
-    private let centers: [[Point?]]
+    private var centers: [[Point?]]
     public private(set) var legs: [[CursorLeg?]]
+    /// Bumped whenever any plan changes, so a renderer can tell a cached frame is stale.
+    public private(set) var version = 0
 
-    public init(scene: Scene, naturalDurations: [[Double]], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
+    public init(scene: Scene, naturalDurations: [[Double]], advances: [[Double]] = [], centers: [[Point?]] = [], pacing: PacingConfig = PacingConfig()) {
         self.scene = scene
         self.pacing = pacing
         self.centers = centers
         self.legs = naturalDurations.map { Array(repeating: nil, count: $0.count) }
         self.observedWordsPerSecond = pacing.defaultWordsPerSecond
-        self.plans = naturalDurations.map { $0.map { PlannedMark(start: .infinity, duration: $0, natural: $0) } }
+        self.plans = naturalDurations.enumerated().map { i, row in
+            row.enumerated().map { k, d in
+                PlannedMark(start: .infinity, duration: d, natural: d, advance: (i < advances.count && k < advances[i].count) ? advances[i][k] : d * 0.7,
+                            naturalAdvance: (i < advances.count && k < advances[i].count) ? advances[i][k] : d * 0.7)
+            }
+        }
         self.beatStart = Array(repeating: .infinity, count: scene.beats.count)
         self.beatEnd = Array(repeating: .infinity, count: scene.beats.count)
         self.wordTimes = Array(repeating: [], count: scene.beats.count)
+    }
+
+    /// Add a beat while the scene is already playing (streamed from the model). Returns its index.
+    @discardableResult
+    public func appendBeat(_ beat: Beat, naturals: [Double], advances: [Double]? = nil, centers newCenters: [Point?]) -> Int {
+        scene.beats.append(beat)
+        plans.append(naturals.enumerated().map { k, d in
+            PlannedMark(start: .infinity, duration: d, natural: d, advance: advances.flatMap { k < $0.count ? $0[k] : nil } ?? d * 0.7,
+                        naturalAdvance: advances.flatMap { k < $0.count ? $0[k] : nil } ?? d * 0.7)
+        })
+        legs.append(Array(repeating: nil, count: naturals.count))
+        centers.append(newCenters)
+        beatStart.append(.infinity)
+        beatEnd.append(.infinity)
+        wordTimes.append([])
+        version += 1
+        return scene.beats.count - 1
     }
 
     public func estimatedDuration(ofBeat i: Int) -> Double {
@@ -185,12 +216,13 @@ public final class Timeline {
 
     /// Fit every mark that has not started yet into the time left in the phrase.
     private func refit(_ i: Int, now: Double) {
+        version += 1
         let marks = scene.beats[i].marks
         var cursor = max(now, beatStart[i] + pacing.lead)
         var pending: [Int] = []
         for k in marks.indices {
             if plans[i][k].started, plans[i][k].start <= now {
-                cursor = max(cursor, plans[i][k].start + plans[i][k].duration + pacing.gap * 0.5)
+                cursor = max(cursor, plans[i][k].start + plans[i][k].advance)
             } else {
                 pending.append(k)
             }
@@ -198,8 +230,8 @@ public final class Timeline {
         guard !pending.isEmpty else { return }
 
         let end = beatEnd[i] - pacing.tail
-        let natural = pending.reduce(0.0) { $0 + plans[i][$1].natural }
-        let gaps = pacing.gap * Double(max(pending.count - 1, 0))
+        // Time the pending marks need at natural pace: every advance but the last, plus the last mark's own duration.
+        let need = pending.dropLast().reduce(0.0) { $0 + plans[i][$1].naturalAdvance } + (pending.last.map { plans[i][$0].natural } ?? 0)
 
         // The guiding cursor must land on a mark before its ink starts; those holds come out of the phrase's time.
         var pos = chainOrigin(beat: i, before: pending[0])
@@ -215,7 +247,10 @@ public final class Timeline {
             pos = c
         }
         let available = max(end - cursor - holds.reduce(0, +), 0.05)
-        let scale = min(max(available / max(natural + gaps, 0.001), pacing.minScale), pacing.maxSlowdown)
+        let ratio = available / max(need, 0.001)
+        // Marks may slow down by up to 1.4x but the pauses between them by only 1.25x; both may be squeezed down to minScale.
+        let scale = min(max(ratio, pacing.minScale), pacing.maxSlowdown)
+        let advanceScale = min(max(ratio, pacing.minScale), pacing.maxAdvanceSlowdown)
 
         pos = chainOrigin(beat: i, before: pending[0])
         for (n, k) in pending.enumerated() {
@@ -231,7 +266,8 @@ public final class Timeline {
                 legs[i][k] = CursorLeg(from: pos ?? c + Point(-160, 120), to: c, depart: departAt, arrive: start)
                 pos = c
             }
-            cursor = start + plans[i][k].duration + pacing.gap * scale
+            plans[i][k].advance = plans[i][k].naturalAdvance * advanceScale
+            cursor = start + plans[i][k].advance
         }
     }
 
@@ -252,6 +288,50 @@ public final class Timeline {
             if b >= 0 { m = scene.beats[b].marks.count - 1 }
         }
         return nil
+    }
+
+    /// True while anything on screen can still change at time `t`: a stroke being inked, a 3D stage (it never
+    /// stops turning), or the cursor flying, inking, fading in or fading out. When false the last frame is still correct.
+    public func isAnimating(at t: Double, isStage: (Int, Int) -> Bool) -> Bool {
+        var lastEnd = 0.0, firstDepart = Double.infinity
+        for i in plans.indices {
+            for k in plans[i].indices where plans[i][k].started {
+                let p = plans[i][k]
+                if t >= p.start && isStage(i, k) { return true }
+                if t >= p.start && t < p.start + p.duration { return true }
+                lastEnd = max(lastEnd, p.start + p.duration)
+                if let leg = legs[i][k] {
+                    if t >= leg.depart && t < leg.arrive { return true }
+                    firstDepart = min(firstDepart, leg.depart)
+                }
+            }
+        }
+        guard firstDepart.isFinite else { return false }
+        if t >= firstDepart && t < firstDepart + 0.15 { return true }      // cursor fading in
+        return t > lastEnd + 1.0 && t < lastEnd + 1.6 + 0.05                // cursor fading out
+    }
+
+    /// Draw everything that never got to start (an audio event was lost, or the voice failed). Pending marks start one
+    /// after another from `t`, at half their natural pace, so no mark is ever left invisible.
+    public func flushPending(at t: Double) {
+        var cursor = t
+        for i in plans.indices {
+            for k in plans[i].indices where !plans[i][k].started {
+                plans[i][k].start = cursor
+                plans[i][k].duration = max(plans[i][k].natural * 0.5, 0.04)
+                cursor += plans[i][k].duration + 0.05
+            }
+        }
+        version += 1
+    }
+
+    /// Cursor flights that begin in `(from, to]` and last at least `minimum` seconds. Drives the whoosh.
+    public func flightsDeparting(after from: Double, through to: Double, minimum: Double = 0.2) -> [Double] {
+        var out: [Double] = []
+        for row in legs { for leg in row.compactMap({ $0 }) where leg.depart > from && leg.depart <= to && leg.arrive - leg.depart >= minimum {
+            out.append(leg.arrive - leg.depart)
+        } }
+        return out
     }
 
     /// Marks whose ink starts in `(from, to]`, with their planned duration. Drives pen sounds.
