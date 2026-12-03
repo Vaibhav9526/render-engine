@@ -24,8 +24,47 @@ enum MeshFactory {
         case "sphere": return sphere()
         case "capsule": return capsule()
         case "torus": return torus()
+        case "gear": return gear()
+        case "spring": return spring()
+        case "pipe": return pipe()
+        case "piston": return piston()
+        case "valve": return valve()
+        case "vase": return vase()
+        case "hemisphere": return hemisphere()
         default: return nil
         }
+    }
+
+    /// A flat-shaded spur gear: teeth around a hub, extruded 0.2 thick.
+    static func gear(teeth: Int = 12) -> MeshData {
+        var m = MeshData()
+        let rOuter: Float = 0.5, rInner: Float = 0.38, half: Float = 0.1
+        var outline: [SIMD2<Float>] = []
+        for i in 0..<teeth {
+            let a = 2 * Float.pi * Float(i) / Float(teeth), step = 2 * Float.pi / Float(teeth)
+            for (f, r) in [(Float(0.0), rInner), (0.2, rOuter), (0.5, rOuter), (0.7, rInner)] {
+                let t = a + step * f
+                outline.append(SIMD2(cos(t) * r, sin(t) * r))
+            }
+        }
+        for i in outline.indices {
+            let p = outline[i], q = outline[(i + 1) % outline.count]
+            let e = q - p
+            let n = simd_normalize(SIMD3<Float>(e.y, 0, -e.x))
+            let n3 = SIMD3<Float>(n.x, 0, n.z)
+            let a = m.add(SIMD3(p.x, -half, p.y), n3), b = m.add(SIMD3(q.x, -half, q.y), n3)
+            let c = m.add(SIMD3(q.x, half, q.y), n3), d = m.add(SIMD3(p.x, half, p.y), n3)
+            m.indices += [a, b, c, a, c, d]
+        }
+        for (y, ny) in [(half, Float(1)), (-half, Float(-1))] {
+            let center = m.add(SIMD3(0, y, 0), SIMD3(0, ny, 0))
+            let ring = outline.map { m.add(SIMD3($0.x, y, $0.y), SIMD3(0, ny, 0)) }
+            for i in ring.indices {
+                let j = (i + 1) % ring.count
+                m.indices += ny > 0 ? [center, ring[j], ring[i]] : [center, ring[i], ring[j]]
+            }
+        }
+        return m
     }
 
     /// Fillet the cross-section before revolving it. Four segments per arc
@@ -153,6 +192,36 @@ enum MeshFactory {
         return m
     }
 
+    /// Sweeps a circle of `radius` along a centre line. `normals` must be unit and perpendicular to `tangents`.
+    /// Open ends get flat caps.
+    private static func sweep(_ m: inout MeshData, centres: [SIMD3<Float>], tangents: [SIMD3<Float>],
+                              normals: [SIMD3<Float>], radius: Float, sides: Int) {
+        let stride = UInt32(sides + 1)
+        let base = UInt32(m.vertices.count / 6)
+        for k in centres.indices {
+            let t = tangents[k], n = normals[k], b = simd_cross(t, n)
+            for j in 0...sides {
+                let phi = 2 * Float.pi * Float(j) / Float(sides)
+                let dir = cos(phi) * n + sin(phi) * b
+                _ = m.add(centres[k] + dir * radius, dir)
+            }
+        }
+        for k in 0..<(centres.count - 1) {
+            for j in 0..<sides {
+                let a = base + UInt32(k) * stride + UInt32(j), c = a + stride
+                triangle(&m, a, a + 1, c + 1)
+                triangle(&m, a, c + 1, c)
+            }
+        }
+        for (k, sign) in [(0, Float(-1)), (centres.count - 1, Float(1))] {
+            let centre = m.add(centres[k], sign * tangents[k])
+            for j in 0..<sides {
+                let r0 = base + UInt32(k) * stride + UInt32(j)
+                triangle(&m, centre, r0, r0 + 1)
+            }
+        }
+    }
+
     /// A box with rounded edges and corners. Each corner is a quarter circle split into `cornerSegments` steps.
     /// Every surface point is the nearest point of an inner box plus `radius` along the offset, so normals are exact.
     static func roundedBox(radius r: Float = 0.06, cornerSegments: Int = 4) -> MeshData {
@@ -207,6 +276,77 @@ enum MeshFactory {
     }
 
 
+    /// Dome with a flat base at y = -0.25 and its top at y = 0.25.
+    static func hemisphere(segments: Int = 40, arc: Int = 16) -> MeshData {
+        var profile: [(radius: Float, y: Float)] = [(0, -0.25), (0.5, -0.25), (0.5, -0.25)]
+        for k in 1...arc {
+            let a = (Float.pi / 2) * Float(k) / Float(arc)
+            profile.append((max(0, 0.5 * cos(a)), -0.25 + 0.5 * sin(a)))
+        }
+        return lathe(profile: profile, segments: segments)
+    }
+
+    /// Coil spring: 3.5 turns of a 0.05 wire around a 0.35 coil radius, 1 unit tall, along y.
+    static func spring(turns: Float = 3.5, coil: Float = 0.35, wire: Float = 0.05, height: Float = 1,
+                       stepsPerTurn: Int = 24, sides: Int = 10) -> MeshData {
+        var m = MeshData()
+        let steps = Int((turns * Float(stepsPerTurn)).rounded())
+        let angle = 2 * Float.pi * turns
+        let rise = height - 2 * wire
+        var centres: [SIMD3<Float>] = [], tangents: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        for s in 0...steps {
+            let theta = angle * Float(s) / Float(steps)
+            centres.append(SIMD3(coil * cos(theta), -rise / 2 + rise * Float(s) / Float(steps), coil * sin(theta)))
+            let tangent = simd_normalize(SIMD3(-coil * sin(theta), rise / angle, coil * cos(theta)))
+            let radial = SIMD3<Float>(cos(theta), 0, sin(theta))
+            tangents.append(tangent)
+            normals.append(simd_normalize(radial - simd_dot(radial, tangent) * tangent))
+        }
+        sweep(&m, centres: centres, tangents: tangents, normals: normals, radius: wire, sides: sides)
+        return m
+    }
+
+    /// Quarter-circle elbow: centre line radius 0.5 from (-0.5, 0) to (0, 0.5) in the xy plane, tube radius 0.12.
+    static func pipe(radius: Float = 0.5, tube: Float = 0.12, sides: Int = 16, steps: Int = 24) -> MeshData {
+        var m = MeshData()
+        var centres: [SIMD3<Float>] = [], tangents: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        for s in 0...steps {
+            let theta = Float.pi - (Float.pi / 2) * Float(s) / Float(steps)
+            let radial = SIMD3<Float>(cos(theta), sin(theta), 0)
+            centres.append(radial * radius)
+            tangents.append(SIMD3(sin(theta), -cos(theta), 0))
+            normals.append(radial)
+        }
+        sweep(&m, centres: centres, tangents: tangents, normals: normals, radius: tube, sides: sides)
+        return m
+    }
+
+    /// Piston: a 0.76 wide body with a flat crown and three shallow ring grooves near the top.
+    static func piston(segments: Int = 40) -> MeshData {
+        let R: Float = 0.38
+        var profile: [(radius: Float, y: Float)] = [(0, -0.30), (R, -0.30), (R, 0.03)]
+        for g: Float in [0.07, 0.13, 0.19] {
+            profile += [(R, g - 0.02), (R - 0.035, g - 0.01), (R - 0.035, g + 0.01), (R, g + 0.02)]
+        }
+        profile += [(R, 0.21), (0.36, 0.25), (0, 0.25)]
+        return lathe(profile: profile, segments: segments)
+    }
+
+    /// Poppet valve: a thin stem with a mushroom head at the top, 0.69 tall.
+    static func valve(segments: Int = 32) -> MeshData {
+        lathe(profile: [
+            (0, -0.35), (0.04, -0.35), (0.04, 0.24), (0.18, 0.24),
+            (0.19, 0.27), (0.17, 0.31), (0.10, 0.33), (0, 0.34),
+        ], segments: segments)
+    }
+
+    /// Bottle with a round belly, a narrow neck and a closed top, 1 unit tall.
+    static func vase(segments: Int = 40) -> MeshData {
+        lathe(profile: [
+            (0, -0.5), (0.28, -0.5), (0.34, -0.46), (0.42, -0.25), (0.42, -0.05), (0.36, 0.1),
+            (0.2, 0.22), (0.13, 0.3), (0.13, 0.42), (0.16, 0.47), (0.14, 0.5), (0, 0.5),
+        ], segments: segments)
+    }
 }
 
 final class GPUMesh {

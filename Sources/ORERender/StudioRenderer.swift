@@ -61,6 +61,7 @@ final class StudioRenderer {
     private let groundPipeline: MTLRenderPipelineState
     private let surfacePipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
+    private let resolvePipeline: MTLRenderPipelineState
     private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private let depthRead: MTLDepthStencilState
@@ -76,6 +77,7 @@ final class StudioRenderer {
         groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
         compositePipeline = try Self.pipeline(device, library, "studio_quad", "studio_composite", depth: false, blend: true)
+        resolvePipeline = try Self.pipeline(device, library, "studio_quad", "studio_resolve", depth: false)
 
         let ds = MTLDepthStencilDescriptor()
         ds.depthCompareFunction = .less
@@ -193,6 +195,12 @@ final class StudioRenderer {
     func composite(_ image: StudioImage, opacity: Float, on encoder: MTLRenderCommandEncoder) {
         outline.bind(image, opacity: opacity, to: encoder)
         encoder.setRenderPipelineState(compositePipeline)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    }
+
+    func resolve(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) {
+        encoder.setRenderPipelineState(resolvePipeline)
+        encoder.setFragmentTexture(texture, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 

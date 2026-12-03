@@ -5,6 +5,12 @@ extension StudioShaders {
 
     fragment uint studio_id(constant uint& id [[buffer(0)]]) { return id; }
 
+    fragment float4 studio_resolve(float4 position [[position]], texture2d<float> source [[texture(0)]]) {
+        uint2 p = 2 * uint2(position.xy);
+        return 0.25 * (source.read(p) + source.read(p + uint2(1, 0))
+                     + source.read(p + uint2(0, 1)) + source.read(p + uint2(1, 1)));
+    }
+
     fragment float4 studio_composite(float4 position [[position]], texture2d<float> color [[texture(0)]],
                                      texture2d<uint> opaque [[texture(1)]], texture2d<uint> clear [[texture(2)]],
                                      constant InkFrame& frame [[buffer(0)]]) {
