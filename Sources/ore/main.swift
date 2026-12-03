@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 import CoreGraphics
 import AppKit
 import QuartzCore
@@ -505,6 +506,34 @@ case "snapshot3d":
         FileHandle.standardError.write(Data(("snapshot3d: " + error.localizedDescription + "\n").utf8))
         exit(1)
     }
+case "bench-live":
+    // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
+    guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }
+    do {
+        let scene = try JSONDecoder().decode(InkScene.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+        let at = arguments.count > 2 ? Double(arguments[2]) ?? 6 : 6
+        let live = try InkLiveCompositor(scene: scene)
+        let w = Int(live.canvas.width * 2), h = Int(live.canvas.height * 2)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
+        guard let target = live.device.makeTexture(descriptor: d) else { print("no texture"); exit(1) }
+        var ms: [Double] = []
+        for i in 0..<40 {
+            let t0 = CACurrentMediaTime()
+            try live.draw(at: at + Double(i) * 0.016, into: target)
+            ms.append((CACurrentMediaTime() - t0) * 1000)
+        }
+        // wait for the GPU to finish the last frame by reading back
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        target.getBytes(&pixels, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        var opaque = 0
+        for i in stride(from: 3, to: pixels.count, by: 4) where pixels[i] > 128 { opaque += 1 }
+        let sorted = ms.dropFirst(5).sorted()
+        print(String(format: "live frame at t=%.1f: %d of %d pixels opaque (%.1f%%); encode time median %.2f ms, worst %.2f ms",
+                     at, opaque, w * h, 100 * Double(opaque) / Double(w * h), sorted[sorted.count / 2], sorted.last!))
+        exit(opaque > 0 ? 0 : 1)
+    } catch { print("bench-live failed:", error); exit(1) }
 case "snapshot2d":
     guard arguments.count == 5, let time = Double(arguments[2]), time.isFinite else {
         print("Usage: ore snapshot2d <scene.json> <seconds> <output.png> <#rrggbb|transparent|image>")

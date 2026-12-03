@@ -8,15 +8,19 @@ final class ReplyPlayback: VoiceEvents {
     var onCaption: ((String, Int?) -> Void)?
     var onFinish: (() -> Void)?
     var onFailure: ((Error) -> Void)?
+    /// A sentence's first audible sample (device latency included), on CACurrentMediaTime.
+    var onLineStarted: ((Int, Double) -> Void)?
+    /// A sentence's real length in seconds, known once its audio has fully arrived.
+    var onLineDuration: ((Int, Double) -> Void)?
 
     private let config: ElevenLabsConfig
     private lazy var player = GaplessPlayer(events: self)
     private var requests: [Int: Task<Void, Never>] = [:]
-    private var waiting: [Int] = []
-    private var ready: [Int: SynthesisResult] = [:]
     private var spoken: [Int: String] = [:]
     private var playing: Set<Int> = []
     private var streamEnded = false
+    private var failures = 0
+    private var anySpeech = false
     private var stopped = false
 
     init(config: ElevenLabsConfig) {
@@ -26,38 +30,54 @@ final class ReplyPlayback: VoiceEvents {
 
     private func synthesize(id: Int, text: String) {
         guard !stopped else { return }
-        waiting.append(id)
+        playing.insert(id)
+        spoken[id] = text
+        player.beginLine(id)
         requests[id] = Task { @MainActor [weak self, config] in
             do {
-                let audio = try await ElevenLabsClient.synthesize(text, config: config)
+                // Audio is fed to the player chunk by chunk, so sound starts on the first chunk, not after the whole sentence.
+                let audio = try await ElevenLabsClient.synthesize(text, config: config, onChunk: { pcm, words in
+                    DispatchQueue.main.async { self?.chunk(id: id, pcm: pcm, words: words) }
+                })
                 try Task.checkCancellation()
-                self?.received(audio, id: id)
+                self?.completed(audio, id: id)
             } catch is CancellationError {
                 return
             } catch {
-                self?.fail(error)
+                self?.lineFailed(id: id, error: error)
             }
         }
     }
 
     @MainActor
-    private func received(_ audio: SynthesisResult, id: Int) {
+    private func chunk(id: Int, pcm: [Int16], words: [Double]) {
+        guard !stopped else { return }
+        do {
+            try player.append(id, pcm: pcm)
+            player.setWords(id, offsets: words)
+        } catch {
+            lineFailed(id: id, error: error)
+        }
+    }
+
+    @MainActor
+    private func completed(_ audio: SynthesisResult, id: Int) {
         guard !stopped else { return }
         requests[id] = nil
-        ready[id] = audio
-        while let first = waiting.first, let next = ready.removeValue(forKey: first) {
-            waiting.removeFirst()
-            guard !next.pcm.isEmpty else { continue }
-            spoken[first] = next.line.text
-            playing.insert(first)
-            do {
-                try player.enqueue(index: first, pcm: next.pcm, wordOffsets: next.line.wordOffsets)
-            } catch {
-                fail(error)
-                return
-            }
-        }
+        player.setWords(id, offsets: audio.line.wordOffsets)
+        player.endLine(id)
+        onLineDuration?(id, audio.line.duration)
         finishIfReady()
+    }
+
+    /// One sentence failing must not silence the rest: close it empty and carry on. Only a reply with no audio at all fails.
+    @MainActor
+    private func lineFailed(id: Int, error: Error) {
+        guard !stopped else { return }
+        requests[id] = nil
+        failures += 1
+        player.endLine(id)
+        if !anySpeech && failures >= 1 && playing.count <= 1 { fail(error) }
     }
 
     func finishStream() {
@@ -76,20 +96,20 @@ final class ReplyPlayback: VoiceEvents {
         stopped = true
         for request in requests.values { request.cancel() }
         requests.removeAll()
-        ready.removeAll()
-        waiting.removeAll()
         if !playing.isEmpty { player.stop() }
         playing.removeAll()
         spoken.removeAll()
     }
 
     private func finishIfReady() {
-        guard streamEnded, !stopped, waiting.isEmpty, playing.isEmpty else { return }
+        guard streamEnded, !stopped, playing.isEmpty else { return }
         stop()
         onFinish?()
     }
 
     func lineStarted(_ index: Int, at: Double) {
+        anySpeech = true
+        if !stopped { onLineStarted?(index, at) }
         if !stopped, let text = spoken[index] { onCaption?(text, nil) }
     }
 
