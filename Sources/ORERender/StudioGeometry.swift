@@ -21,6 +21,7 @@ final class StudioStage {
     var targets: StudioTargets?
     let shadow: StudioShadowFrame
     private let framing: StageFraming
+    private let supports: [Int?]
 
     init(scene: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
@@ -54,17 +55,19 @@ final class StudioStage {
             guard material.color.w > 0 else { continue }
             let rotation = Mat.rotation(degrees * (.pi / 180))
             let transform = Mat.translation(pos) * rotation * Mat.scale(scale)
-            var bottom = Float.infinity
+            var partLow = SIMD3<Float>(repeating: .infinity)
+            var partHigh = -partLow
             for i in stride(from: 0, to: geometry.vertices.count, by: 6) {
                 let v = geometry.vertices
                 let p = transform * SIMD4(v[i], v[i + 1], v[i + 2], 1)
                 let world = SIMD3(p.x, p.y, p.z)
                 low = simd_min(low, world)
                 high = simd_max(high, world)
-                bottom = min(bottom, world.y)
+                partLow = simd_min(partLow, world)
+                partHigh = simd_max(partHigh, world)
                 points.append(world)
             }
-            parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, bottom: bottom,
+            parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
                                     material: material, id: UInt32(index + 1)))
         }
         // A wholly transparent stage is legal and yields an empty image.
@@ -72,7 +75,20 @@ final class StudioStage {
         let radius = max(points.map { simd_length($0 - center) }.max() ?? 0, 0.0001)
         let extent = points.map { ($0 - center) / radius }
         let floor = points.isEmpty ? 0 : (low.y - center.y) / radius
-        self.parts = parts.map { $0.normalized(center: center, radius: radius) }
+        let normalized = parts.map { $0.normalized(center: center, radius: radius) }
+        self.parts = normalized
+        supports = normalized.indices.map { i in
+            let part = normalized[i]
+            return (0..<i).filter { j in
+                let other = normalized[j]
+                let base = part.low.y - other.high.y
+                return (-0.035...0.16).contains(base)
+                    && min(part.high.x, other.high.x) > max(part.low.x, other.low.x)
+                    && min(part.high.z, other.high.z) > max(part.low.z, other.low.z)
+            }.min { left, right in
+                abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
+            }
+        }
         framing = StageFraming(points: extent)
         shadow = StudioShadowFrame(ground: floor)
         hasTransparency = parts.contains { !$0.opaque }
@@ -80,12 +96,13 @@ final class StudioStage {
 
     func frame(at time: Float, viewport: StudioViewport) -> StudioFrame {
         let camera = framing.camera(at: time, aspect: Float(viewport.width) / Float(viewport.height))
-        let objects = parts.compactMap { part -> StudioObject? in
-            let growth = StageTiming.growth(for: Int(part.id) - 1, at: time)
+        let placements = growthPlacements(at: time)
+        let objects = zip(parts, placements).compactMap { part, placement -> StudioObject? in
+            let growth = placement.growth
             guard growth > 0.001 else { return nil }
             let scale = part.scale * growth
             var pos = part.pos
-            pos.y = part.bottom + (pos.y - part.bottom) * growth
+            pos.y = placement.bottom + (pos.y - part.low.y) * growth
             let model = Mat.translation(pos) * part.rotation * Mat.scale(scale)
             let normal = part.rotation * Mat.scale(SIMD3<Float>(repeating: 1) / scale)
             return StudioObject(mesh: part.mesh, model: model, normal: normal,
@@ -93,6 +110,26 @@ final class StudioStage {
         }
         return StudioFrame(viewProjection: camera.viewProjection, eye: camera.eye, forward: camera.forward, yaw: camera.yaw,
                            shadow: shadow, objects: objects)
+    }
+
+    func growthPlacements(at time: Float) -> [(bottom: Float, growth: Float)] {
+        var placed: [(bottom: Float, growth: Float)] = []
+        for (i, part) in parts.enumerated() {
+            let growth = StageTiming.growth(for: Int(part.id) - 1, at: time)
+            let bottom: Float
+            if let support = supports[i] {
+                let under = parts[support]
+                let position = placed[support]
+                // Scale the designed upper offset with the support. At any
+                // intermediate time an attached part rides the growing face.
+                bottom = position.bottom + (part.low.y - under.low.y) * position.growth
+            } else {
+                let floor = shadow.ground.z
+                bottom = floor + (part.low.y - floor) * growth
+            }
+            placed.append((bottom, growth))
+        }
+        return placed
     }
 }
 
@@ -140,14 +177,15 @@ struct StudioPart {
     let pos: SIMD3<Float>
     let scale: SIMD3<Float>
     let rotation: float4x4
-    let bottom: Float
+    let low: SIMD3<Float>
+    let high: SIMD3<Float>
     let material: StageMaterial
     let id: UInt32
     var opaque: Bool { material.color.w >= 1 && material.effects.y == 0 }
 
     func normalized(center: SIMD3<Float>, radius: Float) -> Self {
         Self(mesh: mesh, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
-             bottom: (bottom - center.y) / radius, material: material, id: id)
+             low: (low - center) / radius, high: (high - center) / radius, material: material, id: id)
     }
 }
 

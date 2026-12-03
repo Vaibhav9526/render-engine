@@ -1,3 +1,4 @@
+import Foundation
 import OREScene
 
 struct StageMaterial {
@@ -20,13 +21,24 @@ struct StageMaterial {
 
     private static let presets: [String: Preset] = [
         "steel": .init(hex: 0xb9bec4, roughness: 0.30, metalness: 0.94, coat: 0.12, coatRoughness: 0.24),
+        "alu": .init(hex: 0xc9d1dc, roughness: 0.29, metalness: 0.92, coat: 0.09, coatRoughness: 0.24),
+        "titanium": .init(hex: 0x8e99a8, roughness: 0.36, metalness: 0.96, coat: 0.11, coatRoughness: 0.25),
         "chrome": .init(hex: 0xd3d5d6, roughness: 0.13, metalness: 1, coat: 0.15, coatRoughness: 0.10),
         "brass": .init(hex: 0xd2a64c, roughness: 0.34, metalness: 0.92, coat: 0.10, coatRoughness: 0.25),
         "gold": .init(hex: 0xf2c14e, roughness: 0.24, metalness: 1, coat: 0.12, coatRoughness: 0.20),
+        "copper": .init(hex: 0xb37f60, roughness: 0.31, metalness: 0.95, coat: 0.13, coatRoughness: 0.22),
+        "iron": .init(hex: 0x585d65, roughness: 0.52, metalness: 0.90, coat: 0.05, coatRoughness: 0.33),
         "rubber": .init(hex: 0x34383d, roughness: 0.81, metalness: 0, coat: 0, coatRoughness: 0.5, sheen: 0.55),
         "glass": .init(hex: 0x9ebfcb, roughness: 0.09, metalness: 0, coat: 0.55, coatRoughness: 0.12, glass: 1, opacity: 0.24),
+        "water": .init(hex: 0x3f7390, roughness: 0.15, metalness: 0, coat: 0.32, coatRoughness: 0.16, glass: 1, opacity: 0.35),
         "wood": .init(hex: 0xc99a68, roughness: 0.63, metalness: 0, coat: 0.17, coatRoughness: 0.40),
         "ceramic": .init(hex: 0xfaf7f0, roughness: 0.33, metalness: 0, coat: 0.65, coatRoughness: 0.18),
+        "paper": .init(hex: 0xe8e6e1, roughness: 0.93, metalness: 0, coat: 0, coatRoughness: 0.70),
+        "gloss": .init(hex: 0xc2c8cf, roughness: 0.29, metalness: 0, coat: 0.58, coatRoughness: 0.17),
+        "soft": .init(hex: 0xb9bec4, roughness: 0.76, metalness: 0, coat: 0, coatRoughness: 0.70, sheen: 0.60),
+        "matte": .init(hex: 0x8b8e93, roughness: 0.83, metalness: 0, coat: 0, coatRoughness: 0.72),
+        "metal": .init(hex: 0xc2c8cf, roughness: 0.42, metalness: 0.95, coat: 0.08, coatRoughness: 0.30),
+        "black": .init(hex: 0x2c2e33, roughness: 0.48, metalness: 0, coat: 0.25, coatRoughness: 0.33),
         "glow": .init(hex: 0xff9a3c, roughness: 0.32, metalness: 0, coat: 0.12, coatRoughness: 0.28, glow: 0.9),
         "paint": .init(hex: 0x8b8e93, roughness: 0.40, metalness: 0, coat: 0.38, coatRoughness: 0.28),
         "plastic": .init(hex: 0x8b8e93, roughness: 0.48, metalness: 0, coat: 0.14, coatRoughness: 0.35)
@@ -37,7 +49,9 @@ struct StageMaterial {
         "butter": 0xe0c477, "sun": 0xd6a83c, "yellow": 0xd6a83c, "orange": 0xc9692e,
         "coral": 0xc1604f, "red": 0xa8352d, "sky": 0x8aafcc, "blue": 0x2f5689,
         "mint": 0x94bca2, "leaf": 0x53794a, "green": 0x53794a,
-        "brown": 0x6d4a2f, "tan": 0xb9946f, "cream": 0xe4d9c2, "purple": 0x6e577f, "pink": 0xb77382
+        "brown": 0x6d4a2f, "tan": 0xb9946f, "cream": 0xe4d9c2,
+        "lilac": 0xa895b9, "violet": 0x6e577f, "peach": 0xdca68a,
+        "purple": 0x6e577f, "pink": 0xb77382
     ]
     private static let glowTones: [String: UInt32] = [
         "red": 0xff4338, "orange": 0xff9a3c, "yellow": 0xffd84d, "sun": 0xffb930,
@@ -57,30 +71,18 @@ struct StageMaterial {
     }
 
     init(part: StagePart) throws {
-        let material = (part.mat ?? "paint").lowercased()
+        let material = (part.mat ?? "gloss").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let fields = material.split(separator: ":", omittingEmptySubsequences: false)
-        let name = fields.first.map(String.init) ?? ""
-        let tint: String?
-        let preset: Preset
-        if let known = Self.presets[name], fields.count <= 2 {
-            preset = known
-            tint = fields.count == 2 ? String(fields[1]) : nil
-        } else if fields.count == 1, Self.realTones[name] != nil || Self.parseHex(name) != nil {
-            preset = Self.presets["paint"]!
-            tint = name
-        } else {
-            throw StageError("Unknown 3D material '\(material)'")
+        let raw = fields.first.map(String.init) ?? ""
+        let name = ["aluminum", "aluminium", "al"].contains(raw) ? "alu" : raw
+        let known = Self.presets[name]
+        let preset = known ?? Self.presets["gloss"]!
+        func resolve(_ value: String?) -> UInt32? {
+            guard let color = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+            return Self.parseHex(color) ?? (preset.glow > 0 ? Self.glowTones[color] : nil) ?? Self.realTones[color]
         }
-        let hex: UInt32
-        if let named = (part.color ?? tint)?.lowercased() {
-            let glow = preset.glow > 0 ? Self.glowTones[named] : nil
-            guard let color = Self.parseHex(named) ?? glow ?? Self.realTones[named] else {
-                throw StageError("Unknown 3D colour '\(named)'")
-            }
-            hex = color
-        } else {
-            hex = preset.hex
-        }
+        let tint = fields.count == 2 ? String(fields[1]) : (known == nil ? raw : nil)
+        let hex = resolve(part.color) ?? resolve(tint) ?? preset.hex
         for value in [part.roughness, part.metalness, part.clearcoat, part.opacity].compactMap({ $0 }) {
             guard (0...1).contains(value) else { throw StageError("3D material overrides must be within 0...1") }
         }
