@@ -62,11 +62,11 @@ Run `swift run -c release ore assistant` to launch ORE in the menu bar. Open Per
 
 Paste an ElevenLabs key into Settings and choose Remi, Rachel, or a custom voice ID. Remi is the default. ORE reads the key and voice from one Keychain record once per process and updates its in-memory copy on save or removal. `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` override the corresponding saved values.
 
-The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch springs open, the mascot changes motion with the listening, thinking, and speaking states, and the current caption word pops on a playback event. Onboarding cards enter in order. These animations respect Reduce Motion.
+The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch springs out from the camera cutout, or from the top centre on a display without one. Teal dashes follow the microphone while listening, magenta dots pulse while thinking, and orange bars follow the voice while speaking. The notch closes when the answer ends. The current caption word pops on a playback event, and onboarding cards enter in order. These animations respect Reduce Motion.
 
 The shell plays sounds for listening, response completion, errors, and entering the speaking state. The [built-in cue set](Sources/OREApp/Resources/Sounds/README.md) also has pen, whoosh, card and pop effects for drawing callers. Missing sound files are silent.
 
-Run `swift run -c release ore notch-preview /tmp/ore-preview` to export the shell surfaces without opening a window. [Reference artwork provenance](Sources/OREApp/Resources/Reference/PROVENANCE.md).
+Run `swift run -c release ore notch-preview /tmp/ore-preview` to export the shell surfaces without opening a window. Run `swift run -c release ore notch-frames /tmp/ore-notch-frames` for 12 PNGs that show the opening spring and the change from Listening to Thinking. [Reference artwork provenance](Sources/OREApp/Resources/Reference/PROVENANCE.md).
 
 ## Agent
 

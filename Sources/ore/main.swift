@@ -251,14 +251,18 @@ func audioTests() {
     let probe = AudioProbe()
     let player = GaplessPlayer(events: probe)
     player.muted = true
-    // Two silent sentences of 0.5 s and 0.4 s, queued together.
+    var meteredLevels: [Float] = []
+    player.onLevel = { meteredLevels.append($0) }
+    // Queue a steady nonzero signal and silence, both muted at the output device.
     do {
-        try player.enqueue(index: 0, pcm: [Int16](repeating: 0, count: 12_000), wordOffsets: [0, 0.2, 0.35])
+        try player.enqueue(index: 0, pcm: [Int16](repeating: 4_096, count: 12_000), wordOffsets: [0, 0.2, 0.35])
         try player.enqueue(index: 1, pcm: [Int16](repeating: 0, count: 9_600), wordOffsets: [0, 0.2])
     } catch { check("audio engine starts (\(error))", false); return }
     let until = Date().addingTimeInterval(4)
     while Date() < until, !probe.log.contains("end1") { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     player.stop()
+    check("voice meter follows the current PCM and returns to zero when idle",
+          meteredLevels.contains(where: { abs($0 - 0.5) < 0.01 }) && meteredLevels.last == 0)
     check("both sentences started and finished", probe.log.contains("start0") && probe.log.contains("end0") && probe.log.contains("start1") && probe.log.contains("end1"))
     check("events arrive in playback order", {
         let order = ["start0", "end0", "start1", "end1"].compactMap { probe.log.firstIndex(of: $0) }
@@ -375,7 +379,7 @@ func appTests() {
               reloaded.config(environment: ["ELEVENLABS_API_KEY": "fixture-only"])?.voiceID == "sample_voice-2"
               && VoiceCredential(key: "legacy").voiceID == remi)
     } catch { check("voice settings round-trip", false) }
-    check("Core Animation supplies notch and word springs, mascot bounce, stagger, and Reduce Motion", AppShell.testMotion())
+    check("caption word springs and onboarding stagger respect Reduce Motion", AppShell.testMotion())
     let sounds = SoundPlayer()
     check("all nine sounds decode without playing", SoundCue.allCases.allSatisfy { (sounds.duration(of: $0) ?? 0) > 0 })
     var lookups = 0
@@ -397,7 +401,27 @@ func appTests() {
     check("captions highlight the current word and preserve spaces around it",
           caption.before == "The  " && caption.current == "beam" && caption.after == " pivots."
           && CaptionFocus(text: "Untimed", wordIndex: nil).after == "Untimed")
-    check("the reference icon and both mascot poses load from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
+    check("the reference menu icon loads from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
+}
+
+func notchTests() {
+    let screen = CGRect(x: -1440, y: 100, width: 1440, height: 900)
+    let left = CGRect(x: -1440, y: 966, width: 625, height: 34)
+    let right = CGRect(x: -633, y: 966, width: 633, height: 34)
+    let physical = NotchGeometry(screen: screen, safeTop: 34, auxiliaryLeft: left, auxiliaryRight: right)
+    check("physical notch uses the auxiliary gap and reaches the screen edge",
+          physical.cutout == CGRect(x: -815, y: 966, width: 182, height: 34)
+          && physical.frame.midX == -724 && physical.frame.maxY == screen.maxY
+          && physical.frame.width == 244 && physical.openingSize == CGSize(width: 182, height: 34))
+    let plain = NotchGeometry(screen: screen, safeTop: 0, auxiliaryLeft: left, auxiliaryRight: right)
+    check("a display without a physical notch centers the pill at the top",
+          plain.cutout == nil && plain.frame.midX == screen.midX && plain.frame.maxY == screen.maxY
+          && plain.openingSize.width < plain.frame.width && plain.frame.height == 28)
+    check("Listening is teal, Thinking magenta, Speaking orange, and idle emits no glow",
+          NotchActivity.listening.glowRGB == 0x2ce8bc && NotchActivity.thinking.glowRGB == 0xde58ee
+          && NotchActivity.speaking.glowRGB == 0xff953e && NotchActivity.idle.glowRGB == nil)
+    check("notch shoulders flare, bottom corners round, the spring overshoots slightly, and both meters respond",
+          MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
 func modePromptTests() {
@@ -439,19 +463,25 @@ case "selftest":
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }
+    notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 case "assistant":
     MainActor.assumeIsolated { AppShell.run() }
-case "notch-preview":
+case "notch-preview", "notch-frames":
     guard arguments.count == 2 else {
-        print("usage: ore notch-preview <directory>")
+        print("usage: ore \(command) <directory>")
         exit(2)
     }
     do {
         let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
-        try MainActor.assumeIsolated { try AppShellPreview.write(to: directory) }
-        print("Wrote menu bar, notch, captions, settings and onboarding previews.")
+        if command == "notch-frames" {
+            try MainActor.assumeIsolated { try AppShellPreview.writeNotchFrames(to: directory) }
+            print("Wrote 12 notch frames showing grow-in and the Listening to Thinking transition.")
+        } else {
+            try MainActor.assumeIsolated { try AppShellPreview.write(to: directory) }
+            print("Wrote menu bar, notch, captions, settings and onboarding previews.")
+        }
     } catch {
         print("Preview failed: \(error.localizedDescription)")
         exit(1)
@@ -671,7 +701,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, notch-preview <directory>, selftest, selftest-audio, voice-live, snapshot2d, snapshot3d, spatial-preview, spatial-live")
+    print("ore v2. commands: assistant, notch-preview <directory>, notch-frames <directory>, selftest, selftest-audio, voice-live, snapshot2d, snapshot3d, spatial-preview, spatial-live")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

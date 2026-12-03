@@ -44,20 +44,14 @@ public enum AppShell {
 
     public static func testMotion() -> Bool {
         let layer = CALayer()
-        ShellMotion.notchOpen.apply(to: layer, reduceMotion: false)
-        let notch = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
-        let springOpen = notch?.animations?.compactMap { $0 as? CASpringAnimation }.count == 2
         ShellMotion.captionWord.apply(to: layer, reduceMotion: false)
         let caption = layer.animation(forKey: "ore.motion") as? CASpringAnimation
-        ShellMotion.mascot(.speaking).apply(to: layer, reduceMotion: false)
-        let mascot = layer.animation(forKey: "ore.motion") as? CABasicAnimation
         ShellMotion.onboardingCard(0).apply(to: layer, reduceMotion: false)
         let first = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
         ShellMotion.onboardingCard(2).apply(to: layer, reduceMotion: false)
         let third = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
-        ShellMotion.notchOpen.apply(to: layer, reduceMotion: true)
-        return springOpen && caption?.keyPath == "transform.scale" && caption?.duration == 0.3
-            && mascot?.autoreverses == true && mascot?.repeatCount == .infinity
+        ShellMotion.captionWord.apply(to: layer, reduceMotion: true)
+        return caption?.keyPath == "transform.scale" && caption?.duration == 0.3
             && (third?.beginTime ?? 0) - (first?.beginTime ?? 0) >= 0.15 && third?.fillMode == .backwards
             && layer.animation(forKey: "ore.motion") == nil
     }
@@ -70,7 +64,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let sounds = SoundPlayer()
     private let agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
-    private let notch = FloatingSurface()
+    private let notch = NotchSurface()
     private let caption = FloatingSurface()
     private var ink: LiveInk?
     private lazy var spatial = SpatialSession()
@@ -234,6 +228,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             self.changeActivity(.speaking)
             self.updateCaption(text, word: word)
         }
+        reply.onLevel = { [weak self] level in
+            guard let self, self.turnID == id, self.activity == .speaking else { return }
+            self.updateNotch(level: level)
+        }
         reply.onFinish = { [weak self] in
             guard let self, self.turnID == id else { return }
             self.sounds.play(.done)
@@ -303,7 +301,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         self.activity = activity
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
         if activity == .idle { notch.hide(); escapeKey.unregister() }
-        else { escapeKey.register(); updateNotch(level: activity == .speaking ? 0.58 : 0) }
+        else { escapeKey.register(); updateNotch(level: 0) }
     }
 
     /// Escape: stop listening or speaking, clear the drawing, cursor, captions and notch.
@@ -317,14 +315,13 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func updateNotch(level: Float) {
         guard let screen = screen ?? NSScreen.main else { return }
-        notch.show(NotchView(activity: activity, level: level, animated: true),
-                   screen: screen, atTop: true, entrance: .notchOpen)
+        notch.show(activity, level: level, on: screen)
     }
 
     private func updateCaption(_ text: String, word: Int?) {
         guard let screen = screen ?? NSScreen.main else { return }
         caption.show(CaptionView(text: text, word: word, animated: true).frame(maxWidth: min(700, screen.visibleFrame.width - 36)),
-                     screen: screen, atTop: false)
+                     screen: screen)
     }
 
     private func showNotice(_ text: String) {
@@ -382,21 +379,14 @@ private final class FloatingSurface {
         panel.level = .screenSaver
     }
 
-    func show(_ content: some View, screen: NSScreen, atTop: Bool, entrance: ShellMotion? = nil) {
+    func show(_ content: some View, screen: NSScreen) {
         view.rootView = AnyView(content)
         let size = view.fittingSize
         let frame = screen.visibleFrame
-        let y = atTop ? min(frame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - size.height : frame.minY + 54
-        let bounds = CGRect(x: frame.midX - size.width / 2, y: y, width: size.width, height: size.height)
+        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + 54, width: size.width, height: size.height)
         if panel.frame != bounds { panel.setFrame(bounds, display: true) }
-        if !panel.isVisible {
-            panel.orderFrontRegardless()
-            if let layer = view.layer { entrance?.apply(to: layer) }
-        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
-    func hide() {
-        view.layer?.removeAnimation(forKey: "ore.motion")
-        panel.orderOut(nil)
-    }
+    func hide() { panel.orderOut(nil) }
 }
