@@ -23,6 +23,7 @@ public struct BeatStreamParser {
     private var escaped = false
     private var depth = 0
     private var lineLength = 0
+    private var line = Data()
     private var beatID = 0
     private var say: String?
     private var marks: [Mark] = []
@@ -40,6 +41,7 @@ public struct BeatStreamParser {
                 continue
             }
             lineLength += 1
+            if lineLength <= 262_144 { line.append(byte) }
             guard lineLength <= 262_144 else {
                 phase = .invalid
                 continue
@@ -150,8 +152,29 @@ public struct BeatStreamParser {
         marks.removeAll(keepingCapacity: true)
     }
 
+    /// A line that did not follow the say-first order (extra leading keys, marks before say) and so emitted nothing while
+    /// streaming. Parse the whole line as ordinary JSON so the beat is late rather than lost.
+    private mutating func recoverWholeLine(into events: inout [BeatStreamEvent]) -> Bool {
+        guard say == nil, lineLength <= 262_144,
+              let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let text = obj["say"] as? String else { return false }
+        let narration = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        marks.removeAll(keepingCapacity: true)
+        say = narration
+        if !narration.isEmpty { events.append(.sayReady(beatID: beatID, say: narration)) }
+        for raw in (obj["marks"] as? [Any]) ?? [] {
+            guard JSONSerialization.isValidJSONObject(raw), let data = try? JSONSerialization.data(withJSONObject: raw),
+                  let mark = validator.decodeMark(data) else { continue }
+            append(mark, into: &events)
+        }
+        completeBeat(into: &events)
+        return true
+    }
+
     private mutating func endLine(into events: inout [BeatStreamEvent]) {
-        if phase != .start && phase != .done {
+        if phase == .invalid, recoverWholeLine(into: &events) {
+            phase = .start
+        } else if phase != .start && phase != .done {
             skippedLines += 1
             // Once narration has been sent to voice it cannot be retracted. Close that beat with its accepted marks.
             completeBeat(into: &events)
@@ -162,5 +185,6 @@ public struct BeatStreamParser {
         escaped = false
         depth = 0
         lineLength = 0
+        line.removeAll(keepingCapacity: true)
     }
 }

@@ -104,17 +104,22 @@ func agentTests() {
         + #"{"say":"This broken beat has usable speech.","marks":[{"do":"dot","at":[10,20]},"# + "\n"
         + #"{"do":"dot","at":[40,50]}"# + "\n"
     let recovered = parser.feed(corrupt)
+    check("a line with keys in the wrong order is kept as a late beat, not dropped",
+          recovered.first == .sayReady(beatID: 1, say: "Wrong field order.")
+          && recovered.contains(.beatDone(beatID: 1, beat: Beat(say: "Wrong field order.", marks: []))))
     check("malformed lines recover at newline and close narration already delivered",
-          recovered.count == 3 && recovered.first == .sayReady(beatID: 1, say: "This broken beat has usable speech.")
-          && parser.skippedLines == 3)
+          recovered.contains(.sayReady(beatID: 2, say: "This broken beat has usable speech.")) && parser.skippedLines == 2)
     check("a late beat starts a new event group after a malformed standalone mark",
           parser.feed(#"{"say":"Now the next numbered lever appears."#).isEmpty
-          && parser.feed("\"") == [.sayReady(beatID: 2, say: "Now the next numbered lever appears.")])
+          && parser.feed("\"") == [.sayReady(beatID: 3, say: "Now the next numbered lever appears.")])
     let late = parser.feed(#","marks":[{"do":"line","pts":[[0,1],[70,80]]}"#)
+    check("keys in any order, with extra leading keys, still deliver the narration",
+          { var q = BeatStreamParser(canvas: canvas); let e = q.feed(#"{"id":7,"marks":[{"do":"dot","at":[5,6]}],"say":"Order should not matter."}"# + "\n")
+            return e.first == .sayReady(beatID: 0, say: "Order should not matter.") && e.count == 3 }())
     check("a delayed mark still arrives with the already-spoken beat ID",
-          late.count == 1 && late.contains { if case .markReady(2, 0, _) = $0 { return true }; return false })
+          late.count == 1 && late.contains { if case .markReady(3, 0, _) = $0 { return true }; return false })
     check("EOF closes a truncated beat without claiming a new say",
-          parser.finish().contains { if case .beatDone(2, _) = $0 { return true }; return false })
+          parser.finish().contains { if case .beatDone(3, _) = $0 { return true }; return false })
 
     let display = ScreenshotDisplay(number: 2, frame: CGRect(x: -1440, y: 100, width: 1440, height: 900),
                                     pixels: CGSize(width: 2880, height: 1800))
@@ -165,12 +170,30 @@ func agentTests() {
 
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+func sayQueueTests() {
+    var parser = BeatStreamParser(canvas: CGSize(width: 800, height: 600))
+    let queue = SayQueue()
+    var spoken: [String] = [], drawn = 0, order: [String] = []
+    queue.onSay = { _, t in spoken.append(t); order.append("say") }
+    queue.onMark = { _, _, _ in drawn += 1; order.append("mark") }
+    // Chunks as a model streams them: the second beat's say arrives while the first beat's marks are still coming.
+    let chunks = [(#"{"say":"First sentence goes here.","marks":[{"do":"dot","at":[10,20]},"#, 0.5),
+                  (#"{"do":"dot","at":[30,40]}]}"# + "\n", 1.4),
+                  (#"{"say":"Second one follows.","marks":[{"do":"dot","at":[50,60]}]}"# + "\n", 2.0)]
+    for (c, t) in chunks { queue.ingest(parser.feed(c), at: t) }
+    check("sentences reach the voice in order", spoken == ["First sentence goes here.", "Second one follows."])
+    check("marks are passed on for drawing", drawn == 3)
+    check("speech was handed over before any mark of its beat", queue.speechNeverWaitedOnMarks && order.first == "say")
+    check("timing is recorded per beat", queue.timings[0]?.sayReadyAt == 0.5 && queue.timings[0]?.beatDoneAt == 1.4)
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
     sceneTests()
     voiceTests()
     agentTests()
+    sayQueueTests()
     parserTests()
     for (name, passed) in stageSelfTests() { check(name, passed) }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
