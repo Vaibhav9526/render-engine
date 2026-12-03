@@ -187,6 +187,36 @@ func sayQueueTests() {
     check("timing is recorded per beat", queue.timings[0]?.sayReadyAt == 0.5 && queue.timings[0]?.beatDoneAt == 1.4)
 }
 
+final class AudioProbe: VoiceEvents {
+    var log: [String] = []
+    var times: [String: Double] = [:]
+    func lineStarted(_ index: Int, at: Double) { log.append("start\(index)"); times["start\(index)"] = at }
+    func wordReached(line: Int, word: Int, at: Double) { log.append("w\(line).\(word)") }
+    func lineFinished(_ index: Int, at: Double) { log.append("end\(index)"); times["end\(index)"] = at }
+}
+
+func audioTests() {
+    let probe = AudioProbe()
+    let player = GaplessPlayer(events: probe)
+    player.muted = true
+    // Two silent sentences of 0.5 s and 0.4 s, queued together.
+    do {
+        try player.enqueue(index: 0, pcm: [Int16](repeating: 0, count: 12_000), wordOffsets: [0, 0.2, 0.35])
+        try player.enqueue(index: 1, pcm: [Int16](repeating: 0, count: 9_600), wordOffsets: [0, 0.2])
+    } catch { check("audio engine starts (\(error))", false); return }
+    let until = Date().addingTimeInterval(4)
+    while Date() < until, !probe.log.contains("end1") { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    player.stop()
+    check("both sentences started and finished", probe.log.contains("start0") && probe.log.contains("end0") && probe.log.contains("start1") && probe.log.contains("end1"))
+    check("events arrive in playback order", {
+        let order = ["start0", "end0", "start1", "end1"].compactMap { probe.log.firstIndex(of: $0) }
+        return order == order.sorted() && order.count == 4 }())
+    check("every word was reported", ["w0.0", "w0.1", "w0.2", "w1.0", "w1.1"].allSatisfy { probe.log.contains($0) })
+    if let e0 = probe.times["end0"], let s1 = probe.times["start1"] {
+        check("the second sentence starts within 30 ms of the first ending (gapless)", abs(s1 - e0) < 0.03)
+    } else { check("gapless timing was recorded", false) }
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -196,6 +226,10 @@ case "selftest":
     sayQueueTests()
     parserTests()
     for (name, passed) in stageSelfTests() { check(name, passed) }
+    print(failures == 0 ? "all passed" : "\(failures) FAILED")
+    exit(failures == 0 ? 0 : 1)
+case "selftest-audio":
+    audioTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 case "voice-live":
@@ -218,6 +252,25 @@ case "voice-live":
             for (i, p) in plan.enumerated() {
                 print(String(format: "line %d: first audio %.0f ms, plays %.2f s, starts at %.2f s, gap %.2f s, %d words", i + 1,
                              results[i]!.firstAudioLatency * 1000, lines[i].duration, p.start, p.gap, lines[i].wordOffsets.count))
+            }
+            if CommandLine.arguments.contains("--play") {
+                final class Probe: VoiceEvents {
+                    var starts: [Int: Double] = [:], ends: [Int: Double] = [:], words = 0
+                    func lineStarted(_ i: Int, at: Double) { starts[i] = at }
+                    func wordReached(line: Int, word: Int, at: Double) { words += 1 }
+                    func lineFinished(_ i: Int, at: Double) { ends[i] = at }
+                }
+                let probe = Probe()
+                let player = GaplessPlayer(events: probe)
+                for (i, r) in results.enumerated() { try player.enqueue(index: i, pcm: r!.pcm, wordOffsets: r!.line.wordOffsets) }
+                let t0 = Date()
+                while Date().timeIntervalSince(t0) < 14, probe.ends.count < sentences.count { await Task.yield(); try await Task.sleep(nanoseconds: 20_000_000) }
+                player.stop()
+                if let first = probe.starts[0], let last = probe.ends[sentences.count - 1] {
+                    let audio = results.compactMap { $0?.line.duration }.reduce(0, +)
+                    print(String(format: "heard: %.2f s of wall time for %.2f s of audio (%.0f ms of silence in total)", last - first, audio, max(0, last - first - audio) * 1000))
+                }
+                print("played \(probe.ends.count) of \(sentences.count) lines, \(probe.words) word events")
             }
             print(String(format: "answer ends at %.2f s; v1 style (request after previous ends + 0.35 s pause) would end at about %.2f s",
                          plan.last!.end, v1End(results.compactMap { $0 })))
