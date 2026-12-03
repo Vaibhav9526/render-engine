@@ -50,8 +50,7 @@ enum InkTiming {
                 output.append((beat.marks[mark.index], Placement(
                     index: output.count, start: time + mark.start, duration: mark.duration)))
             }
-            let end = line.marks.last.map { $0.start + $0.duration } ?? 0
-            time += max(length, end)
+            time += length
         }
         return output
     }

@@ -27,11 +27,30 @@ public func inkSelfTests() -> [(String, Bool)] {
     tests.append(("2D placement follows LinePlanner and preserves the line rest",
                   placements?.count == 3 && placements?[1].1.start == expected.marks[1].start
                       && placements?[1].1.duration == expected.marks[1].duration && placements?[2].1.start == 3))
+    var rushed = twoLines
+    rushed.lineDurations = [0.1, 1]
+    let rush = try? InkTiming.plan(rushed)
+    tests.append(("a short line keeps the next beat on the voice clock",
+                  rush?[2].1.start == 0.1 && rush?[0].1.duration == PacingRules().floor))
     InkFonts.ensureRegistered()
     let fonts = [InkFonts.handwriting, InkFonts.label].allSatisfy { name in
         CTFontCopyPostScriptName(CTFontCreateWithName(name as CFString, 16, nil)) as String == name
     }
     tests.append(("both bundled CoreText font families register", fonts))
+    if let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256,
+                               space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 32, width: 64, height: 32))
+        let sampled = context.makeImage().flatMap(InkBackdrop.init(image:))
+        let size = InkPoint(64, 64)
+        let top = sampled?.luminance(in: SIMD4(25, 6, 10, 8), canvas: size)
+        let bottom = sampled?.luminance(in: SIMD4(25, 48, 10, 8), canvas: size)
+        tests.append(("2D backdrop samples the correct regions in top-left coordinates",
+                      (top ?? 1) < 0.1 && (bottom ?? 0) > 0.9))
+    }
 
     do {
         let scene = InkScene(width: 200, height: 96, beats: [Beat(say: "", marks: [line])])
