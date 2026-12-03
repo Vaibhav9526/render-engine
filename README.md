@@ -6,7 +6,8 @@ A voice assistant that answers by **drawing on your screen while it talks**: han
 cursor, and lit 3D models, all kept in step with the spoken words. Swift + Metal, macOS 14+.
 
 ORE is an original implementation. The behaviour was studied from a reference app and written up in
-[`docs/clicky-rendering-spec.md`](docs/clicky-rendering-spec.md); none of that app's code, shaders, sounds or artwork is used.
+[`docs/clicky-rendering-spec.md`](docs/clicky-rendering-spec.md). The [guiding cursor](docs/guiding-cursor.md)
+credits its MIT motion reference and the public logo used in its documentation.
 
 ![A frame rendered by ORE on a dark background](docs/images/demo-dark.png)
 
@@ -26,7 +27,7 @@ Hold **Control+Option**, ask a question out loud, let go.
 | Timing | Strokes are fitted into each spoken phrase (80 ms lead, 120 ms tail, slowdown capped at 1.4x) and re-fitted on every word |
 | Paper | Cards with tinted headers and grid/dot/plain boards, wash fills, pencil grain, highlight swipe |
 | Ink | GPU "time map" reveal (one uniform animates a stroke), felt-pen pressure and taper, bowed lines, contrast halos, ink that adapts to dark/light content under it, Patrick Hand lettering |
-| Cursor | Flight gate (450 ms first hold, none under 110 units, `min(550 ms, 200 ms + d/2400)`), arc flight, rides the pen tip, soft follower dot |
+| Cursor | Spring-following blue companion, cubic flight, pen-tip tracking, streamed point labels, and numbered display coordinates |
 | 3D | Lit stages with shadow map, half-resolution SSAO, ID-buffer outlines and picking, AgX tone mapping, procedural room lighting |
 | UI | Transparent click-through overlay, caption pill, notch-style status pill, permissions onboarding, Settings window (key stored in the Keychain) |
 | Sounds | Original synthesised listen / done / error chimes and pen scratch |
@@ -84,8 +85,8 @@ Working and tested without hardware: scheduling, parsing, rendering (offscreen s
 onboarding logic. **Needs a person at the machine:** microphone, global hotkey and screen-recording permissions, a live
 ElevenLabs call, and how the sounds feel.
 
-**ORE is not a full clone of the reference app.** It reproduces the drawing, voice, cursor, paper-card and 3D core. Pointing at
-real UI elements, computer control, agents, lessons, saved drawings, integrations and the browser bridge are not built; see
+**ORE is not a full clone of the reference app.** It reproduces the drawing, voice, cursor, paper-card and 3D core. The guide can
+point to screenshot coordinates supplied by the model. Computer control, agents, lessons, saved drawings, integrations and the browser bridge are not built; see
 [`docs/parity-audit.md`](docs/parity-audit.md) for the item-by-item list. 3D labels and motion marks are not ported yet
 (PR #36 targets the old renderer). Known visual issue: a faint streak along the lower-left edge of the 3D ground shadow.
 

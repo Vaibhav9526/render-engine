@@ -18,8 +18,8 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 | Wash fill, pencil grain, highlight swipe | Done | Inks follow the spec's filter contract; exact noise is not byte-identical |
 | Handwriting font | Done | Patrick Hand and Barlow (OFL) |
 | Voice synchronised to strokes | Partial | Phrase-level fitting plus word-exact ElevenLabs timestamps. Streams audio (starts on the first chunk), falls back audibly to the system voice with an on-screen notice, stalls for at most 8 s (watchdog) and flushes undrawn marks. Verified with a live `diagnose-voice` run on one machine; not yet measured for audible sync error, and the reference's realtime-websocket path is not replicated |
-| Pointing without drawing | Partial | A `point` mark sends the cursor to a spot and draws short red ticks beside it, as seen in the reference's demo video; the reference's native click-target pill and landing animation are not replicated |
-| Guiding cursor flying to marks | Partial | Flight gate and arc match the spec; the cursor art is original |
+| Pointing without drawing | Partial | A `point` mark or numbered screenshot tag sends the guide to a target. The name streams in a trailing pill and the guide pulses once on arrival. Click progression is absent. |
+| Guiding cursor flying to marks | Partial | The live companion follows the system pointer with a spring, flies along a cubic, and tracks the pen while it draws. The cursor body is drawn in AppKit. |
 | 3D studio: shadows, SSAO, outlines, AgX | Partial | Codex-written, hand-merged. Known defects: shadows look detached from the parts, label leader lines cross the models, and there is no per-part contact shadow |
 | 3D labels, motion marks, camera moves | Partial | Ported onto the studio renderer (poses, parenting, camera moves, leader labels). Leader routing does not avoid parts; stage fade-in is not implemented |
 | Live captions | Addition | Not parity: the reference's own drawing code calls its subtitles "debug subtitles". ORE shows them as a feature |
@@ -32,7 +32,7 @@ Legend: **Done** = implemented and tested here. **Partial** = a smaller or diffe
 
 | Area | Reference evidence (class or resource names) | Status |
 |---|---|---|
-| Pointing at real UI elements and clicking | `ElementLocationDetector`, `ClickyPointerEvaluationDriver`, `GuidedClickTargetScroll`, `DetachedCursorClickPanel` | **Missing.** ORE's cursor only visits things it draws; it cannot find a button in a screenshot and move the real pointer |
+| Pointing at real UI elements and clicking | `ElementLocationDetector`, `ClickyPointerEvaluationDriver`, `GuidedClickTargetScroll`, `DetachedCursorClickPanel` | **Partial.** ORE maps model-supplied screenshot coordinates to a click-through guide. It does not detect controls locally or move the real pointer. |
 | Computer control / take-over | `ClickyTakeOverController`, `ClickyTakeOverOverlay`, `ClickyUserInputBlocker`, `ClickyAppDriver` | **Missing** |
 | Agents (run Codex / Claude Code tasks, handoff, finished cues) | `CodexAgentSession`, `HandoffManager`, `ClickyAgentCommentaryRelay`, `AgentHarnessRunner*` | **Missing** (ORE only asks Codex for a drawing) |
 | Lessons: record, play, print (polaroid warp) | `ClickyLessonRecorder/Player/Printer/Warp/Store` | **Missing** |
