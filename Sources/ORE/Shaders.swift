@@ -63,6 +63,13 @@ enum Shaders {
         return float4(u.color.rgb * alpha, alpha);
     }
 
+    fragment float4 follower_fragment(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]],
+                                      texture2d<float> glyph [[texture(0)]]) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float alpha = glyph.sample(s, in.uv).a * u.color.a;
+        return float4(u.color.rgb * alpha, alpha);
+    }
+
     // ---- Guiding cursor ----------------------------------------------------------------------------
     // A pointer arrow whose tip sits exactly on `pos`, with a white keyline and a soft shadow.
 

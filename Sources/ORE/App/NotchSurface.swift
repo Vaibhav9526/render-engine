@@ -166,7 +166,7 @@ final class NotchView: NSView {
 
         guard mode != .idle else { return }
         drawMascot()
-        let word = statusWord()
+        drawStatusWord()
         switch mode {
         case .idle: break
         case .listening: drawBars(level: level)
@@ -176,7 +176,7 @@ final class NotchView: NSView {
     }
 
     /// The state in words, as the reference's pill shows (\"Speaking\"): drawn between the mascot and the animation.
-    private func statusWord() -> String {
+    private func drawStatusWord() {
         let word: String
         switch mode {
         case .listening: word = "Listening"
@@ -184,24 +184,25 @@ final class NotchView: NSView {
         case .speaking: word = "Speaking"
         case .idle: word = ""
         }
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white]
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .kern: -0.36,
+            .foregroundColor: NSColor.white
+        ]
         let str = NSAttributedString(string: word, attributes: attrs)
         let size = str.size()
         str.draw(at: NSPoint(x: 52, y: bounds.midY - size.height / 2))
-        return word
     }
 
-    /// Pen Buddy on a paper-coloured badge at the left of the pill; blinks every few seconds, mouth follows the words.
+    /// The mark blinks every few seconds and lifts on voiced syllables.
     private func drawMascot() {
         let size: CGFloat = 34
         let rect = NSRect(x: 8, y: bounds.midY - size / 2, width: size, height: size)
-        NSColor(red: 0.984, green: 0.969, blue: 0.933, alpha: 0.96).setFill()
-        NSBezierPath(ovalIn: rect.insetBy(dx: -2, dy: -2)).fill()
         if nextBlink == 0 { nextBlink = time + 2 }   // first blink after a couple of seconds, not on the first frame
         if time >= nextBlink { blinkUntil = time + 0.12; nextBlink = time + Double.random(in: 2.5...5) }
         var shown = mouth
         if mode != .speaking || time - mouthSetAt > 0.22 { shown = mode == .thinking ? .flat : .closed }
-        UIAssets.drawMascot(in: rect, mouth: shown, blinking: time < blinkUntil)
+        UIAssets.drawNotchMascot(in: rect, mouth: shown, blinking: time < blinkUntil)
     }
 
     private func drawBars(level: Float) {

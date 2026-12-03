@@ -25,5 +25,6 @@ One logical change per PR, opened against `main`, squash-merged with the PR titl
     swift run ore-demo selftest
 
 ## Clean-room rule
-This engine is an original implementation. Behaviour of other products may be studied and described in
-`docs/`, but their source, shaders, assets and binaries are never copied into this repository.
+This engine is an original implementation. Study and describe reference behaviour in `docs/`. Keep approved
+public web artwork, font notices and source URLs together in [asset provenance](assets/reference/PROVENANCE.md).
+Keep reference app source, shaders and binaries out of the repository.

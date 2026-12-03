@@ -1,5 +1,7 @@
 # Cursor sprites
 
+The live Metal guide uses the published HeyClicky play glyph as its follower accent. See the [reference asset provenance](../../reference/PROVENANCE.md) for the source and raster export. The sprites below document ORE's original artwork.
+
 All coordinates are measured from the top-left of the artboard, with x increasing to the right and y increasing down. Subtract the hotspot from a screen position to place the sprite.
 
 | Sprite | SVG artboard | Hotspot in points | Hotspot in 2× PNG pixels |

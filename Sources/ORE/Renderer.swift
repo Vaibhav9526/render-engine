@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import MetalKit
 import CoreText
 import CoreGraphics
 import simd
@@ -120,6 +121,8 @@ public final class Renderer {
     private let compPipeline: MTLRenderPipelineState
     private let studio: StudioRenderer
     private let cursorPipeline: MTLRenderPipelineState
+    private let followerPipeline: MTLRenderPipelineState
+    private let followerGlyph: MTLTexture?
     private let depthOff: MTLDepthStencilState
     private var prepared: [[Prepared?]] = []
     private var preparedScale: Float = 0
@@ -178,6 +181,12 @@ public final class Renderer {
         labelPass = StageLabelPass(pipeline: try pipeline("comp_vertex", "stage_leader", color: .bgra8Unorm, depth: true, blend: true),
                                    textPipeline: compPipeline)
         cursorPipeline = try pipeline("cursor_vertex", "cursor_fragment", color: .bgra8Unorm, depth: true, blend: true)
+        followerPipeline = try pipeline("comp_vertex", "follower_fragment", color: .bgra8Unorm, depth: true, blend: true)
+        if let url = Bundle.module.url(forResource: "play-tri", withExtension: "png", subdirectory: "UI/reference") {
+            followerGlyph = try? MTKTextureLoader(device: device).newTexture(URL: url, options: [.SRGB: false])
+        } else {
+            followerGlyph = nil
+        }
 
         let off = MTLDepthStencilDescriptor()
         off.depthCompareFunction = .always
@@ -575,8 +584,20 @@ public final class Renderer {
         }
         // A softer dot trails the pointer a moment behind, so motion reads even when the pointer is small.
         if let behind = timeline.cursorState(at: time - 0.09) {
-            draw(cursorPosition(behind) + offset, color: SIMD4(0.176, 0.424, 0.875, 1), alpha: c.alpha * 0.55, dot: true)
+            let color = SIMD4<Float>(0.176, 0.424, 0.875, 1)
+            let trail = cursorPosition(behind) + offset
+            draw(trail, color: color, alpha: c.alpha * (followerGlyph == nil ? 0.55 : 0.25), dot: true)
+            if let followerGlyph {
+                var glyph = CompUniforms(rect: SIMD4(trail.x - 8, trail.y - 8, 16, 16), viewSize: viewSize,
+                                         color: SIMD4(color.x, color.y, color.z, c.alpha * 0.7), progress: 1, soft: 0)
+                enc.setRenderPipelineState(followerPipeline)
+                enc.setVertexBytes(&glyph, length: MemoryLayout<CompUniforms>.stride, index: 0)
+                enc.setFragmentBytes(&glyph, length: MemoryLayout<CompUniforms>.stride, index: 0)
+                enc.setFragmentTexture(followerGlyph, index: 0)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
         }
+        enc.setRenderPipelineState(cursorPipeline)
         draw(p, color: SIMD4(0.10, 0.10, 0.12, 1), alpha: c.alpha, dot: false)
     }
 

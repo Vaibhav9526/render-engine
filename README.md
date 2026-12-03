@@ -6,7 +6,8 @@ A voice assistant that answers by **drawing on your screen while it talks**: han
 cursor, and lit 3D models, all kept in step with the spoken words. Swift + Metal, macOS 14+.
 
 ORE is an original implementation. The behaviour was studied from a reference app and written up in
-[`docs/clicky-rendering-spec.md`](docs/clicky-rendering-spec.md); none of that app's code, shaders, sounds or artwork is used.
+[`docs/clicky-rendering-spec.md`](docs/clicky-rendering-spec.md). The project owner authorized use of the public HeyClicky
+web marks. Their sources and native exports are listed in [asset provenance](assets/reference/PROVENANCE.md).
 
 ![A frame rendered by ORE on a dark background](docs/images/demo-dark.png)
 
