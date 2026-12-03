@@ -18,6 +18,7 @@ final class ReplyPlayback: VoiceEvents {
     private lazy var player: GaplessPlayer = {
         let player = GaplessPlayer(events: self)
         player.onLevel = { [weak self] level in self?.onLevel?(level) }
+        player.onError = { [weak self] error in self?.fail(error) }
         return player
     }()
     private var requests: [Int: Task<Void, Never>] = [:]
@@ -27,6 +28,9 @@ final class ReplyPlayback: VoiceEvents {
     private var failures = 0
     private var anySpeech = false
     private var stopped = false
+    /// Beats without narration have no audio, so beat ids skip numbers. The player needs consecutive indices (a gap would
+    /// stall everything after it), so each spoken sentence gets the next audio index and these maps translate back.
+    private var lines = DenseLineIndex()
 
     init(config: ElevenLabsConfig) {
         self.config = config
@@ -35,9 +39,10 @@ final class ReplyPlayback: VoiceEvents {
 
     private func synthesize(id: Int, text: String) {
         guard !stopped else { return }
-        playing.insert(id)
-        spoken[id] = text
-        player.beginLine(id)
+        let audioIndex = lines.assign(beat: id)
+        playing.insert(audioIndex)
+        spoken[audioIndex] = text
+        player.beginLine(audioIndex)
         requests[id] = Task { @MainActor [weak self, config] in
             do {
                 // Audio is fed to the player chunk by chunk, so sound starts on the first chunk, not after the whole sentence.
@@ -58,8 +63,9 @@ final class ReplyPlayback: VoiceEvents {
     private func chunk(id: Int, pcm: [Int16], words: [Double]) {
         guard !stopped else { return }
         do {
-            try player.append(id, pcm: pcm)
-            player.setWords(id, offsets: words)
+            let index = lines.audio(forBeat: id) ?? id
+            try player.append(index, pcm: pcm)
+            player.setWords(index, offsets: words)
         } catch {
             lineFailed(id: id, error: error)
         }
@@ -69,8 +75,9 @@ final class ReplyPlayback: VoiceEvents {
     private func completed(_ audio: SynthesisResult, id: Int) {
         guard !stopped else { return }
         requests[id] = nil
-        player.setWords(id, offsets: audio.line.wordOffsets)
-        player.endLine(id)
+        let index = lines.audio(forBeat: id) ?? id
+        player.setWords(index, offsets: audio.line.wordOffsets)
+        player.endLine(index)
         onLineDuration?(id, audio.line.duration)
         finishIfReady()
     }
@@ -81,7 +88,7 @@ final class ReplyPlayback: VoiceEvents {
         guard !stopped else { return }
         requests[id] = nil
         failures += 1
-        player.endLine(id)
+        player.endLine(lines.audio(forBeat: id) ?? id)
         if !anySpeech && failures >= 1 && playing.count <= 1 { fail(error) }
     }
 
@@ -114,7 +121,7 @@ final class ReplyPlayback: VoiceEvents {
 
     func lineStarted(_ index: Int, at: Double) {
         anySpeech = true
-        if !stopped { onLineStarted?(index, at) }
+        if !stopped { onLineStarted?(lines.beat(forAudio: index) ?? index, at) }
         if !stopped, let text = spoken[index] { onCaption?(text, nil) }
     }
 

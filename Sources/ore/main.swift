@@ -437,6 +437,26 @@ func cropPromptTests() {
     check("without a crop the prompt is just the question", AgentPrompt.user(question: "Hi", displays: [], cropImages: 0) == "Hi")
 }
 
+func denseIndexTests() {
+    var dense = DenseLineIndex()
+    // Beats 0, 2 and 5 have narration; 1, 3 and 4 are silent (cue-only).
+    let assigned = [0, 2, 5].map { dense.assign(beat: $0) }
+    check("spoken beats get consecutive audio indices even when beat ids skip", assigned == [0, 1, 2])
+    check("indices translate both ways", dense.beat(forAudio: 1) == 2 && dense.audio(forBeat: 5) == 2 && dense.audio(forBeat: 1) == nil)
+    check("assigning the same beat twice gives the same index", dense.assign(beat: 2) == 1 && dense.count == 3)
+    // The failure the judge found: lines 0 and 2 enqueued with no line 1 never played the second. With dense indices it does.
+    let probe = AudioProbe()
+    let player = GaplessPlayer(events: probe)
+    player.muted = true
+    do {
+        for (i, beat) in [0, 2].enumerated() { _ = beat; try player.enqueue(index: i, pcm: [Int16](repeating: 0, count: 4_800), wordOffsets: [0]) }
+    } catch { check("player starts (\(error))", false); return }
+    let until = Date().addingTimeInterval(4)
+    while Date() < until, !probe.log.contains("end1") { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    player.stop()
+    check("after a silent beat the next spoken beat still plays", probe.log.contains("start1") && probe.log.contains("end1"))
+}
+
 func hotKeyTests() {
     // Registering needs no permission. If another copy of the app is running it holds the key, so close it first.
     let talk = GlobalHotKey(keyCode: 49, modifiers: 4096 | 2048)
@@ -573,6 +593,7 @@ case "spatial-check":
     exit(0)
 case "selftest-audio":
     audioTests()
+    denseIndexTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 case "voice-live":

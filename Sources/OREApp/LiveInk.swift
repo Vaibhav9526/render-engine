@@ -10,7 +10,11 @@ import ORERender
 final class LiveInk {
     /// The size the model is told to draw in: the screen, scaled down if the renderer's 2048-point limit needs it.
     let canvas: CGSize
-    private let window: InkOverlayWindow
+    private let screen: NSScreen
+    private var window: InkOverlayWindow?
+    private var rebuildQueued = false
+    private var blanked: Set<Int> = []
+    private var lastAdded: Int?
     private let penCursor: PenCursor
     private let screenSize: CGSize
     private var penPath = PenPath(scene: InkScene(width: 1, height: 1, beats: []))
@@ -24,7 +28,7 @@ final class LiveInk {
 
     init(screen: NSScreen) {
         canvas = Self.fit(screen.frame.size)
-        window = InkOverlayWindow(screen: screen)
+        self.screen = screen
         penCursor = PenCursor(screen: screen)
         screenSize = screen.frame.size
     }
@@ -38,7 +42,8 @@ final class LiveInk {
     func add(_ id: Int, _ beat: Beat) {
         guard !stopped else { return }
         beats[id] = beat
-        rebuild()
+        lastAdded = id
+        scheduleRebuild()
     }
 
     func lineStarted(_ id: Int, at time: Double) {
@@ -51,7 +56,7 @@ final class LiveInk {
         guard !stopped else { return }
         durations[id] = seconds
         if let beat = beats[id] { pace.observe(beat.say, duration: seconds) }
-        rebuild()
+        scheduleRebuild()
     }
 
     /// Speech is over: the drawing stays a moment, then clears (nothing stays on the screen).
@@ -61,8 +66,20 @@ final class LiveInk {
 
     func stop() {
         stopped = true
-        window.hide()
+        window?.hide()
+        window = nil
         penCursor.hide()
+    }
+
+    /// Several events can arrive in one turn of the run loop (a beat and a duration); rebuild the scene once for all of them.
+    private func scheduleRebuild() {
+        guard !rebuildQueued else { return }
+        rebuildQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.rebuildQueued = false
+            if !self.stopped { self.rebuild() }
+        }
     }
 
     private var ordered: [(id: Int, beat: Beat)] { beats.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
@@ -70,24 +87,41 @@ final class LiveInk {
     private func duration(_ id: Int, _ beat: Beat) -> Double { durations[id] ?? pace.estimate(beat.say) }
 
     private func rebuild() {
-        let list = ordered
-        guard let last = list.last else { return }
+        // A reply that draws nothing (a spoken answer) never creates the overlay window.
+        guard beats.values.contains(where: { !$0.marks.isEmpty }), let last = ordered.last else { return }
+        for attempt in 0..<2 {
+            do {
+                let scene = makeScene(through: last.id)
+                let target: InkOverlayWindow
+                if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
+                try target.setScene(scene)
+                penPath = PenPath(scene: scene)
+                lastError = nil
+                if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }) }
+                return
+            } catch {
+                lastError = "\(error)"
+                // One bad part, colour or mark must not blank every later beat: draw the newest beat without its marks.
+                guard attempt == 0, let culprit = lastAdded, !blanked.contains(culprit) else { return }
+                blanked.insert(culprit)
+            }
+        }
+    }
+
+    private func makeScene(through lastID: Int) -> InkScene {
         // Beats are indexed by id; fill any gap with an empty beat so ids and positions agree.
         var lined: [Beat] = []
         var lengths: [Double] = []
-        for id in 0...last.id {
-            if let beat = beats[id] { lined.append(beat); lengths.append(duration(id, beat)) }
-            else { lined.append(Beat(say: "", marks: [])); lengths.append(0) }
+        for id in 0...lastID {
+            if let beat = beats[id] {
+                lined.append(blanked.contains(id) ? Beat(say: beat.say, marks: []) : beat)
+                lengths.append(duration(id, beat))
+            } else {
+                lined.append(Beat(say: "", marks: []))
+                lengths.append(0)
+            }
         }
-        let scene = InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
-        do {
-            try window.setScene(scene)
-            penPath = PenPath(scene: scene)
-            lastError = nil
-            if !shown { shown = true; window.show(clock: { [weak self] in self?.tick() ?? 0 }) }
-        } catch {
-            lastError = "\(error)"
-        }
+        return InkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
     }
 
     /// One display-link frame: the scene time, with the pen cursor moved to where the pen is at that time. The cursor shows

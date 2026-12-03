@@ -9,7 +9,10 @@ public final class InkLiveCompositor {
     private let ink: InkRenderer
     private let stage: StageRenderer?
     private let stageStart: Double
-    private var stageTexture: MTLTexture?
+    private var stageTextures: [MTLTexture] = []
+    private var stageFrame = 0
+    private let stageEvent: MTLSharedEvent?
+    private var eventValue: UInt64 = 0
     private let backdrop: InkBackdrop
 
     public init(scene: InkScene, scale: Float = 2, backdropLuminance: Float = 0.9) throws {
@@ -18,6 +21,7 @@ public final class InkLiveCompositor {
         stageStart = scene.stageStart ?? 0
         stage = try scene.stage.map { try StageRenderer(scene: $0, device: renderer.deviceForLive) }
         backdrop = InkBackdrop(luminance: backdropLuminance)
+        stageEvent = scene.stage == nil ? nil : renderer.deviceForLive.makeSharedEvent()
     }
 
     public var device: MTLDevice { ink.deviceForLive }
@@ -28,17 +32,23 @@ public final class InkLiveCompositor {
         guard time.isFinite, let buffer = ink.commandQueue.makeCommandBuffer() else { return }
         var projections: [Int: CGPoint]?
         var stageTexture: MTLTexture?
-        if let stage {
+        if let stage, let stageEvent {
             let localTime = max(0, time - stageStart)
-            if self.stageTexture?.width != target.width || self.stageTexture?.height != target.height {
+            // Two stage textures alternate, so the next frame's 3D pass never overwrites one the ink pass is still reading.
+            if stageTextures.first?.width != target.width || stageTextures.first?.height != target.height {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: target.width, height: target.height, mipmapped: false)
                 d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private
-                self.stageTexture = ink.deviceForLive.makeTexture(descriptor: d)
+                stageTextures = (0..<2).compactMap { _ in ink.deviceForLive.makeTexture(descriptor: d) }
             }
-            if let texture = self.stageTexture, let stageBuffer = stage.commandQueue.makeCommandBuffer() {
+            if stageTextures.count == 2, let stageBuffer = stage.commandQueue.makeCommandBuffer() {
+                let texture = stageTextures[stageFrame % 2]
+                stageFrame += 1
                 try stage.encode(at: localTime, into: texture, on: stageBuffer)
+                // The ink pass waits for the 3D pass on the GPU, so the main thread never blocks on it.
+                eventValue += 1
+                stageBuffer.encodeSignalEvent(stageEvent, value: eventValue)
                 stageBuffer.commit()
-                stageBuffer.waitUntilCompleted()
+                buffer.encodeWaitForEvent(stageEvent, value: eventValue)
                 stageTexture = texture
                 projections = stage.projectedParts(at: localTime, canvas: canvas)
             }
@@ -79,6 +89,7 @@ public final class InkOverlayWindow {
     private let layer = CAMetalLayer()
     private var compositor: InkLiveCompositor?
     private var link: CADisplayLink?
+    private var view: NSView?
     private var clock: () -> Double = { 0 }
     public private(set) var lastError: String?
     public var frameCount = 0
@@ -101,9 +112,7 @@ public final class InkOverlayWindow {
         layer.drawableSize = CGSize(width: screen.frame.width * screen.backingScaleFactor, height: screen.frame.height * screen.backingScaleFactor)
         view.layer?.addSublayer(layer)
         window.contentView = view
-        link = view.displayLink(target: self, selector: #selector(tick))
-        link?.isPaused = true
-        link?.add(to: .main, forMode: .common)
+        self.view = view
     }
 
     @objc private func tick() {
@@ -117,6 +126,11 @@ public final class InkOverlayWindow {
         self.clock = clock
         layer.device = MTLCreateSystemDefaultDevice()
         window.orderFrontRegardless()
+        if link == nil {
+            // The display link retains its target, so it is created only while shown and invalidated in hide().
+            link = view?.displayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
         link?.isPaused = false
     }
 
@@ -127,8 +141,11 @@ public final class InkOverlayWindow {
         compositor = next
     }
 
+    deinit { link?.invalidate() }
+
     public func hide() {
-        link?.isPaused = true
+        link?.invalidate()
+        link = nil
         window.orderOut(nil)
         compositor = nil
     }

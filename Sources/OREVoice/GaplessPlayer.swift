@@ -45,6 +45,8 @@ public final class GaplessPlayer {
     public var muted = false
     /// Called when the output device changed and the engine was rebuilt.
     public var onRebuild: (() -> Void)?
+    /// The engine could not restart after a device change (audio stops); the caller should tell the person.
+    public var onError: ((Error) -> Void)?
     /// Voice amplitude around the current position on the playback clock. Zero when the queue is idle.
     public var onLevel: ((Float) -> Void)?
 
@@ -153,7 +155,7 @@ public final class GaplessPlayer {
         engine.connect(node, to: engine.mainMixerNode, format: format)
         engine.mainMixerNode.outputVolume = muted ? 0 : 1
         engine.prepare()
-        do { try engine.start() } catch { return }
+        do { try engine.start() } catch { onError?(error); return }
         node.play()
         headStart = CACurrentMediaTime() + engine.outputNode.presentationLatency
         for p in fifo {
