@@ -17,10 +17,6 @@ struct AssemblyAIStreamingTranscriptionProviderError: LocalizedError {
 }
 
 final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider {
-    /// URL for the Cloudflare Worker endpoint that returns a short-lived
-    /// AssemblyAI streaming token. The real API key never leaves the server.
-    private static let tokenProxyURL = "https://your-worker-name.your-subdomain.workers.dev/transcribe-token"
-
     let displayName = "AssemblyAI"
     let requiresSpeechRecognitionPermission = false
 
@@ -31,7 +27,7 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
     /// Creating and invalidating a URLSession per session corrupts the OS
     /// connection pool and causes "Socket is not connected" errors after
     /// a few rapid reconnections to the same host.
-    private let sharedWebSocketURLSession = URLSession(configuration: .default)
+    private let sharedWebSocketURLSession = ClickyAPIConfiguration.makeSession(configuration: .default)
 
     func startStreamingSession(
         keyterms: [String],
@@ -39,12 +35,9 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
-        // Fetch a fresh temporary token from the proxy before each session
         let temporaryToken = try await fetchTemporaryToken()
-        print("🎙️ AssemblyAI: fetched temporary token (\(temporaryToken.prefix(20))...)")
 
         let session = AssemblyAIStreamingTranscriptionSession(
-            apiKey: nil,
             temporaryToken: temporaryToken,
             urlSession: sharedWebSocketURLSession,
             keyterms: keyterms,
@@ -57,26 +50,23 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
         return session
     }
 
-    /// Calls the Cloudflare Worker to get a short-lived AssemblyAI token.
+    /// Fetches a short-lived AssemblyAI token without exposing the API key to the websocket.
     private func fetchTemporaryToken() async throws -> String {
-        var request = URLRequest(url: URL(string: Self.tokenProxyURL)!)
-        request.httpMethod = "POST"
-
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let request = try ClickyAPIConfiguration.makeRequest(for: .transcriptionToken)
+        let (data, response) = try await sharedWebSocketURLSession.data(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let body = String(data: data, encoding: .utf8) ?? "unknown"
             throw AssemblyAIStreamingTranscriptionProviderError(
-                message: "Failed to fetch AssemblyAI token (HTTP \(statusCode)): \(body)"
+                message: "Failed to fetch AssemblyAI token (HTTP \(statusCode))."
             )
         }
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = json["token"] as? String else {
+              let token = json["token"] as? String, !token.isEmpty else {
             throw AssemblyAIStreamingTranscriptionProviderError(
-                message: "Invalid token response from proxy."
+                message: "Invalid AssemblyAI token response."
             )
         }
 
@@ -97,12 +87,6 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         let turn_is_formatted: Bool?
     }
 
-    private struct ErrorMessage: Decodable {
-        let type: String
-        let error: String?
-        let message: String?
-    }
-
     private struct StoredTurnTranscript {
         var transcriptText: String
         var isFormatted: Bool
@@ -114,8 +98,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
 
     let finalTranscriptFallbackDelaySeconds: TimeInterval = 2.8
 
-    private let apiKey: String?
-    private let temporaryToken: String?
+    private let temporaryToken: String
     private let keyterms: [String]
     private let onTranscriptUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
@@ -138,15 +121,13 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     private var explicitFinalTranscriptDeadlineWorkItem: DispatchWorkItem?
 
     init(
-        apiKey: String?,
-        temporaryToken: String?,
+        temporaryToken: String,
         urlSession: URLSession,
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
-        self.apiKey = apiKey
         self.temporaryToken = temporaryToken
         self.urlSession = urlSession
         self.keyterms = keyterms
@@ -161,21 +142,15 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
             keyterms: keyterms
         )
 
-        var websocketRequest = URLRequest(url: websocketURL)
-        if let apiKey {
-            websocketRequest.setValue(apiKey, forHTTPHeaderField: "Authorization")
-        }
-
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
+        let webSocketTask = urlSession.webSocketTask(with: websocketURL)
         self.webSocketTask = webSocketTask
-        webSocketTask.resume()
-
-        receiveNextMessage()
 
         try await withCheckedThrowingContinuation { continuation in
-            stateQueue.async {
-                self.readyContinuation = continuation
+            stateQueue.sync {
+                readyContinuation = continuation
             }
+            webSocketTask.resume()
+            receiveNextMessage()
         }
     }
 
@@ -259,9 +234,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
                     }
                 }
             case "error":
-                let errorMessage = try JSONDecoder().decode(ErrorMessage.self, from: messageData)
-                let messageText = errorMessage.error ?? errorMessage.message ?? "AssemblyAI returned an error."
-                failSession(with: AssemblyAIStreamingTranscriptionProviderError(message: messageText))
+                failSession(with: AssemblyAIStreamingTranscriptionProviderError(message: "AssemblyAI returned a streaming error."))
             default:
                 break
             }
@@ -390,20 +363,25 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     }
 
     private func failSession(with error: Error) {
-        resolveReadyContinuationIfNeeded(with: .failure(error))
+        // Transport errors may carry the websocket URL, which contains the token.
+        let safeError = error as? AssemblyAIStreamingTranscriptionProviderError
+            ?? AssemblyAIStreamingTranscriptionProviderError(
+                message: "AssemblyAI streaming failed (code \((error as NSError).code))."
+            )
+        resolveReadyContinuationIfNeeded(with: .failure(safeError))
         stateQueue.async {
             let latestTranscriptText = self.bestAvailableTranscriptText()
 
             if self.isAwaitingExplicitFinalTranscript
                 && !self.hasDeliveredFinalTranscript
                 && !latestTranscriptText.isEmpty {
-                print("[AssemblyAI] ⚠️ WebSocket error during active session, delivering partial transcript as fallback: \(error.localizedDescription)")
+                print("[AssemblyAI] ⚠️ WebSocket error during active session, delivering partial transcript as fallback: \(safeError.localizedDescription)")
                 self.deliverFinalTranscriptIfNeeded(latestTranscriptText)
                 return
             }
-            print("[AssemblyAI] ❌ Session failed with error: \(error.localizedDescription)")
+            print("[AssemblyAI] ❌ Session failed with error: \(safeError.localizedDescription)")
 
-            self.onError(error)
+            self.onError(safeError)
         }
     }
 
@@ -435,7 +413,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     }
 
     private static func makeWebsocketURL(
-        temporaryToken: String?,
+        temporaryToken: String,
         keyterms: [String]
     ) throws -> URL {
         guard var websocketURLComponents = URLComponents(string: websocketBaseURLString) else {
@@ -461,9 +439,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
             queryItems.append(URLQueryItem(name: "keyterms_prompt", value: keytermsJSONString))
         }
 
-        if let temporaryToken {
-            queryItems.append(URLQueryItem(name: "token", value: temporaryToken))
-        }
+        queryItems.append(URLQueryItem(name: "token", value: temporaryToken))
 
         websocketURLComponents.queryItems = queryItems
 

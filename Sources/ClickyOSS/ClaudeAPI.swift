@@ -10,12 +10,10 @@ class ClaudeAPI {
     private static let tlsWarmupLock = NSLock()
     private static var hasStartedTLSWarmup = false
 
-    private let apiURL: URL
     var model: String
     private let session: URLSession
 
-    init(proxyURL: String, model: String = "claude-sonnet-4-6") {
-        self.apiURL = URL(string: proxyURL)!
+    init(model: String = "claude-sonnet-4-6") {
         self.model = model
 
         // Use .default instead of .ephemeral so TLS session tickets are cached.
@@ -28,17 +26,18 @@ class ClaudeAPI {
         config.waitsForConnectivity = true
         config.urlCache = nil
         config.httpCookieStorage = nil
-        self.session = URLSession(configuration: config)
+        self.session = ClickyAPIConfiguration.makeSession(configuration: config)
 
         // Fire a lightweight HEAD request in the background to pre-establish the TLS
         // connection. This caches the TLS session ticket so the first real API call
         // (which carries a large image payload) doesn't need a cold TLS handshake.
-        warmUpTLSConnectionIfNeeded()
+        if let workerURL = ClickyAPIConfiguration.workerURL {
+            warmUpTLSConnectionIfNeeded(for: workerURL)
+        }
     }
 
-    private func makeAPIRequest() -> URLRequest {
-        var request = URLRequest(url: apiURL)
-        request.httpMethod = "POST"
+    private func makeAPIRequest() throws -> URLRequest {
+        var request = try ClickyAPIConfiguration.makeRequest(for: .chat)
         request.timeoutInterval = 120
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
@@ -63,7 +62,7 @@ class ClaudeAPI {
 
     /// Sends a no-op HEAD request to the API host to establish and cache a TLS session.
     /// Failures are silently ignored — this is purely an optimization.
-    private func warmUpTLSConnectionIfNeeded() {
+    private func warmUpTLSConnectionIfNeeded(for apiURL: URL) {
         Self.tlsWarmupLock.lock()
         let shouldStartTLSWarmup = !Self.hasStartedTLSWarmup
         if shouldStartTLSWarmup {
@@ -107,7 +106,7 @@ class ClaudeAPI {
     ) async throws -> (text: String, duration: TimeInterval) {
         let startTime = Date()
 
-        var request = makeAPIRequest()
+        var request = try makeAPIRequest()
 
         // Build messages array
         var messages: [[String: Any]] = []
@@ -163,17 +162,11 @@ class ClaudeAPI {
             )
         }
 
-        // If non-2xx status, read the full body as error text
         guard (200...299).contains(httpResponse.statusCode) else {
-            var errorBodyChunks: [String] = []
-            for try await line in byteStream.lines {
-                errorBodyChunks.append(line)
-            }
-            let errorBody = errorBodyChunks.joined(separator: "\n")
             throw NSError(
                 domain: "ClaudeAPI",
                 code: httpResponse.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "API Error (\(httpResponse.statusCode)): \(errorBody)"]
+                userInfo: [NSLocalizedDescriptionKey: "Claude API error (HTTP \(httpResponse.statusCode))"]
             )
         }
 
@@ -220,7 +213,7 @@ class ClaudeAPI {
     ) async throws -> (text: String, duration: TimeInterval) {
         let startTime = Date()
 
-        var request = makeAPIRequest()
+        var request = try makeAPIRequest()
 
         var messages: [[String: Any]] = []
         for (userPlaceholder, assistantResponse) in conversationHistory {
@@ -266,11 +259,11 @@ class ClaudeAPI {
 
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
-            let responseString = String(data: data, encoding: .utf8) ?? "Unknown error"
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
             throw NSError(
                 domain: "ClaudeAPI",
-                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                userInfo: [NSLocalizedDescriptionKey: "API Error: \(responseString)"]
+                code: statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "Claude API error (HTTP \(statusCode))"]
             )
         }
 
