@@ -21,6 +21,7 @@ enum MeshFactory {
         case "cone": return machined(top: 0.035)
         case "frustum": return machined(top: 0.25)
         case "tube": return machined(top: 0.5, hollow: true)
+        case "wedge": return wedge()
         case "sphere": return sphere()
         case "capsule": return capsule()
         case "torus": return torus()
@@ -33,6 +34,20 @@ enum MeshFactory {
         case "hemisphere": return hemisphere()
         default: return nil
         }
+    }
+
+    /// A triangular prism with a centered ridge parallel to the z axis.
+    static func wedge() -> MeshData {
+        let a = SIMD3<Float>(-0.5, -0.5, 0.5), b = SIMD3<Float>(0.5, -0.5, 0.5)
+        let c = SIMD3<Float>(0, 0.5, 0.5), depth = SIMD3<Float>(0, 0, 1)
+        let d = a - depth, e = b - depth, f = c - depth
+        var mesh = MeshData()
+        for face in [[a, b, c], [e, d, f], [d, e, b, a], [a, c, f, d], [b, e, f, c]] {
+            let normal = simd_normalize(simd_cross(face[1] - face[0], face[2] - face[0]))
+            let ids = face.map { mesh.add($0, normal) }
+            for i in 1..<(ids.count - 1) { mesh.indices += [ids[0], ids[i], ids[i + 1]] }
+        }
+        return mesh
     }
 
     /// A flat-shaded spur gear: teeth around a hub, extruded 0.2 thick.
