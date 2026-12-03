@@ -518,6 +518,14 @@ func runSelfTests() -> Bool {
         check("multi-line text is as wide as its widest line",
               abs(SceneValidator.textWidth("ab\nHello world", size: 28, font: nil) - known) < 1e-6)
     }
+    do {
+        var named = Mark(do: "point"); named.at = [200, 200]; named.text = "kick step 9"
+        let ex = SceneValidator.expandPoints([named])
+        check("a named point becomes an invisible stop, a coloured rounded tag and white text",
+              ex.count == 3 && ex[0].do == "dot" && ex[0].alpha == 0 && ex[1].do == "fill" && ex[1].color == "#E5483C" && ex[2].do == "text" && ex[2].text == "kick step 9" && ex[2].color == "#FFFFFF")
+        let tag = ex[1].rect ?? []
+        check("the tag sits beside the target and is wide enough for its text", tag.count == 4 && tag[0] > 200 && tag[1] > 200 && tag[2] > 60)
+    }
     print(failures == 0 ? "all passed" : "\(failures) failed")
     return failures == 0
 }

@@ -99,8 +99,8 @@ public final class NotchSurface {
     private static func size(for s: State) -> NSSize {
         switch s {
         case .idle: return .zero
-        case .listening, .speaking: return NSSize(width: 200, height: height)
-        case .thinking: return NSSize(width: 160, height: height)
+        case .listening, .speaking: return NSSize(width: 230, height: height)
+        case .thinking: return NSSize(width: 200, height: height)
         }
     }
 
@@ -166,12 +166,29 @@ final class NotchView: NSView {
 
         guard mode != .idle else { return }
         drawMascot()
+        let word = statusWord()
         switch mode {
         case .idle: break
         case .listening: drawBars(level: level)
         case .speaking: drawBars(level: 0.4)
         case .thinking: drawDots()
         }
+    }
+
+    /// The state in words, as the reference's pill shows (\"Speaking\"): drawn between the mascot and the animation.
+    private func statusWord() -> String {
+        let word: String
+        switch mode {
+        case .listening: word = "Listening"
+        case .thinking: word = "Thinking"
+        case .speaking: word = "Speaking"
+        case .idle: word = ""
+        }
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white]
+        let str = NSAttributedString(string: word, attributes: attrs)
+        let size = str.size()
+        str.draw(at: NSPoint(x: 52, y: bounds.midY - size.height / 2))
+        return word
     }
 
     /// Pen Buddy on a paper-coloured badge at the left of the pill; blinks every few seconds, mouth follows the words.
@@ -191,7 +208,7 @@ final class NotchView: NSView {
         let barWidth: CGFloat = 4, gap: CGFloat = 5, padding: CGFloat = 8
         let heights = WaveformMath.barHeights(count: barCount, time: time, level: level)
         let totalWidth = CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * gap
-        var x = 52 + (bounds.width - 52 - totalWidth) / 2
+        var x = bounds.width - totalWidth - 16
         let maxHeight = bounds.height - padding * 2
         NSColor.white.setFill()
         for unit in heights {
@@ -206,7 +223,7 @@ final class NotchView: NSView {
         let diameter: CGFloat = 6, gap: CGFloat = 6
         let opacities = WaveformMath.dotPulse(count: dotCount, time: time)
         let totalWidth = CGFloat(dotCount) * diameter + CGFloat(dotCount - 1) * gap
-        var x = 52 + (bounds.width - 52 - totalWidth) / 2
+        var x = bounds.width - totalWidth - 16
         for opacity in opacities {
             NSColor.white.withAlphaComponent(CGFloat(opacity)).setFill()
             NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - diameter / 2, width: diameter, height: diameter)).fill()

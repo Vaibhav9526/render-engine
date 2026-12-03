@@ -98,10 +98,28 @@ public enum SceneValidator {
     public static func expandPoints(_ marks: [Mark]) -> [Mark] {
         marks.flatMap { m -> [Mark] in
             guard m.do == "point", let at = m.at, at.count >= 2 else { return [m] }
-            // An invisible stop on the target itself, so the cursor tip lands on it; the ticks sit beside it.
+            // An invisible stop on the target itself, so the cursor tip lands on it.
             var stop = Mark(do: "dot")
             stop.at = at; stop.r = 1; stop.alpha = 0; stop.halo = false
             stop.atWord = m.atWord
+            // With a name ("kick step 9") the reference shows a small coloured rounded tag next to the target (red on a photo,
+            // amber on a cream page): a filled rounded rectangle with white text. Without one, a few short red ticks.
+            if let name = m.text?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
+                let label = String(name.prefix(28))
+                let width = textWidth(label, size: 15, font: Fonts.label) + 18
+                var tag = Mark(do: "fill")
+                tag.rect = [at[0] + 14, at[1] + 12, width, 26]
+                tag.r = 8
+                tag.color = m.color ?? "#E5483C"
+                tag.wash = false
+                var text = Mark(do: "text")
+                text.at = [at[0] + 14 + 9, at[1] + 12 + 3]
+                text.text = label
+                text.size = 15
+                text.font = Fonts.label
+                text.color = "#FFFFFF"
+                return [stop, tag, text]
+            }
             let ticks: [Mark] = (0..<4).map { i in
                 var t = Mark(do: "line")
                 let x = at[0] + 18 + Double(i) * 7, y = at[1] + 14
