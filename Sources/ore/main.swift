@@ -167,7 +167,27 @@ func agentTests() {
     let prompt = AgentPrompt.instructions(canvas: canvas)
     check("prompt requests say-first concise beats and omits word pins",
           prompt.contains("8–12 JSON Lines") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
-          && !prompt.contains("atWord"))
+          && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
+
+    var bounded = BeatStreamParser(canvas: canvas, displays: [display])
+    let pointOnly = bounded.feed(#"{"beat":1,"marks":[],"say":"[POINT:70,80:Save:screen2]"}"# + "\n")
+    check("a recovered point-only beat retains its cue without starting speech", pointOnly.count == 2 && pointOnly.contains {
+        if case .markReady(0, 0, let mark) = $0 { return mark.screenPoint?.screen == 2 }
+        return false
+    })
+    let tooLong = #"{"say":"one two three four five six seven eight nine ten eleven twelve thirteen fourteen","marks":[]}"# + "\n"
+    let emitted = bounded.feed(String(repeating: tooLong, count: 14))
+    check("validator caps spoken words and total beats", emitted.count == 22 &&
+          emitted.first == .sayReady(beatID: 1, say: "one two three four five six seven eight nine ten eleven twelve"))
+
+    var materials = BeatStreamParser(canvas: canvas)
+    let named = materials.feed(#"{"say":"These materials show the differences in this example.","marks":[{"do":"stage3d","rect":[10,20,200,160],"parts":[{"kind":"cyl","mat":"steel"},{"kind":"tube","mat":"glass","color":"sky"}]}]}"#)
+    check("named material presets and optional real tone colors survive decoding", named.contains {
+        if case .markReady(0, 0, let mark) = $0 {
+            return mark.parts?.map(\.mat) == ["steel", "glass"] && mark.parts?.map(\.color) == [nil, "sky"]
+        }
+        return false
+    })
 }
 
 
@@ -178,15 +198,20 @@ func sayQueueTests() {
     var spoken: [String] = [], drawn = 0, order: [String] = []
     queue.onSay = { _, t in spoken.append(t); order.append("say") }
     queue.onMark = { _, _, _ in drawn += 1; order.append("mark") }
-    // Chunks as a model streams them: the second beat's say arrives while the first beat's marks are still coming.
-    let chunks = [(#"{"say":"First sentence goes here.","marks":[{"do":"dot","at":[10,20]},"#, 0.5),
+    let chunks = [(#"{"say":"First sentence"#, 0.1), (#" goes here.""#, 0.5),
+                  (#","marks":[{"do":"dot","at":[10,20]},"#, 0.7),
                   (#"{"do":"dot","at":[30,40]}]}"# + "\n", 1.4),
                   (#"{"say":"Second one follows.","marks":[{"do":"dot","at":[50,60]}]}"# + "\n", 2.0)]
-    for (c, t) in chunks { queue.ingest(parser.feed(c), at: t) }
+    for (c, t) in chunks { queue.noteDelta(at: t); queue.ingest(parser.feed(c), at: t) }
     check("sentences reach the voice in order", spoken == ["First sentence goes here.", "Second one follows."])
     check("marks are passed on for drawing", drawn == 3)
     check("speech was handed over before any mark of its beat", queue.speechNeverWaitedOnMarks && order.first == "say")
-    check("timing is recorded per beat", queue.timings[0]?.sayReadyAt == 0.5 && queue.timings[0]?.beatDoneAt == 1.4)
+    check("first delta, say, mark and beat completion are separately timed",
+          queue.firstDeltaAt == 0.1 && queue.timings[0]?.sayReadyAt == 0.5
+          && queue.timings[0]?.firstMarkAt == 0.7 && queue.timings[0]?.beatDoneAt == 1.4)
+    queue.ingest(parser.feed(#"{"say":"[POINT:1,2:Open]","marks":[]}"# + "\n"), at: 2.1)
+    queue.ingest(parser.feed(#"{"say":"The next sentence is still delivered.","marks":[]}"#), at: 2.2)
+    check("a silent point beat does not block later narration", spoken.last == "The next sentence is still delivered.")
 }
 
 final class AudioProbe: VoiceEvents {

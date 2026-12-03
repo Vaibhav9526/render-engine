@@ -41,6 +41,7 @@ public struct StagePartMotion: Codable, Equatable {
     public var pos: [Double]?
     public var scale: [Double]?
     public var rot: [Double]?
+    public var mat: String?
     public var color: String?
     public var spin: [Double]?
     public var delay: Double?

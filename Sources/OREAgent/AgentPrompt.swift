@@ -14,7 +14,7 @@ public enum AgentPrompt {
         Canvas: \(canvas.width) by \(canvas.height) points, origin top-left.
         Leave space around the user's content. Use one or two paper cards in empty areas, with short titles and
         room for the complete diagram. Draw the object with shapes and strokes, short labels, and no more
-        than four colors. Use exact screen labels and real values where available.
+        than four colors. Use named tones such as ink, sky, blue, leaf, red, cream and tan. Use exact screen labels and real values where available.
 
         Marks:
         - line, underline, curve, arrow use "pts":[[x,y],...] and optional "size","color". Place an arrowhead on its target.
@@ -22,15 +22,16 @@ public enum AgentPrompt {
         - rect or highlight uses "at","w","h" or "rect":[x,y,w,h]; fill and card use "rect". Cards can include "text","board","tint".
         - dot uses "at","r". For a canvas point cue, use "point" with "at" and a short "text" label.
         - For a physical mechanism, use one stage3d in beat three or later, with "stageID","rect","camera","parts".
-          Build it from 6–10 recognizable solids: parts use "kind","id","pos","scale","rot","color".
-          Use mid-tone materials such as #9aa3b2 steel or #c8774a copper. Label parts with label3d using
+          Build it from 6–10 recognizable solids such as box, roundedbox, cyl, cone, frustum, tube, sphere, capsule and torus.
+          Parts use "kind","id","pos","scale","rot","mat". Set "mat" to steel, chrome, brass, gold, rubber, glass,
+          wood, ceramic, glow, paint or plastic. Use a named tint such as "paint:leaf" when needed. Label parts with label3d using
           "stageID","partID","text". Use spin, bob or move with "motion" to demonstrate moving parts.
         - Without a physical mechanism, stay in 2D. If the target cannot be seen, explain what is missing without drawing it.
 
         Worked excerpt for a lever:
         {"say":"A lever is a beam that pivots around a fulcrum.","marks":[{"do":"card","rect":[80,80,380,240],"text":"The lever","board":"dot"},{"do":"line","pts":[[120,160],[410,130]],"size":6}]}
         {"say":"The triangular fulcrum supports the beam between its ends.","marks":[{"do":"line","pts":[[255,147],[220,220],[290,220],[255,147]]},{"do":"text","at":[210,232],"text":"fulcrum","size":24}]}
-        {"say":"Push down on one side to lift the opposite side.","marks":[{"do":"arrow","pts":[[140,110],[140,157]],"color":"#e4572e"},{"do":"arrow","pts":[[390,180],[390,132]],"color":"#2d6cdf"}]}
+        {"say":"Push down on one side to lift the opposite side.","marks":[{"do":"arrow","pts":[[140,110],[140,157]],"color":"red"},{"do":"arrow","pts":[[390,180],[390,132]],"color":"blue"}]}
         """
     }
 

@@ -58,26 +58,43 @@ public final class CodexAgent {
     public func stop() { server.stop() }
 
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
+                       queue: SayQueue? = nil,
                        onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
         let displays = screenshots.map(\.display)
         var parser = BeatStreamParser(canvas: canvas, displays: displays)
-        var spoke = false
+        let queue = queue ?? SayQueue()
+        let start = ProcessInfo.processInfo.systemUptime
+        var completedBeat = false
         func emit(_ events: [BeatStreamEvent]) {
+            queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
             for event in events {
-                if case .sayReady = event { spoke = true }
+                if case .beatDone = event { completedBeat = true }
                 onEvent(event)
+            }
+        }
+        defer {
+            if ProcessInfo.processInfo.environment["ORE_AGENT_TIMING"] == "1" {
+                for id in queue.timings.keys.sorted() {
+                    guard let times = queue.timings[id] else { continue }
+                    func ms(_ value: Double?) -> String { value.map { String(format: "%.0fms", $0 * 1000) } ?? "-" }
+                    let log = "agent beat \(id): first_delta=\(ms(queue.firstDeltaAt)) say_ready=\(ms(times.sayReadyAt)) first_mark=\(ms(times.firstMarkAt)) beat_done=\(ms(times.beatDoneAt))\n"
+                    FileHandle.standardError.write(Data(log.utf8))
+                }
             }
         }
         do {
             try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
                                  prompt: AgentPrompt.user(question: question, displays: displays),
-                                 attachments: screenshots.map(\.url)) { emit(parser.feed($0)) }
+                                 attachments: screenshots.map(\.url)) { delta in
+                queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
+                emit(parser.feed(delta))
+            }
         } catch {
             // Close already-started narration even when the server stopped partway through its marks.
             emit(parser.finish())
             throw error
         }
         emit(parser.finish())
-        guard spoke else { throw CodexServerError.protocolError("the answer contained no usable narration") }
+        guard completedBeat else { throw CodexServerError.protocolError("the answer contained no usable beat") }
     }
 }
