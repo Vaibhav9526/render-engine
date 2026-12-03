@@ -1,77 +1,140 @@
-# ORE v2
+<div align="center">
 
-Clean restart of the Clicky-style drawing assistant. See [the architecture](docs/ARCHITECTURE.md).
-The v1 implementation lives on `feat/app-shell`.
+# ORE
 
-## Render ink, paper and labels
+**A voice buddy for your Mac that talks, points at your screen, and shows you ideas on little cards, with a 3D model when a picture teaches better.**
+
+Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor guides your eye.
+
+<img src="docs/images/notch-states.png" alt="The notch pill growing out of the notch and changing from Listening to Thinking" width="720">
+
+<sub>The notch pill: it grows from the notch, then crossfades Listening (teal) → Thinking (purple) → Speaking (orange).</sub>
+
+</div>
+
+> **Status: working prototype.** The pieces below are built and tested headless (187 checks), and the whole chain was run
+> end to end from a typed question. The microphone and hotkey loop, and how it feels on a real desktop, have **not**
+> been verified by a person yet. See [What is verified](#what-is-verified-and-what-is-not).
+
+## What it does
+
+- 🎙️ **Hold to talk.** `Control` + `Option` + `Space` (no permission needed), or the bare `Control` + `Option` chord once Input Monitoring is granted. Or use the menu-bar item.
+- 🗣️ **Talks by default.** Most answers are just speech. It points when you ask about something on screen, and shows a card only when a picture explains better.
+- 🧊 **3D when it helps.** The model's parts become a lit 3D scene on a white sheet sized to the model, with numbered labels and leader lines.
+- ✏️ **Pen-drawn cards.** Felt-pen strokes, paper cards, handwriting, and a contrast halo so ink stays readable on any backdrop.
+- 🔵 **A guiding cursor.** A small blue triangle with a ghost behind it follows the pen from mark to mark.
+- 👆 **Hold and hover.** Keep the keys down and rest on, circle, or scribble across something: a salmon trail follows your pointer and the question carries that spot (a crop of it, plus the real button or field under it if Accessibility is allowed).
+- ⎋ **Escape stops everything.** Speech, drawing, cursor, captions and the notch all clear.
+
+<table>
+<tr>
+<td><img src="docs/images/ink-and-cards.png" alt="Pen-drawn lever on paper cards"><br><sub>Pen ink on paper cards</sub></td>
+<td><img src="docs/images/3d-labels.png" alt="A 3D assembly with numbered coloured labels"><br><sub>3D with numbered labels</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/3d-sheets.png" alt="A 3D engine block and a tall mast, each on a white sheet sized to the model"><br><sub>The sheet follows the model's shape</sub></td>
+<td><img src="docs/images/engine.png" alt="A small engine with pistons, springs and a gear"><br><sub>Studio lighting, materials, soft shadow</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/pen-cursor.png" alt="Blue triangle cursor with a grey ghost on light and dark backgrounds"><br><sub>The guiding cursor</sub></td>
+<td><img src="docs/images/spatial-trail.png" alt="Salmon marker trail with five red ticks"><br><sub>The hold-and-hover trail</sub></td>
+</tr>
+</table>
+
+<sub>All images are renders from ORE's own offscreen renderer, not screenshots of a desktop.</sub>
+
+## How it works
+
+```mermaid
+flowchart LR
+    K[Hold keys] --> M[Microphone] --> STT[ElevenLabs speech to text]
+    K --> S[Spatial context<br/>trail · crop · element]
+    STT --> A[Codex agent<br/>say first, then marks]
+    S --> A
+    A -->|say| Q[SayQueue] --> TTS[ElevenLabs streaming voice] --> P[Gapless player]
+    A -->|marks| L[LiveInk + LinePlanner]
+    P -->|audio clock| L
+    L --> R[Metal: ink · paper · 3D stage]
+    L --> C[Blue pen cursor]
+    P --> N[Notch · captions]
+```
+
+The design rules behind the timing are in [`docs/voice-sync-design.md`](docs/voice-sync-design.md):
+
+1. **One clock.** The audio's played-back position drives marks, cursor and captions. No timers for sync.
+2. **Speak early.** The model writes each beat's sentence *first*; speech starts before its marks have streamed.
+3. **Back to back.** Sentences are synthesized in parallel, streamed chunk by chunk, and played on one audio node with no gaps.
+4. **No word pinning.** Marks are spread across a sentence at a measured pace (0.8 to 1.4), never tied to "word N", which models count badly.
+
+## Quick start
+
+**Requirements:** macOS 14+, Swift 5.9+ (Command Line Tools are enough, no Xcode), the [Codex CLI](https://github.com/openai/codex) signed in, and an [ElevenLabs](https://elevenlabs.io) API key.
 
 ```sh
 swift build -c release
-.build/release/ore snapshot2d Samples/ink-paper.json 11 /tmp/ink-light.png '#faf7ee'
-.build/release/ore snapshot2d Samples/ink-paper.json 11 /tmp/ink-dark.png '#191f29'
-.build/release/ore snapshot2d Samples/ink-stage-labels.json 4 /tmp/stage-labels.png '#191f29'
+
+# Option A: use the key from your environment (no Keychain prompts)
+export ELEVENLABS_API_KEY=...        # your own key
+.build/release/ore assistant         # a menu-bar app; hold Control+Option+Space and ask
+
+# Option B: no microphone, a typed question through the whole chain
+.build/release/ore ask "How does a lever work? Draw it."
 ```
 
-The JSON canvas uses top-left points. Each beat contains `Mark` records with `kind`,
-`duration` and `advance`; optional `lineDurations` supplies the measured spoken duration for
-each beat. ORE uses `LinePlanner` to place and pace the marks. Straight strokes bow, pen
-pressure tapers the ends, and the cached GPU time map reveals the path. Use `tool:"pencil"`
-for grain or `halo:false` to drop the contrast halo.
+Open **Settings…** in the menu bar to save the key in the Keychain and pick a voice. macOS asks for the login password when a program it does not recognise reads a Keychain item, and every rebuilt development binary is such a program: the environment variable avoids that.
 
-Cards accept a tinted header, title, and `board:"grid"`, `"dot"` or `"plain"`. A `fill` or
-`wash` mark makes a translucent textured area. The highlight swipe multiplies into
-light backgrounds and uses translucent ink over dark ones. Body text uses Patrick Hand
-and card titles and chips use Barlow. See the bundled SIL OFL notices.
+| Keys | Does |
+|---|---|
+| `Control` `Option` `Space` (hold) | Talk. Works with no permission. |
+| `Control` `Option` (hold) | Talk, once **Input Monitoring** is granted. Also paints the hover trail. |
+| `Escape` | Stop the answer and clear the screen (active only while a response is). |
 
-The optional embedded `stage` uses the `snapshot3d` schema. A `label3d` mark takes a
-one-based `partID`, an optional label `number` and a preferred chip position in `at`.
-Its leader follows the projected centre as the figure turns. A static snapshot can supply
-`anchor` when using a pre-rendered backdrop. Use a hex colour, `transparent`, or an image
-path as the last argument. Live assistant wiring and visibility-aware leader routing are pending.
+## Commands
 
-## Render a 3D stage
+| Command | What it does |
+|---|---|
+| `ore assistant` | The menu-bar app |
+| `ore ask "…"` | Question → model → voice → live drawing, no microphone |
+| `ore selftest` · `selftest-audio` | Headless checks (187 + 11) |
+| `ore voice-live [--play]` | Streams four live sentences and measures gaps (spends a few credits) |
+| `ore snapshot2d` · `snapshot3d` · `snapshot-agent` | Offscreen renders to PNG; `snapshot-agent` takes the model's own JSON Lines |
+| `ore bench-live` | Draws live frames headlessly and reports encode time |
+| `ore notch-preview` · `notch-frames` · `pen-preview` · `spatial-preview` | Renders of the UI pieces |
+| `ore spatial-live` · `spatial-check` | Try hold-and-hover on a real screen |
 
-```sh
-swift build -c release
-.build/release/ore selftest
-.build/release/ore snapshot3d Samples/stage3d.json 2.75 /tmp/stage.png '#faf7ee'
-.build/release/ore snapshot3d Samples/stage3d.json 2.75 /tmp/stage-dark.png '#191f29'
-.build/release/ore snapshot3d Samples/stage3d-engine.json 35 /tmp/engine.png '#faf7ee'
-```
+## Modules
 
-`snapshot3d` renders a PNG with Metal without opening a window. Use seconds since stage entry and an
-sRGB `#rrggbb` background or `transparent`. Size defaults to 800 × 600. The scene carries a list of parts in
-entry order. Each part accepts a `kind` (`box`, `roundedbox`, `cyl`/`cylinder`, `cone`, `frustum`, `tube`,
-`sphere`, `hemisphere`, `capsule`, `torus`, `gear`, `spring`, `pipe`, `piston`, `valve`, `vase`),
-optional `pos` and `scale` vectors, and `rot` in degrees. Positions are y-up. `mat` defaults to gloss.
-Presets include steel, chrome, brass, gold, titanium, aluminium, iron, rubber, glass, water, wood, ceramic,
-paper, gloss, soft, matte, metal, glow, plastic and paint. For tinting, use `paint:red`, a bare colour name,
-or a separate `color` field. Unknown names keep the nearest defined choice in that chain or use the gloss default.
-Explicit hex colours enter the renderer unchanged. Optional `roughness`, `metalness`, `clearcoat`
-and `opacity` values use the 0–1 range.
+One module per concern; dependencies point down only ([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)).
 
-The stage fades in over 0.35 s. Parts begin growing every 0.12 s and each growth lasts 0.65 s.
-A 15° tilt and 35° vertical field of view frame the mesh extents while the camera turns.
-The 0.7 spin setting is calibrated to about 34 seconds per revolution from the
-reference's approximate speed note. Rendering uses room probes, SSAO, an object-only shadow, outlines
-and AgX. The live assistant still needs to connect the stage to its timeline.
+| Module | Owns |
+|---|---|
+| `OREScene` | Marks, beats, timeline, `LinePlanner`, `PenPath`, `StageBuilder`; no UI, no Metal |
+| `ORERender` | Metal ink, paper cards, 3D studio (shadows, AO, outlines), live compositor and overlay window |
+| `OREVoice` | ElevenLabs streaming TTS/STT, chunk parser, gapless player, device-change rebuild |
+| `OREAgent` | Codex app-server session, say-first beat parser, validator and repairs, answer-mode prompt |
+| `ORECursor` | Blue triangle pen cursor, spring follower, screen-point mapping |
+| `ORESpatial` | Pointer trail, gesture classes, screenshot crop, Accessibility element and context |
+| `OREApp` | Menu bar, notch, settings, onboarding, hotkeys, wiring |
 
-## Menu bar assistant
+## What is verified, and what is not
 
-Run `swift run -c release ore assistant` to launch ORE in the menu bar. Open Permissions to allow Screen Recording and Microphone. Hold Control+Option to ask a question, or use Start listening in the ORE menu when Input Monitoring is unavailable.
+**Verified** (headless, or measured against the real services on one Mac):
 
-Paste an ElevenLabs key into Settings and choose Remi, Rachel, or a custom voice ID. Remi is the default. ORE reads the key and voice from one Keychain record once per process and updates its in-memory copy on save or removal. `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` override the corresponding saved values.
+- 187 self-checks plus 11 audio checks pass: timing, parsing, validation, geometry, hotkey registration, spatial gestures, sheet sizing.
+- Streaming voice with a real key: first sound about 0.3 s after the requests, about 50 ms of silence over four sentences, every word event reported.
+- The whole chain from a typed question: model → speech → live drawing, with the sentence ready before its first mark in every beat. The model's own first output (about 5 s) is the main delay.
+- Live frames encode in well under a millisecond on the main thread; the 3D pass is synchronised on the GPU, not by waiting.
 
-The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch springs out from the camera cutout, or from the top centre on a display without one. Teal dashes follow the microphone while listening, magenta dots pulse while thinking, and orange bars follow the voice while speaking. The notch closes when the answer ends. The current caption word pops on a playback event, and onboarding cards enter in order. These animations respect Reduce Motion.
+**Not verified by a person yet:** the microphone and `Control`+`Option` loop on a real desktop, hold-and-hover on real apps and multiple displays, how the drawing looks live next to real content, Bluetooth output changes, and the audible mix of the sound effects.
 
-The shell plays sounds for listening, response completion, errors, and entering the speaking state. The [built-in cue set](Sources/OREApp/Resources/Sounds/README.md) also has pen, whoosh, card and pop effects for drawing callers. Missing sound files are silent.
+**Known gaps:** window-style cards with a rocking 3D model (the real product's look) are planned; labels are numbered chips, not handwriting; the notch is the observed shape but its audio-level glyphs are unseen live; part-by-part 3D motion on the voice is not wired; answers need the Codex account to have usage available.
 
-Run `swift run -c release ore notch-preview /tmp/ore-preview` to export the shell surfaces without opening a window. Run `swift run -c release ore notch-frames /tmp/ore-notch-frames` for 12 PNGs that show the opening spring and the change from Listening to Thinking. [Reference artwork provenance](Sources/OREApp/Resources/Reference/PROVENANCE.md).
+## Docs
 
-## Agent
+[Architecture](docs/ARCHITECTURE.md) · [Voice sync design](docs/voice-sync-design.md) · [Product behaviour](docs/product-behavior.md) · [What the real product does (from a screen recording)](docs/reference-recording-notes.md) · [Spatial context integration](docs/spatial-integration.md)
 
-`OREAgent` streams a Codex answer through a warm app server. Start narration on `sayReady`, receive drawable marks on `markReady`, and use the final `beatDone` to reconcile arrow repairs that needed a later target. All events use the same beat ID. If a malformed line follows a valid `say`, the parser closes that beat with the marks already accepted and resumes at the next line.
+## Credits and licensing
 
-The agent accepts screenshot URLs and numbered display geometry from its caller. It carries screenshot cues as labelled `point` marks and removes them from speech. `OREScene.Mark` now carries optional drawing geometry, colors, stage data, and point coordinates alongside its original duration and advance.
+ORE is an independent project inspired by [HeyClicky](https://www.heyclicky.com). Fonts are Patrick Hand and Barlow (SIL OFL). Sound effects were generated with ElevenLabs. Three small SVGs from heyclicky.com are used with the repository owner's authorization. Details in [`NOTICE`](NOTICE).
 
-Run the headless checks with `swift run -c release ore selftest`. Set `ORE_AGENT_TIMING=1` to log first delta, narration readiness, first mark, and beat completion in milliseconds.
+**License:** none chosen yet. Until the owner adds a `LICENSE` file, all rights are reserved.

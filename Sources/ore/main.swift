@@ -770,7 +770,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, notch-preview <directory>, notch-frames <directory>, selftest, selftest-audio, voice-live, snapshot2d, snapshot3d, spatial-preview, spatial-live")
+    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
