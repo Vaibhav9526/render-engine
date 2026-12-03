@@ -30,7 +30,10 @@ public final class TrailOverlay {
     private let window: NSWindow
     private let view = TrailView()
     private var timer: Timer?
+    private var generation = 0
     public let displayFrame: CGRect
+    /// For excluding the overlay from a capture.
+    public var windowID: CGWindowID { CGWindowID(window.windowNumber) }
 
     public init(screen: NSScreen = NSScreen.main ?? NSScreen.screens[0]) {
         displayFrame = screen.frame
@@ -39,13 +42,20 @@ public final class TrailOverlay {
         window.backgroundColor = .clear
         window.hasShadow = false
         window.ignoresMouseEvents = true
-        window.level = .statusBar
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        window.level = .screenSaver                  // above full-screen apps and the menu bar
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false             // an accessory app is never active
+        window.canHide = false
+        window.sharingType = .none                   // not in screenshots, so the crop never contains the trail
         view.frame = CGRect(origin: .zero, size: screen.frame.size)
         window.contentView = view
     }
 
+    deinit { timer?.invalidate(); window.orderOut(nil) }
+
     public func show() {
+        generation += 1
         view.trail = Trail(); view.releasedAt = nil
         window.orderFrontRegardless()
         timer?.invalidate()
@@ -59,7 +69,11 @@ public final class TrailOverlay {
     /// Keys let go: the highlight fades over `TrailStyle.fadeAfterRelease`, then the window closes.
     public func release() {
         view.releasedAt = CACurrentMediaTime()
-        DispatchQueue.main.asyncAfter(deadline: .now() + TrailStyle.fadeAfterRelease + 0.1) { [weak self] in self?.hide() }
+        let mine = generation        // a new show() before the fade ends must not be hidden by this release
+        DispatchQueue.main.asyncAfter(deadline: .now() + TrailStyle.fadeAfterRelease + 0.1) { [weak self] in
+            guard let self, self.generation == mine else { return }
+            self.hide()
+        }
     }
 
     public func hide() {
