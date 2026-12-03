@@ -1,0 +1,48 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "This bar chart shows how many units we sold each month, so taller bars mean more sales.",
+      "marks": [
+        { "do": "text", "at": [80, 70], "text": "Units sold by month", "size": 48, "color": "#1b1b22" },
+        { "do": "line", "pts": [[200, 200], [200, 740]], "size": 4, "color": "#1b1b22" },
+        { "do": "line", "pts": [[200, 740], [1140, 740]], "size": 4, "color": "#1b1b22" },
+        { "do": "text", "at": [60, 180], "text": "Units", "size": 26, "color": "#1b1b22" }
+      ]
+    },
+    {
+      "say": "Each blue bar is one month, and its height matches the number printed above it.",
+      "marks": [
+        { "do": "rect", "at": [260, 500], "w": 120, "h": 240, "size": 4, "color": "#2d6cdf" },
+        { "do": "rect", "at": [440, 380], "w": 120, "h": 360, "size": 4, "color": "#2d6cdf" },
+        { "do": "rect", "at": [620, 220], "w": 120, "h": 520, "size": 4, "color": "#2d6cdf" },
+        { "do": "rect", "at": [800, 320], "w": 120, "h": 420, "size": 4, "color": "#2d6cdf" },
+        { "do": "rect", "at": [980, 440], "w": 120, "h": 300, "size": 4, "color": "#2d6cdf" },
+        { "do": "text", "at": [300, 456], "text": "120", "size": 30, "color": "#1b1b22" },
+        { "do": "text", "at": [480, 336], "text": "180", "size": 30, "color": "#1b1b22" },
+        { "do": "text", "at": [660, 176], "text": "260", "size": 30, "color": "#1b1b22" },
+        { "do": "text", "at": [840, 276], "text": "210", "size": 30, "color": "#1b1b22" },
+        { "do": "text", "at": [1020, 396], "text": "150", "size": 30, "color": "#1b1b22" },
+        { "do": "text", "at": [292, 760], "text": "Jan", "size": 28, "color": "#1b1b22" },
+        { "do": "text", "at": [472, 760], "text": "Feb", "size": 28, "color": "#1b1b22" },
+        { "do": "text", "at": [652, 760], "text": "Mar", "size": 28, "color": "#1b1b22" },
+        { "do": "text", "at": [832, 760], "text": "Apr", "size": 28, "color": "#1b1b22" },
+        { "do": "text", "at": [1002, 760], "text": "May", "size": 28, "color": "#1b1b22" }
+      ]
+    },
+    {
+      "say": "March is the tallest bar, so it was our best month for sales this year.",
+      "marks": [
+        { "do": "rect", "at": [620, 220], "w": 120, "h": 520, "size": 5, "color": "#e4572e" },
+        { "do": "text", "at": [810, 170], "text": "Peak in March", "size": 30, "color": "#e4572e" },
+        { "do": "arrow", "pts": [[800, 200], [752, 236]], "size": 4, "color": "#e4572e" }
+      ]
+    },
+    {
+      "say": "March sold more than double what January sold, showing strong growth in just two months.",
+      "marks": [
+        { "do": "arrow", "pts": [[360, 440], [440, 300], [600, 205]], "size": 4, "color": "#2d6cdf", "atWord": 4 }
+      ]
+    }
+  ]
+}

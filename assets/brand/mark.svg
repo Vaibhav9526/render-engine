@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Rattle and Draw pen mark</title>
+  <defs>
+    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="0" y1="-26" x2="0" y2="26">
+      <stop stop-color="#fffdf8"/>
+      <stop offset=".38" stop-color="#fbf7ee"/>
+      <stop offset=".78" stop-color="#e9ddc7"/>
+      <stop offset="1" stop-color="#c9b496"/>
+    </linearGradient>
+    <linearGradient id="coral" gradientUnits="userSpaceOnUse" x1="0" y1="-26" x2="0" y2="26">
+      <stop stop-color="#ff9973"/>
+      <stop offset=".43" stop-color="#e4572e"/>
+      <stop offset="1" stop-color="#ac301b"/>
+    </linearGradient>
+    <linearGradient id="nib" gradientUnits="userSpaceOnUse" x1="0" y1="-23" x2="0" y2="23">
+      <stop stop-color="#646574"/>
+      <stop offset=".56" stop-color="#1b1b22"/>
+      <stop offset="1" stop-color="#111118"/>
+    </linearGradient>
+  </defs>
+  <path d="M44 177C57 195 88 200 104 165" fill="none" stroke="#2d6cdf" stroke-width="15" stroke-linecap="round"/>
+  <g transform="translate(104 165) rotate(-45)">
+    <path d="M0 0C0 -3 2 -6 5 -7L25 -14L40 -23V23L25 14L5 7C2 6 0 3 0 0Z" fill="url(#nib)"/>
+    <path d="M24 -14L42 -26H137C148 -26 155 -19 155 -8V8C155 19 148 26 137 26H42L24 14Z"
+          fill="url(#paper)" stroke="#1b1b22" stroke-opacity=".2" stroke-width="1"/>
+    <path d="M24 -14L42 -26H52V26H42L24 14Z" fill="url(#coral)"/>
+    <path d="M62 -17H134C139 -17 143 -15 145 -12" fill="none" stroke="#fff" stroke-opacity=".77"
+          stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

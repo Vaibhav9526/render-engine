@@ -1,0 +1,50 @@
+{
+  "canvas": [1440, 900],
+  "beats": [
+    {
+      "say": "Water on Earth moves in a loop called the water cycle. Let us follow one drop around it.",
+      "marks": [
+        { "do": "text", "at": [80, 70], "text": "The water cycle", "size": 52, "color": "#1b1b22" },
+        { "do": "circle", "at": [1240, 170], "r": 60, "size": 5, "color": "#e4572e" },
+        { "do": "text", "at": [1215, 248], "text": "Sun", "size": 30, "color": "#e4572e" },
+        { "do": "curve", "pts": [[60, 700], [160, 670], [260, 700], [360, 670], [460, 700], [560, 670], [640, 700]], "size": 5, "color": "#2d6cdf", "atWord": 12 },
+        { "do": "text", "at": [120, 730], "text": "Ocean", "size": 34, "color": "#2d6cdf", "atWord": 12 }
+      ]
+    },
+    {
+      "say": "The sun heats the ocean, and water evaporates into the air as invisible vapor.",
+      "marks": [
+        { "do": "arrow", "pts": [[300, 630], [380, 380]], "size": 5, "color": "#e4572e", "atWord": 3 },
+        { "do": "text", "at": [400, 440], "text": "Evaporation", "size": 30, "color": "#e4572e", "atWord": 3 }
+      ]
+    },
+    {
+      "say": "Rising vapor cools high in the sky and condenses into clouds, which then drift inland.",
+      "marks": [
+        { "do": "ellipse", "at": [560, 260], "rx": 120, "ry": 46, "size": 4, "color": "#2d6cdf", "atWord": 2 },
+        { "do": "text", "at": [500, 150], "text": "Clouds", "size": 30, "color": "#2d6cdf", "atWord": 2 },
+        { "do": "arrow", "pts": [[700, 270], [880, 300]], "size": 4, "color": "#2d6cdf", "atWord": 13 }
+      ]
+    },
+    {
+      "say": "When droplets grow heavy, rain or snow falls back onto land and into the sea.",
+      "marks": [
+        { "do": "line", "pts": [[480, 340], [472, 380]], "size": 3, "color": "#2d6cdf", "atWord": 4 },
+        { "do": "line", "pts": [[540, 340], [532, 380]], "size": 3, "color": "#2d6cdf", "atWord": 4 },
+        { "do": "line", "pts": [[600, 340], [592, 380]], "size": 3, "color": "#2d6cdf", "atWord": 4 },
+        { "do": "line", "pts": [[660, 340], [652, 380]], "size": 3, "color": "#2d6cdf", "atWord": 4 },
+        { "do": "text", "at": [700, 350], "text": "Rain or snow", "size": 28, "color": "#2d6cdf", "atWord": 4 },
+        { "do": "line", "pts": [[960, 700], [1110, 440], [1260, 700]], "size": 5, "color": "#1b1b22", "atWord": 9 },
+        { "do": "text", "at": [1040, 390], "text": "Mountains", "size": 28, "color": "#1b1b22", "atWord": 9 }
+      ]
+    },
+    {
+      "say": "Water runs off the land through rivers, soaks into the ground, and flows back to the sea.",
+      "marks": [
+        { "do": "curve", "pts": [[1040, 780], [930, 800], [800, 790], [700, 760]], "size": 5, "color": "#2d6cdf" },
+        { "do": "arrow", "pts": [[700, 760], [650, 730]], "size": 4, "color": "#2d6cdf" },
+        { "do": "text", "at": [860, 820], "text": "River", "size": 28, "color": "#2d6cdf" }
+      ]
+    }
+  ]
+}
