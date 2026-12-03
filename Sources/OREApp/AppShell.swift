@@ -1,0 +1,392 @@
+import AppKit
+import Carbon.HIToolbox
+import OREScene
+import ORESpatial
+import OREAgent
+import OREVoice
+import QuartzCore
+import SwiftUI
+
+@MainActor
+public enum AppShell {
+    public static func run() {
+        let app = NSApplication.shared
+        let delegate = ShellDelegate()
+        app.setActivationPolicy(.accessory)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    /// Exercises the real settings Paste action with a private pasteboard and an in-memory store.
+    public static func testSettingsPaste() -> Bool {
+        _ = NSApplication.shared
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        var saved: VoiceCredential?
+        let model = SettingsModel(cache: CredentialCache(read: { saved }, write: { saved = $0 }, remove: { saved = nil }))
+        model.pasteboard = pasteboard
+        SettingsModel.installMenus()
+        pasteboard.clearContents()
+        pasteboard.setString("  sample-value\n", forType: .string)
+        model.paste()
+        model.save()
+        guard saved?.key == "sample-value", model.draft.isEmpty else { return false }
+        let field = KeyField.Field()
+        field.onPaste = model.paste
+        pasteboard.clearContents()
+        pasteboard.setString(" second-value ", forType: .string)
+        guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                         timestamp: 0, windowNumber: 0, context: nil, characters: "v",
+                                         charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) else { return false }
+        let editPaste = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")
+        return editPaste?.keyEquivalent == "v" && field.performKeyEquivalent(with: key) && model.draft == "second-value"
+    }
+
+    public static func testMotion() -> Bool {
+        let layer = CALayer()
+        ShellMotion.captionWord.apply(to: layer, reduceMotion: false)
+        let caption = layer.animation(forKey: "ore.motion") as? CASpringAnimation
+        ShellMotion.onboardingCard(0).apply(to: layer, reduceMotion: false)
+        let first = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
+        ShellMotion.onboardingCard(2).apply(to: layer, reduceMotion: false)
+        let third = layer.animation(forKey: "ore.motion") as? CAAnimationGroup
+        ShellMotion.captionWord.apply(to: layer, reduceMotion: true)
+        return caption?.keyPath == "transform.scale" && caption?.duration == 0.3
+            && (third?.beginTime ?? 0) - (first?.beginTime ?? 0) >= 0.15 && third?.fillMode == .backwards
+            && layer.animation(forKey: "ore.motion") == nil
+    }
+}
+
+@MainActor
+private final class ShellDelegate: NSObject, NSApplicationDelegate {
+    private let hotkey = PushToTalk()
+    private let microphone = Microphone()
+    private let sounds = SoundPlayer()
+    private let agent = CodexAgent()
+    private let settings = SettingsModel(cache: .shared)
+    private let notch = NotchSurface()
+    private let caption = FloatingSurface()
+    private var ink: LiveInk?
+    private lazy var spatial = SpatialSession()
+    private var spatialHeld = false
+    private let settingsWindow = PreferenceWindow(title: "ORE Settings")
+    private let onboardingWindow = PreferenceWindow(title: "ORE Setup")
+    private var statusItem: NSStatusItem?
+    private var talkItem: NSMenuItem?
+    private var permissionState = PermissionState(microphone: false, screenRecording: false, inputMonitoring: false)
+    private var activity = NotchActivity.idle
+    private var holdingShortcut = false
+    /// Control+Option+Space: hold to talk, works with no permission at all.
+    private let talkKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey | optionKey)
+    /// Escape: registered only while a response is active, so it never steals Escape from other apps otherwise.
+    private let escapeKey = GlobalHotKey(keyCode: kVK_Escape, modifiers: 0)
+    private var permissionPoll: Timer?
+    private var screen: NSScreen?
+    private var capture: Task<CapturedDisplay?, Never>?
+    private var answer: Task<Void, Never>?
+    private var playback: ReplyPlayback?
+    private var turnID = UUID()
+    private var onboardingPresentation = UUID()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        SettingsModel.installMenus()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let icon = ReferenceStyle.menuIcon?.copy() as? NSImage {
+            icon.size = NSSize(width: 18, height: 18)
+            icon.isTemplate = true
+            item.button?.image = icon
+        } else {
+            item.button?.title = "ORE"
+        }
+        item.button?.setAccessibilityLabel("ORE")
+        let menu = NSMenu()
+        let talk = NSMenuItem(title: "Start listening", action: #selector(toggleListening), keyEquivalent: "")
+        talk.target = self
+        menu.addItem(talk)
+        talkItem = talk
+        let preferences = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        preferences.target = self
+        let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(openOnboarding), keyEquivalent: "")
+        permissions.target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit ORE", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        statusItem = item
+
+        hotkey.onEvent = { [weak self] event in
+            switch event {
+            case .pressed: self?.beginListening(shortcut: true)
+            case .released:
+                if self?.holdingShortcut == true { self?.endListening() }
+            }
+        }
+        talkKey.onPressed = { [weak self] in self?.beginListening(shortcut: true) }
+        talkKey.onReleased = { [weak self] in if self?.holdingShortcut == true { self?.endListening() } }
+        talkKey.register()
+        escapeKey.onPressed = { [weak self] in self?.dismissResponse() }
+        // The bare Control+Option chord needs Input Monitoring. Check again every few seconds so it starts working as soon
+        // as it is granted, without a restart.
+        permissionPoll = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            guard let self, !self.permissionState.inputMonitoring else { return }
+            self.refreshPermissions()
+        }
+        microphone.onLevel = { [weak self] level in
+            guard let self, self.activity == .listening else { return }
+            self.updateNotch(level: level)
+        }
+        refreshPermissions()
+        if !permissionState.canContinue { openOnboarding() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        cancelTurn()
+        microphone.cancel()
+    }
+
+    @objc private func openSettings() {
+        settings.open()
+        settingsWindow.show(SettingsView(model: settings))
+    }
+
+    @objc private func openOnboarding() {
+        refreshPermissions()
+        if !onboardingWindow.isVisible { onboardingPresentation = UUID() }
+        onboardingWindow.show(onboardingView())
+    }
+
+    private func refreshPermissions() {
+        let current = PermissionState.current()
+        permissionState = current
+        hotkey.updateMonitoring(globalEnabled: current.inputMonitoring)
+        if onboardingWindow.isVisible { onboardingWindow.update(onboardingView()) }
+    }
+
+    private func onboardingView() -> some View {
+        OnboardingView(permissions: permissionState, request: { [weak self] permission in
+            Task { @MainActor in
+                await permission.request()
+                self?.refreshPermissions()
+            }
+        }, openSettings: { permission in permission.openSettings() }, refresh: { [weak self] in
+            self?.refreshPermissions()
+        }, proceed: { [weak self] in
+            guard let self, self.permissionState.canContinue else { return }
+            self.onboardingWindow.hide()
+            if CredentialCache.shared.config() == nil { self.openSettings() }
+        }, animated: true)
+        .id(onboardingPresentation)
+    }
+
+    @objc private func toggleListening() {
+        if activity == .listening { endListening() }
+        else { beginListening(shortcut: false) }
+    }
+
+    private func beginListening(shortcut: Bool) {
+        guard activity != .listening else { return }
+        refreshPermissions()
+        guard permissionState.canContinue else { openOnboarding(); return }
+        guard CredentialCache.shared.config() != nil else { openSettings(); return }
+        cancelTurn()
+        caption.hide()
+        screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        do {
+            try microphone.start()
+            holdingShortcut = shortcut
+            changeActivity(.listening)
+            sounds.play(.listenStart)
+            if shortcut { spatial.begin(); spatialHeld = true }
+            if let screen { capture = Task { try? await CapturedDisplay.capture(screen) } }
+        } catch {
+            showNotice("The microphone could not start.")
+        }
+    }
+
+    private func endListening() {
+        guard activity == .listening else { return }
+        holdingShortcut = false
+        let microphoneAudio: Data?
+        do { microphoneAudio = try microphone.finish() }
+        catch { showNotice("The recording could not be read."); return }
+        sounds.play(.listenEnd)
+        guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
+
+        changeActivity(.thinking)
+        let id = turnID
+        let screenshot = capture
+        capture = nil
+        // Keys up: finish the pointer gesture now (so its trail fades), but let the crop and element lookup run while the
+        // speech is transcribed.
+        let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
+        spatialHeld = false
+        let reply = ReplyPlayback(config: config)
+        playback = reply
+        reply.onCaption = { [weak self] text, word in
+            guard let self, self.turnID == id else { return }
+            self.changeActivity(.speaking)
+            self.updateCaption(text, word: word)
+        }
+        reply.onLevel = { [weak self] level in
+            guard let self, self.turnID == id, self.activity == .speaking else { return }
+            self.updateNotch(level: level)
+        }
+        reply.onFinish = { [weak self] in
+            guard let self, self.turnID == id else { return }
+            self.sounds.play(.done)
+            self.ink?.finish()
+            self.caption.hide()
+            self.playback = nil
+            self.changeActivity(.idle)
+        }
+        reply.onFailure = { [weak self] _ in
+            if self?.turnID == id { self?.showNotice("The voice response could not play.") }
+        }
+        let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
+        let ink = LiveInk(screen: liveScreen)
+        self.ink = ink
+        reply.onLineStarted = { index, at in ink.lineStarted(index, at: at) }
+        reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
+        let canvas = ink.canvas
+        answer = Task { [weak self, reply] in
+            do {
+                let question = try await ElevenLabsClient.transcribe(microphoneAudio, config: config)
+                try Task.checkCancellation()
+                guard let self, self.turnID == id else { screenshot?.cancel(); return }
+                guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
+                let screenshotFile = await screenshot?.value
+                defer { withExtendedLifetime(screenshotFile) {} }
+                let spatialQuestion = await spatialTask?.value
+                let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
+                defer { withExtendedLifetime(turn) {} }
+                try Task.checkCancellation()
+                try await self.agent.answer(turn.text, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
+                                            extraImages: turn.attachments,
+                                            queue: reply.sentences) { event in
+                    if case let .beatDone(beatID, beat) = event {
+                        DispatchQueue.main.async { MainActor.assumeIsolated { ink.add(beatID, beat) } }
+                    }
+                }
+                if self.turnID == id { reply.finishStream() }
+            } catch is CancellationError {
+                screenshot?.cancel()
+            } catch {
+                screenshot?.cancel()
+                if self?.turnID == id { self?.showNotice("The question could not be answered. Try again.") }
+            }
+        }
+    }
+
+    private func cancelTurn() {
+        turnID = UUID()
+        capture?.cancel()
+        capture = nil
+        if let answer {
+            answer.cancel()
+            // A successful answer leaves its warm connection available to the next question.
+            if activity == .thinking || activity == .speaking { agent.stop() }
+        }
+        answer = nil
+        playback?.stop()
+        playback = nil
+        ink?.stop()
+        ink = nil
+        if spatialHeld { spatial.cancel(); spatialHeld = false }
+    }
+
+    private func changeActivity(_ activity: NotchActivity) {
+        guard activity != self.activity else { return }
+        if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
+        self.activity = activity
+        talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
+        if activity == .idle { notch.hide(); escapeKey.unregister() }
+        else { escapeKey.register(); updateNotch(level: 0) }
+    }
+
+    /// Escape: stop listening or speaking, clear the drawing, cursor, captions and notch.
+    private func dismissResponse() {
+        microphone.cancel()
+        holdingShortcut = false
+        cancelTurn()
+        caption.hide()
+        changeActivity(.idle)
+    }
+
+    private func updateNotch(level: Float) {
+        guard let screen = screen ?? NSScreen.main else { return }
+        notch.show(activity, level: level, on: screen)
+    }
+
+    private func updateCaption(_ text: String, word: Int?) {
+        guard let screen = screen ?? NSScreen.main else { return }
+        caption.show(CaptionView(text: text, word: word, animated: true).frame(maxWidth: min(700, screen.visibleFrame.width - 36)),
+                     screen: screen)
+    }
+
+    private func showNotice(_ text: String) {
+        cancelTurn()
+        changeActivity(.idle)
+        sounds.play(.error)
+        updateCaption(text, word: nil)
+    }
+}
+
+@MainActor
+private final class PreferenceWindow {
+    private let window: NSWindow
+    private let view = NSHostingView(rootView: AnyView(EmptyView()))
+    var isVisible: Bool { window.isVisible }
+
+    init(title: String) {
+        window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = title
+        window.contentView = view
+        window.isReleasedWhenClosed = false
+    }
+
+    func show(_ content: some View) {
+        update(content)
+        if !isVisible { window.center() }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func update(_ content: some View) {
+        view.rootView = AnyView(content)
+        window.setContentSize(view.fittingSize)
+    }
+
+    func hide() { window.orderOut(nil) }
+}
+
+@MainActor
+private final class FloatingSurface {
+    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+    private let view = NSHostingView(rootView: AnyView(EmptyView()))
+
+    init() {
+        view.wantsLayer = true
+        panel.contentView = view
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isExcludedFromWindowsMenu = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.level = .screenSaver
+    }
+
+    func show(_ content: some View, screen: NSScreen) {
+        view.rootView = AnyView(content)
+        let size = view.fittingSize
+        let frame = screen.visibleFrame
+        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + 54, width: size.width, height: size.height)
+        if panel.frame != bounds { panel.setFrame(bounds, display: true) }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    func hide() { panel.orderOut(nil) }
+}
