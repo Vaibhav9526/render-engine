@@ -1,6 +1,7 @@
 import Foundation
 import OREScene
 import OREVoice
+import ORERender
 
 var failures = 0
 func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", name); if !ok { failures += 1 } }
@@ -74,12 +75,14 @@ func parserTests() {
     check("everything played equals the audio length", abs(pos.seconds(at: 50) - 1.0) < 1e-9)
 }
 
-let command = CommandLine.arguments.dropFirst().first ?? ""
+let arguments = Array(CommandLine.arguments.dropFirst())
+let command = arguments.first ?? ""
 switch command {
 case "selftest":
     sceneTests()
     voiceTests()
     parserTests()
+    for (name, passed) in stageSelfTests() { check(name, passed) }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 case "voice-live":
@@ -109,8 +112,23 @@ case "voice-live":
         } catch { print("failed:", error); exit(1) }
     }
     RunLoop.main.run()
+case "snapshot3d":
+    guard arguments.count == 5, let time = Double(arguments[2]), time.isFinite else {
+        print("Usage: ore snapshot3d <scene.json> <seconds> <output.png> <#rrggbb|transparent>")
+        exit(2)
+    }
+    do {
+        let input = try Data(contentsOf: URL(fileURLWithPath: arguments[1]))
+        let scene = try JSONDecoder().decode(StageScene.self, from: input)
+        let renderer = try StageRenderer(scene: scene)
+        let png = try renderer.png(at: time, background: arguments[4])
+        try png.write(to: URL(fileURLWithPath: arguments[3]), options: .atomic)
+    } catch {
+        FileHandle.standardError.write(Data(("snapshot3d: " + error.localizedDescription + "\n").utf8))
+        exit(1)
+    }
 default:
-    print("ore v2. commands: selftest, voice-live")
+    print("ore v2. commands: selftest, voice-live, snapshot3d")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
