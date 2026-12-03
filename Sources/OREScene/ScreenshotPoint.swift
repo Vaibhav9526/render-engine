@@ -13,7 +13,7 @@ public struct ScreenshotDisplay: Equatable {
     }
 }
 
-public struct ScreenshotPoint: Equatable {
+public struct ScreenshotPoint: Codable, Equatable {
     public let screen: Int
     public let pixel: CGPoint
 
