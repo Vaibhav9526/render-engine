@@ -1,0 +1,63 @@
+import Foundation
+
+public struct ElevenLabsConfig {
+    public var apiKey: String
+    public var voiceID: String
+    public var modelID: String
+    public init(apiKey: String, voiceID: String = "21m00Tcm4TlvDq8ikWAM", modelID: String = "eleven_flash_v2_5") {
+        self.apiKey = apiKey; self.voiceID = voiceID; self.modelID = modelID
+    }
+    public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> ElevenLabsConfig? {
+        guard let key = env["ELEVENLABS_API_KEY"], !key.isEmpty else { return nil }
+        return ElevenLabsConfig(apiKey: key, voiceID: env["ELEVENLABS_VOICE_ID"] ?? "21m00Tcm4TlvDq8ikWAM",
+                                modelID: env["ELEVENLABS_MODEL_ID"] ?? "eleven_flash_v2_5")
+    }
+}
+
+public struct VoiceError: Error, CustomStringConvertible {
+    public let description: String
+    public init(_ d: String) { description = d }
+}
+
+public struct SynthesisResult {
+    public var pcm: [Int16]
+    public var line: SynthesizedLine
+    /// Seconds from the request being sent to the first audio chunk arriving.
+    public var firstAudioLatency: Double
+    /// Seconds from the request being sent to the last chunk arriving.
+    public var totalLatency: Double
+}
+
+public enum ElevenLabsClient {
+    /// Streams one sentence with word timestamps. Safe to call for many sentences at once.
+    public static func synthesize(_ text: String, config: ElevenLabsConfig) async throws -> SynthesisResult {
+        var comps = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(config.voiceID)/stream/with-timestamps")!
+        comps.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        req.setValue(config.apiKey, forHTTPHeaderField: "xi-api-key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "model_id": config.modelID])
+        let sent = Date()
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            var body = Data()
+            for try await b in bytes { body.append(b); if body.count > 300 { break } }
+            throw VoiceError("HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1): \(String(decoding: body.prefix(160), as: UTF8.self))")
+        }
+        var parser = TTSChunkParser()
+        var pcm: [Int16] = []
+        var first: Double?
+        for try await line in bytes.lines {
+            guard let chunk = parser.ingest(line: line) else { continue }
+            if first == nil, !chunk.isEmpty { first = Date().timeIntervalSince(sent) }
+            pcm += chunk
+        }
+        let total = Date().timeIntervalSince(sent)
+        let offsets = parser.words.map { $0.start }
+        let synthesized = SynthesizedLine(text: text, duration: parser.duration,
+                                          wordOffsets: offsets.isEmpty ? Gapless.estimatedWordOffsets(text, duration: parser.duration) : offsets)
+        return SynthesisResult(pcm: pcm, line: synthesized, firstAudioLatency: first ?? total, totalLatency: total)
+    }
+}

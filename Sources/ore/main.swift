@@ -45,13 +45,76 @@ func voiceTests() {
     check("estimated word offsets follow word length", offs.count == 2 && offs[0] == 0 && abs(offs[1] - 1.0) < 1e-9)
 }
 
+func parserTests() {
+    func line(_ pcm: Int, chars: String, starts: [Double], ends: [Double]) -> String {
+        let raw = Data(count: pcm * 2).base64EncodedString()
+        let cs = chars.map { "\"\($0)\"" }.joined(separator: ",")
+        return "{\"audio_base64\":\"\(raw)\",\"alignment\":{\"characters\":[\(cs)],\"character_start_times_seconds\":\(starts),\"character_end_times_seconds\":\(ends)}}"
+    }
+    var p = TTSChunkParser()
+    _ = p.ingest(line: line(24_000, chars: "hi yo", starts: [0, 0.1, 0.2, 0.3, 0.4], ends: [0.1, 0.2, 0.3, 0.4, 0.5]))
+    check("two words from one chunk", p.words.count == 2 && abs(p.words[1].start - 0.3) < 1e-9)
+    check("duration follows samples", abs(p.duration - 1.0) < 1e-9)
+    // second chunk stream-relative (times continue from 1.0)
+    _ = p.ingest(line: line(24_000, chars: " ok", starts: [1.0, 1.1, 1.2], ends: [1.1, 1.2, 1.3]))
+    check("stream-relative alignment is kept as is", p.words.count == 3 && abs(p.words[2].start - 1.1) < 1e-9)
+    // third chunk chunk-relative (times restart at 0)
+    _ = p.ingest(line: line(24_000, chars: " ab", starts: [0, 0.1, 0.2], ends: [0.1, 0.2, 0.3]))
+    check("chunk-relative alignment is shifted by the audio before it", p.words.count == 4 && abs(p.words[3].start - 2.1) < 1e-9)
+    var q = TTSChunkParser()
+    check("garbage line is rejected", q.ingest(line: "not json") == nil)
+
+    var pos = PlayedPosition(sampleRate: 24_000)
+    pos.scheduled(frames: 12_000, at: 10.0); pos.scheduled(frames: 12_000, at: 10.0)
+    check("position interpolates inside the playing buffer", abs(pos.seconds(at: 10.25) - 0.25) < 1e-9)
+    check("position is capped at the buffer length during an underrun", abs(pos.seconds(at: 99) - 0.5) < 1e-9)
+    pos.playedBack(at: 10.5)
+    check("a played-back buffer is counted", abs(pos.seconds(at: 10.5) - 0.5) < 1e-9)
+    pos.playedBack(at: 11.0)
+    check("everything played equals the audio length", abs(pos.seconds(at: 50) - 1.0) < 1e-9)
+}
+
 let command = CommandLine.arguments.dropFirst().first ?? ""
 switch command {
 case "selftest":
     sceneTests()
     voiceTests()
+    parserTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "voice-live":
+    // Requests every sentence at once (as soon as its text is known) and reports when each is ready. No playback.
+    guard let config = ElevenLabsConfig.fromEnvironment() else { print("set ELEVENLABS_API_KEY"); exit(2) }
+    let sentences = ["Here is how a lever works.", "Push down on one end of the beam.", "The other end lifts the weight.", "A longer arm needs less force."]
+    let started = Date()
+    Task {
+        do {
+            var results = [SynthesisResult?](repeating: nil, count: sentences.count)
+            var ready = [Double](repeating: 0, count: sentences.count)
+            try await withThrowingTaskGroup(of: (Int, SynthesisResult, Double).self) { group in
+                for (i, t) in sentences.enumerated() {
+                    group.addTask { let r = try await ElevenLabsClient.synthesize(t, config: config); return (i, r, Date().timeIntervalSince(started)) }
+                }
+                for try await (i, r, at) in group { results[i] = r; ready[i] = at - r.totalLatency + r.firstAudioLatency }
+            }
+            let lines = results.compactMap { $0?.line }
+            let plan = Gapless.schedule(lines: lines, readyAt: ready)
+            for (i, p) in plan.enumerated() {
+                print(String(format: "line %d: first audio %.0f ms, plays %.2f s, starts at %.2f s, gap %.2f s, %d words", i + 1,
+                             results[i]!.firstAudioLatency * 1000, lines[i].duration, p.start, p.gap, lines[i].wordOffsets.count))
+            }
+            print(String(format: "answer ends at %.2f s; v1 style (request after previous ends + 0.35 s pause) would end at about %.2f s",
+                         plan.last!.end, v1End(results.compactMap { $0 })))
+            exit(0)
+        } catch { print("failed:", error); exit(1) }
+    }
+    RunLoop.main.run()
 default:
-    print("ore v2. commands: selftest")
+    print("ore v2. commands: selftest, voice-live")
+}
+
+func v1End(_ r: [SynthesisResult]) -> Double {
+    var t = 0.0
+    for x in r { t += x.firstAudioLatency + x.line.duration + 0.35 }
+    return t - 0.35
 }
