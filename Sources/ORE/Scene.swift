@@ -1,4 +1,5 @@
 import Foundation
+import ORECursor
 import simd
 
 /// A scene is a list of narration beats. Each beat owns the marks drawn while it is spoken.
@@ -40,6 +41,8 @@ public struct Mark: Codable {
     public var `do`: String
     public var pts: [[Double]]?
     public var at: [Double]?
+    /// For a point in a numbered screenshot. Ordinary marks use canvas coordinates in `at`.
+    public var screenPoint: ScreenPointTag?
     public var r: Double?
     public var rx: Double?
     public var ry: Double?
@@ -52,18 +55,37 @@ public struct Mark: Codable {
     public var alpha: Double?
     public var taper: Bool?
     public var wobble: Double?
+    /// A contrasting outline so ink reads on any background (default on for strokes).
+    public var halo: Bool?
     public var seed: UInt64?
     /// Do not start before the spoken word with this index.
     public var atWord: Int?
     public var rect: [Double]?
     public var parts: [Part3D]?
     public var camera: Camera3D?
+    public var board: PaperBoard?
+    public var tint: PaperTint?
+    public var tool: InkTool?
+    public var wash: Bool?
+    public var outline: String?
+    public var underlay: Bool?
+    public var surface: InkSurface?
+    /// Stage identifier on stage3d, or target stage on a motion or label mark.
+    public var stageID: String?
+    public var partID: Int?
+    public var motion: Motion3D?
+    public var anchor: [Double]?
+    public var side: LabelSide3D?
+    /// Packed 14-float pose records for tick3d.
+    public var tick: [Float]?
 
     public init(do kind: String) { self.do = kind }
 }
 
 public struct Part3D: Codable {
     public var kind: String
+
+    public init(kind: String) { self.kind = kind }
     public var pos: [Double]?
     public var scale: [Double]?
     public var rot: [Double]?
@@ -73,6 +95,8 @@ public struct Part3D: Codable {
     /// Seconds after the stage starts before this part pops in.
     public var delay: Double?
     public var bob: Double?
+    public var id: Int?
+    public var parent: Int?
 }
 
 public struct Camera3D: Codable {
