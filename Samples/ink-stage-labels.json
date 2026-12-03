@@ -1,0 +1,46 @@
+{
+  "width": 960,
+  "height": 640,
+  "stageStart": 0.2,
+  "stage": {
+    "parts": [
+      {"kind":"box","pos":[0,0,0],"scale":[2.75,0.2,1.62],"mat":"rubber"},
+      {"kind":"box","pos":[0,0.18,0],"scale":[2.62,0.2,1.5],"mat":"steel"},
+      {"kind":"box","pos":[-0.38,0.58,0],"scale":[1.53,0.68,1.07],"mat":"paint:red"},
+      {"kind":"cylinder","pos":[-0.38,0.93,0],"scale":[1.15,0.12,1.05],"mat":"steel"},
+      {"kind":"cylinder","pos":[-0.38,1.2,0],"scale":[0.74,0.5,0.74],"mat":"chrome"},
+      {"kind":"cylinder","pos":[-0.38,1.47,0],"scale":[0.84,0.14,0.84],"mat":"brass"},
+      {"kind":"cylinder","pos":[-0.38,1.61,0],"scale":[0.35,0.19,0.35],"mat":"wood","clearcoat":0.3},
+      {"kind":"cylinder","pos":[-0.38,0.59,0.55],"scale":[0.62,0.1,0.62],"rot":[90,0,0],"mat":"rubber"},
+      {"kind":"cylinder","pos":[-0.38,0.59,0.61],"scale":[0.46,0.1,0.46],"rot":[90,0,0],"mat":"ceramic"},
+      {"kind":"box","pos":[-0.36,0.64,0.665],"scale":[0.04,0.16,0.025],"rot":[0,0,-37],"mat":"paint:ink"},
+      {"kind":"cylinder","pos":[0.81,0.37,0],"scale":[0.79,0.2,0.79],"mat":"steel"},
+      {"kind":"tube","pos":[0.81,0.75,0],"scale":[0.68,0.64,0.68],"mat":"glass"},
+      {"kind":"cylinder","pos":[0.81,0.71,0],"scale":[0.36,0.51,0.36],"mat":"gold"},
+      {"kind":"cylinder","pos":[0.81,1.08,0],"scale":[0.74,0.13,0.74],"mat":"brass"},
+      {"kind":"sphere","pos":[0.81,1.18,0],"scale":[0.22,0.17,0.22],"mat":"glow:orange"}
+    ]
+  },
+  "lineDurations": [
+    1.2,
+    2.0
+  ],
+  "beats": [
+    {
+      "say": "A drawing of a pressure test fixture.",
+      "marks": [
+        {"kind":"text","text":"Pressure test fixture","at":[32,26],"duration":0.5,"advance":0.38,"size":39},
+        {"kind":"text","text":"Four of the assembly’s parts","at":[34,70],"duration":0.5,"advance":0.38,"size":23}
+      ]
+    },
+    {
+      "say": "Each label follows its part as the stage turns.",
+      "marks": [
+        {"kind":"label3d","text":"Valve cap","at":[145,158],"duration":0.5,"advance":0.38,"partID":6,"number":1},
+        {"kind":"label3d","text":"Pressure dial","at":[46,337],"duration":0.5,"advance":0.38,"partID":8,"number":2},
+        {"kind":"label3d","text":"Sight tube","at":[733,322],"duration":0.5,"advance":0.38,"partID":12,"number":3},
+        {"kind":"label3d","text":"Status lamp","at":[691,176],"duration":0.5,"advance":0.38,"partID":15,"number":4}
+      ]
+    }
+  ]
+}

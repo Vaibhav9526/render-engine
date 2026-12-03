@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// One thing the pen draws. Kept minimal on purpose; the renderer interprets `kind`.
-public struct Mark: Equatable {
+public struct Mark: Codable, Equatable {
     public var kind: String
     public var text: String?
     public var at: CGPoint?
@@ -17,6 +17,13 @@ public struct Mark: Equatable {
     public var color: String?
     public var tint: String?
     public var board: String?
+    public var tool: String?
+    public var font: String?
+    public var alpha: Double?
+    public var halo: Bool?
+    public var number: Int?
+    /// A fallback part anchor for snapshots with a pre-rendered 3D backdrop.
+    public var anchor: CGPoint?
     public var stageID: String?
     public var partID: Int?
     public var parts: [StagePartMotion]?
@@ -65,7 +72,7 @@ public struct StageMotion: Codable, Equatable {
 }
 
 /// One spoken sentence and the marks drawn while it is spoken. Marks are never pinned to words.
-public struct Beat: Equatable {
+public struct Beat: Codable, Equatable {
     public var say: String
     public var marks: [Mark]
     public init(say: String, marks: [Mark]) { self.say = say; self.marks = marks }

@@ -9,7 +9,7 @@ let package = Package(
     products: [.executable(name: "ore", targets: ["ore"])],
     targets: [
         .target(name: "OREScene"),                                   // marks, beats, timeline, media clock. No UI, no Metal.
-        .target(name: "ORERender", dependencies: ["OREScene"]),      // Metal: ink, paper cards, 3D stage, overlay window
+        .target(name: "ORERender", dependencies: ["OREScene"], resources: [.copy("Resources/Fonts")]),      // Metal: ink, paper cards, 3D stage, overlay window
         .target(name: "OREVoice", dependencies: ["OREScene"]),       // ElevenLabs streaming TTS and STT, word timing events
         .target(name: "ORECursor", dependencies: ["OREScene"]),      // guiding cursor: follow, flight, landing, bubble
         .target(name: "ORESpatial", dependencies: ["OREScene"]),     // spatial context: hold the keys and hover/circle something; trail, crop, element under the pointer

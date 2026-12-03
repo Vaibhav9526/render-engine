@@ -3,6 +3,32 @@
 Clean restart of the Clicky-style drawing assistant. See [the architecture](docs/ARCHITECTURE.md).
 The v1 implementation lives on `feat/app-shell`.
 
+## Render ink, paper and labels
+
+```sh
+swift build -c release
+.build/release/ore snapshot2d Samples/ink-paper.json 11 /tmp/ink-light.png '#faf7ee'
+.build/release/ore snapshot2d Samples/ink-paper.json 11 /tmp/ink-dark.png '#191f29'
+.build/release/ore snapshot2d Samples/ink-stage-labels.json 4 /tmp/stage-labels.png '#191f29'
+```
+
+The JSON canvas uses top-left points. Each beat contains `Mark` records with `kind`,
+`duration` and `advance`; optional `lineDurations` supplies the measured spoken duration for
+each beat. ORE uses `LinePlanner` to place and pace the marks. Straight strokes bow, pen
+pressure tapers the ends, and the cached GPU time map reveals the path. Use `tool:"pencil"`
+for grain or `halo:false` to drop the contrast halo.
+
+Cards accept a tinted header, title, and `board:"grid"`, `"dot"` or `"plain"`. A `fill` or
+`wash` mark makes a translucent textured area. The highlight swipe multiplies into
+light backgrounds and uses translucent ink over dark ones. Body text uses Patrick Hand
+and card titles and chips use Barlow. See the bundled SIL OFL notices.
+
+The optional embedded `stage` uses the `snapshot3d` schema. A `label3d` mark takes a
+one-based `partID`, an optional label `number` and a preferred chip position in `at`.
+Its leader follows the projected centre as the figure turns. A static snapshot can supply
+`anchor` when using a pre-rendered backdrop. Use a hex colour, `transparent`, or an image
+path as the last argument. Live assistant wiring and visibility-aware leader routing are pending.
+
 ## Render a 3D stage
 
 ```sh
@@ -28,8 +54,7 @@ The stage fades in over 0.35 s. Parts begin growing every 0.12 s and each growth
 A 15° tilt and 35° vertical field of view frame the mesh extents while the camera turns.
 The 0.7 spin setting is calibrated to about 34 seconds per revolution from the
 reference's approximate speed note. Rendering uses room probes, SSAO, an object-only shadow, outlines
-and AgX. The live assistant still needs to connect the stage to its timeline. Labels and paper-card
-layout are pending.
+and AgX. The live assistant still needs to connect the stage to its timeline.
 
 Clean restart of the Clicky-style drawing assistant. See [the architecture](docs/ARCHITECTURE.md). The v1 app lives on `feat/app-shell`.
 

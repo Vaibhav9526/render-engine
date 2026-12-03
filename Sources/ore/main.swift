@@ -283,6 +283,10 @@ func spatialTests() {
     check("no gesture gives no prompt", SpatialPrompt.describe(.none, element: nil, display: display).isEmpty)
 }
 
+func renderTests() {
+    for (name, passed) in stageSelfTests() + inkSelfTests() { check(name, passed) }
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -292,7 +296,7 @@ case "selftest":
     sayQueueTests()
     spatialTests()
     parserTests()
-    for (name, passed) in stageSelfTests() { check(name, passed) }
+    renderTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 case "spatial-preview":
@@ -407,8 +411,23 @@ case "snapshot3d":
         FileHandle.standardError.write(Data(("snapshot3d: " + error.localizedDescription + "\n").utf8))
         exit(1)
     }
+case "snapshot2d":
+    guard arguments.count == 5, let time = Double(arguments[2]), time.isFinite else {
+        print("Usage: ore snapshot2d <scene.json> <seconds> <output.png> <#rrggbb|transparent|image>")
+        exit(2)
+    }
+    do {
+        let input = try Data(contentsOf: URL(fileURLWithPath: arguments[1]))
+        let scene = try JSONDecoder().decode(InkScene.self, from: input)
+        let renderer = try InkRenderer(scene: scene)
+        let png = try renderer.png(at: time, background: arguments[4])
+        try png.write(to: URL(fileURLWithPath: arguments[3]), options: .atomic)
+    } catch {
+        FileHandle.standardError.write(Data(("snapshot2d: " + error.localizedDescription + "\n").utf8))
+        exit(1)
+    }
 default:
-    print("ore v2. commands: selftest, voice-live, snapshot3d")
+    print("ore v2. commands: selftest, voice-live, snapshot2d, snapshot3d")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
