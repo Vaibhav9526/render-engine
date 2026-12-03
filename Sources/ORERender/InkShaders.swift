@@ -1,0 +1,87 @@
+enum InkShaders {
+    /// Compiled at runtime with `makeLibrary(source:)`, so the package builds without the offline `metal` tool.
+    static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    // ---- Stroke time map -------------------------------------------------------------------------
+    // Each stroke is rasterised ONCE into a two-channel map:
+    //   r = how far along the pen path (0...1) when the pen first touches this pixel
+    //   g = 1 - coverage (so min-blending keeps the strongest coverage)
+    // Animating the stroke afterwards costs one uniform: progress.
+
+    struct Seg { float2 a; float2 b; float ta; float tb; float wa; float wb; };
+    struct MapU { float2 origin; float2 mapSize; float pxPerPt; float pad; };
+    struct MapOut { float4 position [[position]]; uint seg [[flat]]; float2 pt; };
+
+    vertex MapOut map_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                             constant MapU& u [[buffer(0)]], constant Seg* segs [[buffer(1)]]) {
+        Seg s = segs[iid];
+        float pad = max(s.wa, s.wb) + 2.0 / u.pxPerPt;
+        float2 lo = min(s.a, s.b) - pad, hi = max(s.a, s.b) + pad;
+        float2 c = float2((vid & 1u) ? hi.x : lo.x, (vid & 2u) ? hi.y : lo.y);
+        float2 texel = (c - u.origin) * u.pxPerPt;
+        MapOut o;
+        o.position = float4(texel.x / u.mapSize.x * 2.0 - 1.0, 1.0 - texel.y / u.mapSize.y * 2.0, 0.0, 1.0);
+        o.seg = iid;
+        o.pt = c;
+        return o;
+    }
+
+    fragment float2 map_fragment(MapOut in [[stage_in]], constant MapU& u [[buffer(0)]],
+                                 constant Seg* segs [[buffer(1)]]) {
+        Seg s = segs[in.seg];
+        float2 ab = s.b - s.a;
+        float l2 = dot(ab, ab);
+        float t = l2 > 1e-10 ? clamp(dot(in.pt - s.a, ab) / l2, 0.0, 1.0) : 0.0;
+        float d = distance(in.pt, s.a + ab * t);
+        float hw = mix(s.wa, s.wb, t);
+        float cov = saturate((hw - d) * u.pxPerPt + 0.5);
+        if (cov <= 0.0) discard_fragment();
+        return float2(mix(s.ta, s.tb, t), 1.0 - cov);
+    }
+
+    struct CompU { float4 rect; float2 viewSize; float2 pad0; float4 color; float progress; float soft; float2 pad1; };
+    struct CompOut { float4 position [[position]]; float2 uv; };
+
+    vertex CompOut comp_vertex(uint vid [[vertex_id]], constant CompU& u [[buffer(0)]]) {
+        float2 c = float2(vid & 1u, (vid >> 1u) & 1u);
+        float2 p = u.rect.xy + c * u.rect.zw;
+        CompOut o;
+        o.position = float4(p.x / u.viewSize.x * 2.0 - 1.0, 1.0 - p.y / u.viewSize.y * 2.0, 0.0, 1.0);
+        o.uv = c;
+        return o;
+    }
+
+    fragment float4 comp_fragment(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]],
+                                  texture2d<float> map [[texture(0)]]) {
+        constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+        constexpr sampler linear(filter::linear, address::clamp_to_edge);
+        float cov = 1.0 - map.sample(linear, in.uv).g;
+        float onset = map.sample(nearest, in.uv).r;
+        float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
+        float alpha = cov * shown * u.color.a;
+        return float4(u.color.rgb * alpha, alpha);
+    }
+
+    struct InkLeader { float2 start; float2 end; float4 color; };
+
+    fragment float4 ink_leader(CompOut in [[stage_in]], constant CompU& quad [[buffer(0)]],
+                               constant InkLeader& runner [[buffer(1)]]) {
+        float2 p = quad.rect.xy + in.uv * quad.rect.zw - runner.start;
+        float2 d = runner.end - runner.start;
+        float t = saturate(dot(p, d) / max(dot(d, d), 1e-5));
+        float edge = min(length(p - d * t) - 0.75, length(p) - 2.4);
+        float aa = max(length(fwidth(p)), 0.001);
+        float alpha = saturate(0.5 - edge / aa) * runner.color.a;
+        float halo = saturate(0.5 - (edge - 0.9) / aa) * 0.58 * runner.color.a;
+        return float4(alpha * runner.color.rgb + (1 - alpha) * halo, alpha + halo * (1 - alpha));
+    }
+
+    fragment float4 ink_backdrop(CompOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
+        constexpr sampler linear(filter::linear, address::clamp_to_edge);
+        return image.sample(linear, in.uv);
+    }
+
+    """
+}

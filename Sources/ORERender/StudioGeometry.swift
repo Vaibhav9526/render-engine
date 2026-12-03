@@ -1,0 +1,229 @@
+import Metal
+import OREScene
+import simd
+
+enum StageTiming {
+    static let fade: Float = 0.35
+    static let growth: Float = 0.65
+    static let advance: Float = 0.12
+
+    static func opacity(at time: Float) -> Float { min(1, max(0, time / fade)) }
+
+    static func growth(for index: Int, at time: Float) -> Float {
+        let t = min(1, max(0, (time - Float(index + 1) * advance) / growth))
+        return t * t * (3 - 2 * t)
+    }
+}
+
+final class StudioStage {
+    let parts: [StudioPart]
+    let hasTransparency: Bool
+    var targets: StudioTargets?
+    let shadow: StudioShadowFrame
+    private let framing: StageFraming
+    private let supports: [Int?]
+
+    init(scene: StageScene, device: MTLDevice) throws {
+        guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+        var meshes: [String: (MeshData, GPUMesh)] = [:]
+        var parts: [StudioPart] = []
+        var low = SIMD3<Float>(repeating: .infinity)
+        var high = -low
+        var points: [SIMD3<Float>] = []
+        for (index, source) in scene.parts.enumerated() {
+            let kind = source.kind.lowercased()
+            let geometry: MeshData
+            let mesh: GPUMesh
+            if let saved = meshes[kind] {
+                (geometry, mesh) = saved
+            } else {
+                guard let data = MeshFactory.make(kind) else { throw StageError("Unknown 3D shape '\(kind)'") }
+                guard let uploaded = GPUMesh(data, device: device) else { throw StageError("Could not upload 3D mesh") }
+                geometry = data
+                mesh = uploaded
+                meshes[kind] = (data, uploaded)
+            }
+            let pos = source.pos ?? .zero
+            let scale = source.scale ?? SIMD3(repeating: 1)
+            let degrees = source.rot ?? .zero
+            guard [pos, scale, degrees].allSatisfy({ v in
+                [v.x, v.y, v.z].allSatisfy { $0.isFinite && abs($0) <= 10_000 }
+            }), [scale.x, scale.y, scale.z].allSatisfy({ abs($0) >= 0.0001 }) else {
+                throw StageError("Invalid transform on 3D part \(index + 1)")
+            }
+            let material = try StageMaterial(part: source)
+            guard material.color.w > 0 else { continue }
+            let rotation = Mat.rotation(degrees * (.pi / 180))
+            let transform = Mat.translation(pos) * rotation * Mat.scale(scale)
+            var partLow = SIMD3<Float>(repeating: .infinity)
+            var partHigh = -partLow
+            for i in stride(from: 0, to: geometry.vertices.count, by: 6) {
+                let v = geometry.vertices
+                let p = transform * SIMD4(v[i], v[i + 1], v[i + 2], 1)
+                let world = SIMD3(p.x, p.y, p.z)
+                low = simd_min(low, world)
+                high = simd_max(high, world)
+                partLow = simd_min(partLow, world)
+                partHigh = simd_max(partHigh, world)
+                points.append(world)
+            }
+            parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
+                                    material: material, id: UInt32(index + 1)))
+        }
+        // A wholly transparent stage is legal and yields an empty image.
+        let center = points.isEmpty ? .zero : (low + high) / 2
+        let radius = max(points.map { simd_length($0 - center) }.max() ?? 0, 0.0001)
+        let extent = points.map { ($0 - center) / radius }
+        let floor = points.isEmpty ? 0 : (low.y - center.y) / radius
+        let normalized = parts.map { $0.normalized(center: center, radius: radius) }
+        self.parts = normalized
+        supports = normalized.indices.map { i in
+            let part = normalized[i]
+            return (0..<i).filter { j in
+                let other = normalized[j]
+                let base = part.low.y - other.high.y
+                return (-0.035...0.16).contains(base)
+                    && min(part.high.x, other.high.x) > max(part.low.x, other.low.x)
+                    && min(part.high.z, other.high.z) > max(part.low.z, other.low.z)
+            }.min { left, right in
+                abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
+            }
+        }
+        framing = StageFraming(points: extent)
+        shadow = StudioShadowFrame(ground: floor)
+        hasTransparency = parts.contains { !$0.opaque }
+    }
+
+    func frame(at time: Float, viewport: StudioViewport) -> StudioFrame {
+        let camera = framing.camera(at: time, aspect: Float(viewport.width) / Float(viewport.height))
+        let placements = growthPlacements(at: time)
+        let objects = zip(parts, placements).compactMap { part, placement -> StudioObject? in
+            let growth = placement.growth
+            guard growth > 0.001 else { return nil }
+            let scale = part.scale * growth
+            var pos = part.pos
+            pos.y = placement.bottom + (pos.y - part.low.y) * growth
+            let model = Mat.translation(pos) * part.rotation * Mat.scale(scale)
+            let normal = part.rotation * Mat.scale(SIMD3<Float>(repeating: 1) / scale)
+            return StudioObject(mesh: part.mesh, model: model, normal: normal,
+                                material: part.material, opaque: part.opaque, id: part.id)
+        }
+        return StudioFrame(viewProjection: camera.viewProjection, eye: camera.eye, forward: camera.forward, yaw: camera.yaw,
+                           shadow: shadow, objects: objects)
+    }
+
+    func growthPlacements(at time: Float) -> [(bottom: Float, growth: Float)] {
+        var placed: [(bottom: Float, growth: Float)] = []
+        for (i, part) in parts.enumerated() {
+            let growth = StageTiming.growth(for: Int(part.id) - 1, at: time)
+            let bottom: Float
+            if let support = supports[i] {
+                let under = parts[support]
+                let position = placed[support]
+                // Scale the designed upper offset with the support. At any
+                // intermediate time an attached part rides the growing face.
+                bottom = position.bottom + (part.low.y - under.low.y) * position.growth
+            } else {
+                let floor = shadow.ground.z
+                bottom = floor + (part.low.y - floor) * growth
+            }
+            placed.append((bottom, growth))
+        }
+        return placed
+    }
+}
+
+struct StageFraming {
+    static let tilt: Float = 15 * .pi / 180
+    static let fov: Float = 35 * .pi / 180
+    // Reference speed units, calibrated from 0.3 units ≈ 80 seconds per turn.
+    static let spin: Float = 0.7
+    static let radiansPerSecond: Float = spin * (2 * .pi / 24)
+
+    let radial: Float
+    let bottom: Float
+    let top: Float
+
+    init(points: [SIMD3<Float>]) {
+        radial = points.map { simd_length(SIMD2($0.x, $0.z)) }.max() ?? 0
+        bottom = points.map(\.y).min() ?? 0
+        top = points.map(\.y).max() ?? 0
+    }
+
+    func camera(at time: Float, aspect: Float) -> (viewProjection: float4x4, eye: SIMD3<Float>, forward: SIMD3<Float>, yaw: Float) {
+        let yaw = 0.57 + time.truncatingRemainder(dividingBy: 2 * .pi / Self.radiansPerSecond) * Self.radiansPerSecond
+        let cosTilt = cos(Self.tilt), sinTilt = sin(Self.tilt)
+        let vertical = tan(Self.fov / 2) * 0.79
+        let horizontal = vertical * aspect
+        // Fit the entire turntable sweep. These support distances cover the
+        // bounding cylinder in each of the four perspective frustum planes.
+        let widthDistance = max(bottom * sinTilt, top * sinTilt)
+            + radial * simd_length(SIMD2(1 / horizontal, cosTilt))
+        let topDistance = top * (sinTilt + cosTilt / vertical)
+            + radial * abs(cosTilt - sinTilt / vertical)
+        let bottomDistance = bottom * (sinTilt - cosTilt / vertical)
+            + radial * abs(cosTilt + sinTilt / vertical)
+        let distance = max(1.35, widthDistance, topDistance, bottomDistance)
+        let direction = SIMD3(sin(yaw) * cosTilt, sinTilt, cos(yaw) * cosTilt)
+        let eye = direction * distance
+        let view = Mat.lookAt(eye: eye, target: .zero, up: SIMD3(0, 1, 0))
+        let projection = Mat.perspective(fovY: Self.fov, aspect: aspect, near: max(0.01, distance - 1.25), far: distance + 9)
+        return (projection * view, eye, -direction, yaw)
+    }
+}
+
+struct StudioPart {
+    let mesh: GPUMesh
+    let pos: SIMD3<Float>
+    let scale: SIMD3<Float>
+    let rotation: float4x4
+    let low: SIMD3<Float>
+    let high: SIMD3<Float>
+    let material: StageMaterial
+    let id: UInt32
+    var opaque: Bool { material.color.w >= 1 && material.effects.y == 0 }
+
+    func normalized(center: SIMD3<Float>, radius: Float) -> Self {
+        Self(mesh: mesh, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
+             low: (low - center) / radius, high: (high - center) / radius, material: material, id: id)
+    }
+}
+
+struct StudioObject {
+    let mesh: GPUMesh
+    let model: float4x4
+    let normal: float4x4
+    let material: StageMaterial
+    let opaque: Bool
+    let id: UInt32
+}
+
+struct StudioFrame {
+    let viewProjection: float4x4
+    let eye: SIMD3<Float>
+    let forward: SIMD3<Float>
+    let yaw: Float
+    let shadow: StudioShadowFrame
+    let objects: [StudioObject]
+}
+
+struct StudioViewport {
+    let width: Int
+    let height: Int
+}
+
+struct StudioShadowFrame {
+    static let mapSize = 1024
+    static let light = simd_normalize(SIMD3<Float>(0.45, 0.90, 0.65))
+    let viewProjection: float4x4
+    let ground: SIMD4<Float>
+    let direction = StudioShadowFrame.light
+    let radius: Float = 1
+    let depthRange: Float = 8
+
+    init(ground height: Float) {
+        ground = SIMD4(0, 0, height, 2.8)
+        let view = Mat.lookAt(eye: Self.light * 4, target: .zero, up: SIMD3(0, 1, 0))
+        viewProjection = Mat.scale(SIMD3(1 / 2.9, 1 / 2.9, -1 / depthRange)) * view
+    }
+}

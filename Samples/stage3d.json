@@ -1,0 +1,21 @@
+{
+  "width": 960,
+  "height": 640,
+  "parts": [
+    {"kind":"box","pos":[0,0,0],"scale":[2.75,0.20,1.62],"mat":"rubber"},
+    {"kind":"box","pos":[0,0.18,0],"scale":[2.62,0.20,1.50],"mat":"steel"},
+    {"kind":"box","pos":[-0.38,0.58,0],"scale":[1.53,0.68,1.07],"mat":"paint:red"},
+    {"kind":"cylinder","pos":[-0.38,0.93,0],"scale":[1.15,0.12,1.05],"mat":"steel"},
+    {"kind":"cylinder","pos":[-0.38,1.20,0],"scale":[0.74,0.50,0.74],"mat":"chrome"},
+    {"kind":"cylinder","pos":[-0.38,1.47,0],"scale":[0.84,0.14,0.84],"mat":"brass"},
+    {"kind":"cylinder","pos":[-0.38,1.61,0],"scale":[0.35,0.19,0.35],"mat":"wood","clearcoat":0.3},
+    {"kind":"cylinder","pos":[-0.38,0.59,0.55],"scale":[0.62,0.10,0.62],"rot":[90,0,0],"mat":"rubber"},
+    {"kind":"cylinder","pos":[-0.38,0.59,0.61],"scale":[0.46,0.10,0.46],"rot":[90,0,0],"mat":"ceramic"},
+    {"kind":"box","pos":[-0.36,0.64,0.665],"scale":[0.04,0.16,0.025],"rot":[0,0,-37],"mat":"paint:ink"},
+    {"kind":"cylinder","pos":[0.81,0.37,0],"scale":[0.79,0.20,0.79],"mat":"steel"},
+    {"kind":"tube","pos":[0.81,0.75,0],"scale":[0.68,0.64,0.68],"mat":"glass"},
+    {"kind":"cylinder","pos":[0.81,0.71,0],"scale":[0.36,0.51,0.36],"mat":"gold"},
+    {"kind":"cylinder","pos":[0.81,1.08,0],"scale":[0.74,0.13,0.74],"mat":"brass"},
+    {"kind":"sphere","pos":[0.81,1.18,0],"scale":[0.22,0.17,0.22],"mat":"glow:orange"}
+  ]
+}

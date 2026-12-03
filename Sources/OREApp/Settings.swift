@@ -1,0 +1,237 @@
+import AppKit
+import OREVoice
+import SwiftUI
+
+@MainActor
+final class SettingsModel: ObservableObject {
+    let cache: CredentialCache
+    var pasteboard: NSPasteboard = .general
+    @Published var draft = ""
+    @Published var voice: VoiceChoice = .remi
+    @Published var customID = ""
+    private var savedVoiceID = ElevenLabsConfig.defaultVoiceID
+    @Published private(set) var hasSaved = false
+    @Published private(set) var message = ""
+
+    init(cache: CredentialCache) {
+        self.cache = cache
+    }
+
+    func open() {
+        draft = ""
+        let stored = cache.saved
+        hasSaved = stored.key != nil
+        savedVoiceID = stored.voiceID
+        voice = VoiceChoice(voiceID: stored.voiceID)
+        customID = voice == .custom ? stored.voiceID : ""
+        if ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"]?.isEmpty == false {
+            message = "Using the key from your environment."
+        } else {
+            message = hasSaved ? "Settings saved in the macOS Keychain." : "Enter or paste an API key."
+        }
+    }
+
+    var canSave: Bool {
+        guard let id = voice.voiceID(custom: customID) else { return false }
+        return id != savedVoiceID || CredentialCache.entry(draft) != nil
+    }
+
+    func paste() {
+        guard let value = CredentialCache.entry(pasteboard.string(forType: .string)) else {
+            message = "The pasteboard has no text."
+            return
+        }
+        draft = value
+        message = "Key pasted. Choose Save to store it."
+    }
+
+    func save() {
+        guard let voiceID = voice.voiceID(custom: customID) else { return }
+        let changingOnlyVoice = CredentialCache.entry(draft) == nil
+        do {
+            try cache.save(draft, voiceID: voiceID)
+            open()
+            if changingOnlyVoice { message = "Voice preference saved." }
+        } catch { message = error.localizedDescription }
+    }
+
+    func remove() {
+        do {
+            try cache.clear()
+            open()
+        } catch { message = error.localizedDescription }
+    }
+
+    static func installMenus() {
+        let menu = NSApp.mainMenu ?? NSMenu()
+        if menu.items.isEmpty {
+            let app = NSMenuItem(title: "ORE", action: nil, keyEquivalent: "")
+            let appMenu = NSMenu(title: "ORE")
+            appMenu.addItem(withTitle: "Quit ORE", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            app.submenu = appMenu
+            menu.addItem(app)
+        }
+        if menu.item(withTitle: "Edit") == nil {
+            let item = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+            let edit = NSMenu(title: "Edit")
+            edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+            edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+            edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+            edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+            item.submenu = edit
+            menu.addItem(item)
+        }
+        NSApp.mainMenu = menu
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+    var preview = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("ElevenLabs voice").font(.system(size: 26, weight: .medium)).tracking(-0.78)
+            Text("Store your API key in the macOS Keychain.").font(.system(size: 14)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("API key").font(.system(size: 13, weight: .medium))
+                HStack(spacing: 10) {
+                    let label = model.hasSaved ? "Paste a new key to replace the saved key" : "Paste or enter your API key"
+                    if preview {
+                        Text(label).font(.system(size: 13)).foregroundStyle(.secondary)
+                            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        KeyField(text: $model.draft, placeholder: label, paste: model.paste).frame(height: 26)
+                            .accessibilityLabel("ElevenLabs API key")
+                    }
+                    Button("Paste", action: model.paste)
+                }
+            }
+            .padding(12)
+            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Voice").font(.system(size: 13, weight: .medium))
+                HStack(spacing: 8) {
+                    ForEach(VoiceChoice.allCases) { choice in
+                        voiceButton(choice)
+                    }
+                }
+                if model.voice == .custom {
+                    if preview {
+                        Text(model.customID.isEmpty ? "Enter an ElevenLabs voice ID" : model.customID)
+                            .font(.system(.body, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 5))
+                    } else {
+                        TextField("Custom voice ID", text: $model.customID)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+                    }
+                    if !model.customID.isEmpty && model.voice.voiceID(custom: model.customID) == nil {
+                        Text("Use letters, numbers, dashes or underscores.").font(.caption).foregroundStyle(.red)
+                    }
+                }
+            }
+            .padding(12)
+            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            HStack {
+                Button("Remove key", action: model.remove).disabled(!model.hasSaved)
+                Spacer()
+                Button("Save", action: model.save)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(!model.canSave)
+            }
+        }
+        .padding(22)
+        .frame(width: 466)
+        .background(ReferenceStyle.matte)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func voiceButton(_ choice: VoiceChoice) -> some View {
+        let selected = model.voice == choice
+        return Button {
+            model.voice = choice
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    Text(choice.rawValue).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 2)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? ReferenceStyle.blue : .secondary)
+                }
+                Text(choice == .remi ? "Bright" : choice == .rachel ? "Classic" : "Voice ID")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .padding(9)
+            .background(selected ? ReferenceStyle.paleBlue.opacity(0.55) : ReferenceStyle.matte,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? ReferenceStyle.blue.opacity(0.5) : ReferenceStyle.divider))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// The explicit responder fallback handles command keys in the accessory window as well as the Edit menu.
+struct KeyField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let paste: () -> Void
+
+    final class Field: NSSecureTextField {
+        var onPaste: (() -> Void)?
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
+                return super.performKeyEquivalent(with: event)
+            }
+            let action: Selector
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "v":
+                if let onPaste { onPaste(); return true }
+                action = #selector(NSText.paste(_:))
+            case "c": action = #selector(NSText.copy(_:))
+            case "x": action = #selector(NSText.cut(_:))
+            case "a": action = #selector(NSText.selectAll(_:))
+            default: return super.performKeyEquivalent(with: event)
+            }
+            guard let editor = currentEditor() else { return super.performKeyEquivalent(with: event) }
+            return NSApp.sendAction(action, to: editor, from: self)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var text: Binding<String>
+        init(_ text: Binding<String>) { self.text = text }
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSTextField { text.wrappedValue = field.stringValue }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        field.delegate = context.coordinator
+        field.onPaste = paste
+        field.font = .systemFont(ofSize: 13)
+        field.setAccessibilityLabel("ElevenLabs API key")
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.text = $text
+        field.placeholderString = placeholder
+        if field.stringValue != text {
+            field.stringValue = text
+            field.currentEditor()?.string = text
+        }
+    }
+}

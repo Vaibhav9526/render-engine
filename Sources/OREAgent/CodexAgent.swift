@@ -1,0 +1,103 @@
+import CoreGraphics
+import Foundation
+import OREScene
+
+public struct CodexConfig {
+    public var executable: String
+    public var model: String
+    public var reasoningEffort: String
+    public var timeout: TimeInterval
+
+    public init(executable: String = "codex", model: String = "gpt-6.2-sol", reasoningEffort: String = "low",
+                timeout: TimeInterval = 120) {
+        self.executable = executable
+        self.model = model
+        self.reasoningEffort = reasoningEffort
+        self.timeout = timeout
+    }
+
+    public static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> CodexConfig {
+        CodexConfig(executable: environment["ORE_CODEX_EXECUTABLE"] ?? "codex",
+                    model: environment["ORE_CODEX_MODEL"] ?? "gpt-6.2-sol",
+                    reasoningEffort: environment["ORE_CODEX_EFFORT"] ?? "low")
+    }
+
+    var executableURL: URL? {
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        let candidates = executable.contains("/") ? [executable] :
+            (path.split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"])
+                .map { $0 + "/" + executable }
+        return candidates.first(where: FileManager.default.isExecutableFile(atPath:)).map { URL(fileURLWithPath: $0) }
+    }
+
+    var timeoutNanoseconds: UInt64 {
+        UInt64((timeout.isFinite ? min(max(timeout, 0.01), 3600) : 120) * 1_000_000_000)
+    }
+}
+
+public struct AgentScreenshot {
+    public let url: URL
+    public let display: ScreenshotDisplay
+
+    public init(url: URL, display: ScreenshotDisplay) {
+        self.url = url
+        self.display = display
+    }
+}
+
+/// Owns a warm Codex connection and a new parser for each narrated answer.
+@MainActor
+public final class CodexAgent {
+    private let server: CodexAppServer
+
+    public init(config: CodexConfig = .fromEnvironment()) {
+        server = CodexAppServer(config: config)
+    }
+
+    public func start() async throws { try await server.start() }
+    public func stop() { server.stop() }
+
+    public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
+                       spatialContext: String? = nil,
+                       extraImages: [URL] = [],
+                       queue: SayQueue? = nil,
+                       onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
+        let displays = screenshots.map(\.display)
+        var parser = BeatStreamParser(canvas: canvas, displays: displays)
+        let queue = queue ?? SayQueue()
+        let start = ProcessInfo.processInfo.systemUptime
+        var completedBeat = false
+        func emit(_ events: [BeatStreamEvent]) {
+            queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
+            for event in events {
+                if case .beatDone = event { completedBeat = true }
+                onEvent(event)
+            }
+        }
+        defer {
+            if ProcessInfo.processInfo.environment["ORE_AGENT_TIMING"] == "1" {
+                for id in queue.timings.keys.sorted() {
+                    guard let times = queue.timings[id] else { continue }
+                    func ms(_ value: Double?) -> String { value.map { String(format: "%.0fms", $0 * 1000) } ?? "-" }
+                    let log = "agent beat \(id): first_delta=\(ms(queue.firstDeltaAt)) say_ready=\(ms(times.sayReadyAt)) first_mark=\(ms(times.firstMarkAt)) beat_done=\(ms(times.beatDoneAt))\n"
+                    FileHandle.standardError.write(Data(log.utf8))
+                }
+            }
+        }
+        do {
+            try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
+                                 prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
+                                                          cropImages: extraImages.count),
+                                 attachments: screenshots.map(\.url) + extraImages) { delta in
+                queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
+                emit(parser.feed(delta))
+            }
+        } catch {
+            // Close already-started narration even when the server stopped partway through its marks.
+            emit(parser.finish())
+            throw error
+        }
+        emit(parser.finish())
+        guard completedBeat else { throw CodexServerError.protocolError("the answer contained no usable beat") }
+    }
+}

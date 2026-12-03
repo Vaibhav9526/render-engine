@@ -1,0 +1,19 @@
+ORE third-party notices
+
+Fonts (SIL Open Font License 1.1; full texts next to the font files in Sources/ORERender/Resources/Fonts)
+  - Patrick Hand, Copyright (c) 2010-2012 Patrick Wagesreiter
+  - Barlow, Copyright 2017 The Barlow Project Authors
+
+Sound effects (Sources/OREApp/Resources/Sounds)
+  Nine short effects generated with ElevenLabs sound effects by the repository owner's account. They are original
+  generations, not recordings from another application.
+
+Artwork from heyclicky.com (Sources/OREApp/Resources/Reference)
+  icon-light.svg, notch-open.svg and notch-blink.svg are Humansongs, Inc. artwork, reused with the repository owner's
+  authorization. Their public origin and fetch date are recorded in Sources/OREApp/Resources/Reference/PROVENANCE.md.
+  The repository owner is responsible for keeping or removing them; nothing else in this repository is copied from
+  HeyClicky.
+
+Voice
+  Speech is synthesized and transcribed through the ElevenLabs API with the user's own key (kept in the macOS Keychain or
+  the ELEVENLABS_API_KEY environment variable). The default voice is Remi, an ElevenLabs library voice.
