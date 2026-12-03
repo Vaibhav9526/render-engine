@@ -413,6 +413,17 @@ func cropPromptTests() {
     check("without a crop the prompt is just the question", AgentPrompt.user(question: "Hi", displays: [], cropImages: 0) == "Hi")
 }
 
+func hotKeyTests() {
+    // Registering needs no permission. If another copy of the app is running it holds the key, so close it first.
+    let talk = GlobalHotKey(keyCode: 49, modifiers: 4096 | 2048)
+    check("Control+Option+Space registers with no permission", talk.register() && talk.isRegistered)
+    talk.unregister()
+    check("it can be unregistered and registered again", !talk.isRegistered && talk.register())
+    talk.unregister()
+    let escape = GlobalHotKey(keyCode: 53, modifiers: 0)
+    check("Escape registers on demand and releases", escape.register() && { escape.unregister(); return !escape.isRegistered }())
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -424,6 +435,7 @@ case "selftest":
     penCursorTests()
     cropPromptTests()
     modePromptTests()
+    hotKeyTests()
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }

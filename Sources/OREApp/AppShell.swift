@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import OREScene
 import ORESpatial
 import OREAgent
@@ -81,6 +82,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var permissionState = PermissionState(microphone: false, screenRecording: false, inputMonitoring: false)
     private var activity = NotchActivity.idle
     private var holdingShortcut = false
+    /// Control+Option+Space: hold to talk, works with no permission at all.
+    private let talkKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey | optionKey)
+    /// Escape: registered only while a response is active, so it never steals Escape from other apps otherwise.
+    private let escapeKey = GlobalHotKey(keyCode: kVK_Escape, modifiers: 0)
+    private var permissionPoll: Timer?
     private var screen: NSScreen?
     private var capture: Task<CapturedDisplay?, Never>?
     private var answer: Task<Void, Never>?
@@ -119,6 +125,16 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             case .released:
                 if self?.holdingShortcut == true { self?.endListening() }
             }
+        }
+        talkKey.onPressed = { [weak self] in self?.beginListening(shortcut: true) }
+        talkKey.onReleased = { [weak self] in if self?.holdingShortcut == true { self?.endListening() } }
+        talkKey.register()
+        escapeKey.onPressed = { [weak self] in self?.dismissResponse() }
+        // The bare Control+Option chord needs Input Monitoring. Check again every few seconds so it starts working as soon
+        // as it is granted, without a restart.
+        permissionPoll = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            guard let self, !self.permissionState.inputMonitoring else { return }
+            self.refreshPermissions()
         }
         microphone.onLevel = { [weak self] level in
             guard let self, self.activity == .listening else { return }
@@ -286,8 +302,17 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
-        if activity == .idle { notch.hide() }
-        else { updateNotch(level: activity == .speaking ? 0.58 : 0) }
+        if activity == .idle { notch.hide(); escapeKey.unregister() }
+        else { escapeKey.register(); updateNotch(level: activity == .speaking ? 0.58 : 0) }
+    }
+
+    /// Escape: stop listening or speaking, clear the drawing, cursor, captions and notch.
+    private func dismissResponse() {
+        microphone.cancel()
+        holdingShortcut = false
+        cancelTurn()
+        caption.hide()
+        changeActivity(.idle)
     }
 
     private func updateNotch(level: Float) {
