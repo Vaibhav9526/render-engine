@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import OREAgent
 import OREScene
 import OREVoice
 
@@ -74,11 +76,98 @@ func parserTests() {
     check("everything played equals the audio length", abs(pos.seconds(at: 50) - 1.0) < 1e-9)
 }
 
+func agentTests() {
+    let canvas = CGSize(width: 800, height: 600)
+    var parser = BeatStreamParser(canvas: canvas)
+    check("partial say emits no event", parser.feed(#"{"say":"Watch the ca"#).isEmpty)
+    check("closing the say string emits narration before any marks",
+          parser.feed(#"fé lever pivot around its base.""#) == [.sayReady(beatID: 0, say: "Watch the café lever pivot around its base.")])
+    check("a partial mark with escaped quotes does not emit early",
+          parser.feed(#","marks":[{"do":"text","at":[-7,900],"text":"A \"braced { lab"#).isEmpty)
+    let first = parser.feed(#"el}\"","atWord":99}"#)
+    let streamedMark: Mark? = first.first.flatMap {
+        if case .markReady(0, 0, let mark) = $0 { return mark }
+        return nil
+    }
+    check("a complete mark emits before the array closes and ignores model timing",
+          streamedMark?.kind == "text" && streamedMark?.text == #"A "braced { label}""#
+          && streamedMark?.at == CGPoint(x: 0, y: 600) && (streamedMark?.duration ?? 0) < 1)
+    let badMarkAndEnd = parser.feed(#",{"do":"unknown"}]}"#)
+    check("unknown marks are dropped and closing a beat emits its final scene marks",
+          badMarkAndEnd.count == 1 && badMarkAndEnd.first == streamedMark.map {
+              .beatDone(beatID: 0, beat: Beat(say: "Watch the café lever pivot around its base.", marks: [$0]))
+          })
+    check("EOF does not duplicate a completed beat", parser.finish().isEmpty)
+
+    let corrupt = #"{"marks":[],"say":"Wrong field order."}"# + "\r\n"
+        + #"{"say":"This broken beat has usable speech.","marks":[{"do":"dot","at":[10,20]},"# + "\n"
+        + #"{"do":"dot","at":[40,50]}"# + "\n"
+    let recovered = parser.feed(corrupt)
+    check("malformed lines recover at newline and close narration already delivered",
+          recovered.count == 3 && recovered.first == .sayReady(beatID: 1, say: "This broken beat has usable speech.")
+          && parser.skippedLines == 3)
+    check("a late beat starts a new event group after a malformed standalone mark",
+          parser.feed(#"{"say":"Now the next numbered lever appears."#).isEmpty
+          && parser.feed("\"") == [.sayReady(beatID: 2, say: "Now the next numbered lever appears.")])
+    let late = parser.feed(#","marks":[{"do":"line","pts":[[0,1],[70,80]]}"#)
+    check("a delayed mark still arrives with the already-spoken beat ID",
+          late.count == 1 && late.contains { if case .markReady(2, 0, _) = $0 { return true }; return false })
+    check("EOF closes a truncated beat without claiming a new say",
+          parser.finish().contains { if case .beatDone(2, _) = $0 { return true }; return false })
+
+    let display = ScreenshotDisplay(number: 2, frame: CGRect(x: -1440, y: 100, width: 1440, height: 900),
+                                    pixels: CGSize(width: 2880, height: 1800))
+    var repairs = BeatStreamParser(canvas: canvas, displays: [display])
+    let points = repairs.feed(#"{"say":"Look here [POINT:1600,500:save button:screen2] and there [POINT:-20,9000:corner:screen2]. [POINT:none]","marks":[]}"#)
+    let pointMarks = points.compactMap { event -> Mark? in
+        if case .markReady(_, _, let mark) = event { return mark }
+        return nil
+    }
+    check("screen tags are stripped from narration and become labelled point marks",
+          points.first == .sayReady(beatID: 0, say: "Look here and there.")
+          && pointMarks.map(\.text) == ["save button", "corner"] && pointMarks.first?.at == nil)
+    check("point mapping scales pixels, clamps edges, flips Y, and accounts for a negative origin",
+          pointMarks.map(\.screenLocation) == [CGPoint(x: -640, y: 750), CGPoint(x: -1440, y: 100)]
+          && pointMarks.first?.screenPoint?.location(on: ScreenshotDisplay(number: 1, frame: display.frame, pixels: display.pixels)) == nil)
+    _ = repairs.feed("\n")
+    let defaultScreen = repairs.feed(#"{"say":"Click this control [POINT:5,40:menu] when ready.","marks":[]}"#)
+    check("unattached or unnumbered targets retain the screen1 cue without guessing a global position",
+          defaultScreen.contains {
+              if case .markReady(_, _, let mark) = $0 { return mark.screenPoint?.screen == 1 && mark.screenLocation == nil }
+              return false
+          })
+    _ = repairs.feed("\n")
+    let arrow = repairs.feed(#"{"say":"Follow this arrow toward the target.","marks":[{"do":"arrow","pts":[[20,100],[160,100]]}"#)
+    let final = repairs.feed(#",{"do":"rect","at":[200,90],"w":60,"h":40}]}"#)
+    check("an arrow arrives immediately and the final beat snaps it to a later target",
+          arrow.contains {
+              if case .markReady(_, _, let mark) = $0 { return mark.points?.last == CGPoint(x: 160, y: 100) }
+              return false
+          } && final.contains {
+              if case .beatDone(_, let beat) = $0 { return beat.marks.first?.points?.last == CGPoint(x: 192, y: 100) }
+              return false
+          })
+    _ = repairs.feed("\n")
+    let stage = repairs.feed(##"{"say":"The solids show how the pieces move.","marks":[{"do":"stage3d","stageID":"s1","rect":[10,20,300,250],"parts":[{"kind":"box","color":"#121212"},{"kind":"sphere","color":"#c8774a"},{"kind":"cone"}]}]}"##)
+    check("3D validation replaces near-black or missing materials with steel and preserves useful colors",
+          stage.contains {
+              if case .markReady(_, _, let mark) = $0 {
+                  return mark.stageID == "s1" && mark.parts?.map(\.color) == ["#9aa3b2", "#c8774a", "#9aa3b2"]
+              }
+              return false
+          })
+    let prompt = AgentPrompt.instructions(canvas: canvas)
+    check("prompt requests say-first concise beats and omits word pins",
+          prompt.contains("8–12 JSON Lines") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
+          && !prompt.contains("atWord"))
+}
+
 let command = CommandLine.arguments.dropFirst().first ?? ""
 switch command {
 case "selftest":
     sceneTests()
     voiceTests()
+    agentTests()
     parserTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
