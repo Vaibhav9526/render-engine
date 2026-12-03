@@ -1,5 +1,6 @@
 import Foundation
 import OREScene
+import OREVoice
 
 var failures = 0
 func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", name); if !ok { failures += 1 } }
@@ -26,10 +27,29 @@ func sceneTests() {
     check("estimate converges on the measured pace", abs(pace.charsPerSecond - 20) < 0.2)
 }
 
+func voiceTests() {
+    let lines = [("One short line here.", 2.0), ("A second line follows right away.", 2.5), ("Third.", 1.0)]
+        .map { SynthesizedLine(text: $0.0, duration: $0.1, wordOffsets: Gapless.estimatedWordOffsets($0.0, duration: $0.1)) }
+    // All three texts arrive within the first 0.4 s (say is parsed before its marks); synthesis takes 0.6 s each.
+    let ready = Gapless.readyTimes(textArrivedAt: [0.0, 0.2, 0.4], synthesisLatency: [0.6, 0.6, 0.6])
+    let plan = Gapless.schedule(lines: lines, readyAt: ready)
+    check("the first line waits only for its own synthesis", abs(plan[0].start - 0.6) < 1e-9)
+    check("later lines start exactly when the previous ends (no gap)", plan[1].gap == 0 && abs(plan[1].start - plan[0].end) < 1e-9 && plan[2].gap == 0)
+    // v1 behaviour for comparison: next sentence requested only after the previous one ends, plus a 0.35 s pause.
+    let v1Starts = [0.6, 0.6 + 2.0 + 0.35 + 0.6, 0.6 + 2.0 + 0.35 + 0.6 + 2.5 + 0.35 + 0.6]
+    check("the third line starts 1.9 s earlier than with the v1 per-beat request and pause", abs((v1Starts[2] - plan[2].start) - 1.9) < 1e-9)
+    let slow = Gapless.schedule(lines: lines, readyAt: [0.6, 9.0, 9.1])
+    check("a slow synthesis creates a gap only for that line", slow[1].gap > 6 && slow[2].gap == 0)
+    check("word times are absolute and increasing", zip(plan[1].wordTimes, plan[1].wordTimes.dropFirst()).allSatisfy { $0 < $1 } && plan[1].wordTimes[0] == plan[1].start)
+    let offs = Gapless.estimatedWordOffsets("aa bbbbbb", duration: 4)
+    check("estimated word offsets follow word length", offs.count == 2 && offs[0] == 0 && abs(offs[1] - 1.0) < 1e-9)
+}
+
 let command = CommandLine.arguments.dropFirst().first ?? ""
 switch command {
 case "selftest":
     sceneTests()
+    voiceTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
 default:
