@@ -3,8 +3,6 @@ import QuartzCore
 import SwiftUI
 
 enum ShellMotion: Equatable {
-    case notchOpen
-    case mascot(NotchActivity)
     case captionWord
     case onboardingCard(Int)
 
@@ -13,18 +11,6 @@ enum ShellMotion: Equatable {
         guard !reduceMotion else { return }
         let animation: CAAnimation
         switch self {
-        case .notchOpen:
-            animation = entrance([spring("transform.scale.x", from: 0.62, duration: 0.55),
-                                  spring("transform.scale.y", from: 0.83, duration: 0.55),
-                                  fade(from: 0.35, duration: 0.22)])
-        case .mascot(.listening):
-            animation = spring("transform.translation.y", from: -6, to: 0, duration: 0.52)
-        case .mascot(.thinking):
-            animation = wave("transform.rotation.z", from: -0.14, to: 0.13, duration: 0.75)
-        case .mascot(.speaking):
-            animation = wave("transform.translation.y", from: 0, to: -2.6, duration: 0.24)
-        case .mascot(.idle):
-            return
         case .captionWord:
             animation = spring("transform.scale", from: 0.88, duration: 0.3)
         case .onboardingCard(let index):
@@ -63,16 +49,6 @@ enum ShellMotion: Equatable {
         return group
     }
 
-    private func wave(_ property: String, from: Double, to: Double, duration: Double) -> CABasicAnimation {
-        let animation = CABasicAnimation(keyPath: property)
-        animation.fromValue = from
-        animation.toValue = to
-        animation.duration = duration
-        animation.autoreverses = true
-        animation.repeatCount = .infinity
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        return animation
-    }
 }
 
 /// Gives one SwiftUI element its own layer so animation never scales the surrounding layout.

@@ -41,9 +41,12 @@ public final class GaplessPlayer {
     private var configObserver: NSObjectProtocol?
     private var running = false
     private var generation = 0                  // bumps on rebuild so stale completions are ignored
+    private var lastLevel: Float?
     public var muted = false
     /// Called when the output device changed and the engine was rebuilt.
     public var onRebuild: (() -> Void)?
+    /// Voice amplitude around the current position on the playback clock. Zero when the queue is idle.
+    public var onLevel: ((Float) -> Void)?
 
     public init(events: VoiceEvents) {
         self.events = events
@@ -93,6 +96,7 @@ public final class GaplessPlayer {
         generation += 1
         node.stop(); engine.stop()
         running = false; fifo.removeAll(); held.removeAll(); lines.removeAll(); headStart = nil; scheduling = 0
+        emitLevel(0)
     }
 
     // MARK: Engine
@@ -199,17 +203,37 @@ public final class GaplessPlayer {
 
     private func tick() {
         let now = CACurrentMediaTime()
-        guard let head = fifo.first, var line = lines[head.line], let start = headStart, now >= start else { return }
+        guard let head = fifo.first, var line = lines[head.line], let start = headStart, now >= start else {
+            emitLevel(0)
+            return
+        }
         if !line.started {
             line.started = true
             events?.lineStarted(line.index, at: start)
         }
         let inBuffer = min(Double(head.buffer.frameLength) / Self.sampleRate, max(0, now - start))
+        if onLevel != nil, let channel = head.buffer.floatChannelData?[0] {
+            let end = Int(head.buffer.frameLength)
+            let frame = Int(inBuffer * Self.sampleRate)
+            let lower = max(0, frame - 180)
+            let upper = min(end, frame + 180)
+            if lower < upper {
+                var sum: Float = 0
+                for index in lower..<upper { sum += channel[index] * channel[index] }
+                emitLevel(min(1, sqrt(sum / Float(upper - lower)) * 4))
+            }
+        }
         let position = Double(line.completedFrames) / Self.sampleRate + inBuffer
         while line.nextWord < line.wordOffsets.count, position >= line.wordOffsets[line.nextWord] {
             events?.wordReached(line: line.index, word: line.nextWord, at: now)
             line.nextWord += 1
         }
         lines[head.line] = line
+    }
+
+    private func emitLevel(_ level: Float) {
+        guard let onLevel, lastLevel != level else { return }
+        lastLevel = level
+        onLevel(level)
     }
 }

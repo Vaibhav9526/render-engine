@@ -10,85 +10,9 @@ enum ReferenceStyle {
     static let tracking: CGFloat = -0.42
 
     static let menuIcon = image("icon-light")
-    static let mascotOpen = image("notch-open")
-    static let mascotBlink = image("notch-blink")
 
     private static func image(_ name: String) -> NSImage? {
         Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Reference").flatMap(NSImage.init(contentsOf:))
-    }
-}
-
-public enum NotchActivity: String, CaseIterable {
-    case idle = "Idle", listening = "Listening", thinking = "Thinking", speaking = "Speaking"
-
-    var highlight: Color {
-        switch self {
-        case .idle, .listening: return ReferenceStyle.blue
-        case .thinking: return Color(red: 1, green: 0.73, blue: 0.42)
-        case .speaking: return Color(red: 0.37, green: 0.79, blue: 1)
-        }
-    }
-}
-
-struct NotchView: View {
-    let activity: NotchActivity
-    let level: Float
-    var animated = false
-
-    private let weights: [CGFloat] = [0.36, 0.68, 1, 0.76, 0.48, 0.24]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if animated {
-                MotionHost(motion: .mascot(activity), content: mascot).frame(width: 42, height: 32)
-            } else {
-                mascot
-            }
-            Text(activity.rawValue)
-                .font(.system(size: 14, weight: .medium))
-                .tracking(ReferenceStyle.tracking)
-                .foregroundStyle(.white)
-            Spacer(minLength: 10)
-            if activity == .thinking {
-                HStack(spacing: 5) {
-                    ForEach(0..<3) { index in
-                        Circle().fill(activity.highlight.opacity(1 - Double(index) * 0.22)).frame(width: 5, height: 5)
-                    }
-                }
-                .accessibilityHidden(true)
-            } else {
-                let signal = CGFloat(level.isFinite ? min(max(level, 0), 1) : 0)
-                HStack(spacing: 3) {
-                    ForEach(weights.indices, id: \.self) { index in
-                        Capsule().fill(index == 2 ? ReferenceStyle.paleBlue : activity.highlight)
-                            .frame(width: 3, height: 4 + 18 * signal * weights[index])
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(width: 215, height: 46)
-        .background {
-            let shape = UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
-            shape.fill(
-                LinearGradient(colors: [Color(red: 0.09, green: 0.11, blue: 0.15), .black], startPoint: .top, endPoint: .bottom)
-            )
-            .overlay(shape.strokeBorder(activity.highlight.opacity(0.2)))
-        }
-    }
-
-    private var mascot: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(activity.highlight.opacity(0.18))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(activity.highlight.opacity(0.25)))
-            if let image = activity == .thinking ? ReferenceStyle.mascotBlink : ReferenceStyle.mascotOpen {
-                Image(nsImage: image).resizable().scaledToFit().frame(width: 27, height: 22)
-            }
-        }
-        .frame(width: 42, height: 32)
-        .accessibilityHidden(true)
     }
 }
 

@@ -6,6 +6,7 @@ import OREVoice
 final class ReplyPlayback: VoiceEvents {
     let sentences = SayQueue()
     var onCaption: ((String, Int?) -> Void)?
+    var onLevel: ((Float) -> Void)?
     var onFinish: (() -> Void)?
     var onFailure: ((Error) -> Void)?
     /// A sentence's first audible sample (device latency included), on CACurrentMediaTime.
@@ -14,7 +15,11 @@ final class ReplyPlayback: VoiceEvents {
     var onLineDuration: ((Int, Double) -> Void)?
 
     private let config: ElevenLabsConfig
-    private lazy var player = GaplessPlayer(events: self)
+    private lazy var player: GaplessPlayer = {
+        let player = GaplessPlayer(events: self)
+        player.onLevel = { [weak self] level in self?.onLevel?(level) }
+        return player
+    }()
     private var requests: [Int: Task<Void, Never>] = [:]
     private var spoken: [Int: String] = [:]
     private var playing: Set<Int> = []
