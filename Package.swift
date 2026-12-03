@@ -12,8 +12,9 @@ let package = Package(
         .target(name: "ORERender", dependencies: ["OREScene"]),      // Metal: ink, paper cards, 3D stage, overlay window
         .target(name: "OREVoice", dependencies: ["OREScene"]),       // ElevenLabs streaming TTS and STT, word timing events
         .target(name: "ORECursor", dependencies: ["OREScene"]),      // guiding cursor: follow, flight, landing, bubble
+        .target(name: "ORESpatial", dependencies: ["OREScene"]),     // spatial context: hold the keys and hover/circle something; trail, crop, element under the pointer
         .target(name: "OREAgent", dependencies: ["OREScene"]),       // model session (Codex app-server), beat stream parser, validator
         .target(name: "OREApp", dependencies: ["ORERender", "OREVoice", "ORECursor", "OREAgent"]), // menu bar, notch, settings, permissions
-        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice", "ORERender", "OREAgent"]),
+        .executableTarget(name: "ore", dependencies: ["OREApp", "OREScene", "OREVoice", "ORERender", "OREAgent", "ORESpatial"]),
     ]
 )

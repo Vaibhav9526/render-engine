@@ -3,6 +3,8 @@ import Foundation
 import OREAgent
 import OREScene
 import OREVoice
+import ORESpatial
+import CoreGraphics
 import ORERender
 
 var failures = 0
@@ -217,6 +219,32 @@ func audioTests() {
     } else { check("gapless timing was recorded", false) }
 }
 
+func spatialTests() {
+    var hover = Trail()
+    for i in 0..<10 { hover.add(x: 400 + Double(i % 3), y: 300 + Double(i % 2), at: Double(i) * 0.06) }
+    check("a resting pointer is a hover", { if case .hover = hover.classify() { return true }; return false }())
+    var quick = Trail(); quick.add(x: 10, y: 10, at: 0); quick.add(x: 11, y: 10, at: 0.1)
+    check("a pointer that barely arrived is not a hover yet", quick.classify() == .none)
+    var circle = Trail()
+    for i in 0...40 { let a = Double(i) / 40 * 2 * .pi; circle.add(x: 500 + 80 * cos(a), y: 400 + 80 * sin(a), at: Double(i) * 0.02) }
+    check("a loop is a circle with its bounding box", { if case let .circle(r) = circle.classify() { return abs(r.width - 160) < 1 } ; return false }())
+    var swipe = Trail()
+    for i in 0...30 { swipe.add(x: 100 + Double(i) * 10, y: 200, at: Double(i) * 0.02) }
+    check("a straight swipe is a stroke", { if case .stroke = swipe.classify() { return true }; return false }())
+    let display = CGSize(width: 1440, height: 900)
+    let rect = circle.focusRect(in: display)
+    check("the focus rect pads the circle and stays on screen", rect != nil && rect!.width > 160 && rect!.minX >= 0 && rect!.maxX <= 1440)
+    var edge = Trail()
+    for i in 0..<10 { edge.add(x: 5, y: 5, at: Double(i) * 0.06) }
+    let corner = edge.focusRect(in: display)
+    check("a hover at a corner is clamped to the display", corner != nil && corner!.minX == 0 && corner!.minY == 0 && corner!.width < 280)
+    let px = SpatialMapping.pixelRect(CGRect(x: 100, y: 50, width: 200, height: 100), display: display, imagePixels: CGSize(width: 2880, height: 1800))
+    check("display points map to retina pixels", px == CGRect(x: 200, y: 100, width: 400, height: 200))
+    let text = SpatialPrompt.describe(.hover(x: 400, y: 300), element: ElementInfo(role: "AXButton", title: "Save", app: "Notes"), display: display)
+    check("the prompt names the spot and the element", text.contains("(400, 300)") && text.contains("AXButton") && text.contains("\"Save\"") && text.contains("Notes"))
+    check("no gesture gives no prompt", SpatialPrompt.describe(.none, element: nil, display: display).isEmpty)
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -224,6 +252,7 @@ case "selftest":
     voiceTests()
     agentTests()
     sayQueueTests()
+    spatialTests()
     parserTests()
     for (name, passed) in stageSelfTests() { check(name, passed) }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
