@@ -36,6 +36,7 @@ public struct BeatStreamParser {
     public mutating func feed(_ chunk: String) -> [BeatStreamEvent] {
         var events: [BeatStreamEvent] = []
         for byte in chunk.utf8 {
+            if beatID >= SceneValidator.maxBeats { break }
             if byte == 0x0A {
                 endLine(into: &events)
                 continue
@@ -127,21 +128,24 @@ public struct BeatStreamParser {
         case .sayKey: phase = string == "say" ? .sayColon : .invalid
         case .marksKey: phase = string == "marks" ? .marksColon : .invalid
         case .sayValue:
-            let narration = validator.narration(string)
-            guard !narration.say.isEmpty else { phase = .invalid; return }
-            say = narration.say
-            events.append(.sayReady(beatID: beatID, say: narration.say))
-            for cue in narration.cues { append(cue, into: &events) }
-            phase = .comma
+            phase = beginBeat(with: string, into: &events) ? .comma : .invalid
         default: phase = .invalid
         }
+    }
+
+    private mutating func beginBeat(with text: String, into events: inout [BeatStreamEvent]) -> Bool {
+        let narration = validator.narration(text)
+        guard !narration.say.isEmpty || !narration.cues.isEmpty || text.contains("[POINT:none]") else { return false }
+        say = narration.say
+        if !narration.say.isEmpty { events.append(.sayReady(beatID: beatID, say: narration.say)) }
+        for cue in narration.cues { append(cue, into: &events) }
+        return true
     }
 
     private mutating func append(_ mark: Mark, into events: inout [BeatStreamEvent]) {
         let index = marks.count
         marks.append(mark)
-        let repaired = SceneValidator.repairArrow(at: index, in: marks)
-        events.append(.markReady(beatID: beatID, index: index, mark: repaired))
+        events.append(.markReady(beatID: beatID, index: index, mark: mark))
     }
 
     private mutating func completeBeat(into events: inout [BeatStreamEvent]) {
@@ -158,10 +162,8 @@ public struct BeatStreamParser {
         guard say == nil, lineLength <= 262_144,
               let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let text = obj["say"] as? String else { return false }
-        let narration = text.trimmingCharacters(in: .whitespacesAndNewlines)
         marks.removeAll(keepingCapacity: true)
-        say = narration
-        if !narration.isEmpty { events.append(.sayReady(beatID: beatID, say: narration)) }
+        guard beginBeat(with: text, into: &events) else { return false }
         for raw in (obj["marks"] as? [Any]) ?? [] {
             guard JSONSerialization.isValidJSONObject(raw), let data = try? JSONSerialization.data(withJSONObject: raw),
                   let mark = validator.decodeMark(data) else { continue }

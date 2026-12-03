@@ -5,12 +5,13 @@ import OREScene
 struct SceneValidator {
     let canvas: CGSize
     let displays: [ScreenshotDisplay]
+    static let maxBeats = 12
 
     private static let paths: Set<String> = ["line", "underline", "curve", "arrow"]
     private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot"]
     private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
-    private static let partKinds: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "gear", "roundedbox",
-                                                 "capsule", "hemisphere", "frustum", "spring", "pipe", "piston", "valve", "vase"]
+    private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
+                                                 "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase"]
 
     func decodeMark(_ data: Data) -> Mark? {
         guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
@@ -21,7 +22,7 @@ struct SceneValidator {
         let rect = wire.rect.flatMap(clampedRect)
         let parts = wire.parts?.filter { Self.partKinds.contains($0.kind) }.map { part in
             var part = part
-            part.color = Self.materialColor(part.color)
+            if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
         }
         if Self.paths.contains(kind) {
@@ -96,6 +97,9 @@ struct SceneValidator {
 
     private static func materialColor(_ source: String?) -> String {
         let hex = source?.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "#" }) ?? ""
+        let tones: Set = ["ink", "black", "white", "grey", "gray", "butter", "sun", "yellow", "orange", "coral",
+                          "red", "sky", "blue", "mint", "leaf", "green", "brown", "tan", "cream", "purple", "pink"]
+        if tones.contains(hex.lowercased()) { return hex.lowercased() }
         var expanded = String(hex)
         if hex.count == 3 { expanded = hex.map { "\($0)\($0)" }.joined() }
         guard expanded.count == 6 || expanded.count == 8,
@@ -126,10 +130,10 @@ struct SceneValidator {
             if let cue = pointCue(text[content]) { cues.append(cue) }
         }
         say += text[last...]
-        let compact = say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let compact = say.split(whereSeparator: \.isWhitespace).prefix(12).joined(separator: " ")
         let narration = matches.isEmpty ? compact :
             compact.replacingOccurrences(of: #" +([,.!?;:])"#, with: "$1", options: .regularExpression)
-        return (narration, cues)
+        return (String(narration.prefix(240)), cues)
     }
 
     private func pointCue(_ content: Substring) -> Mark? {

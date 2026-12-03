@@ -56,7 +56,15 @@ The 0.7 spin setting is calibrated to about 34 seconds per revolution from the
 reference's approximate speed note. Rendering uses room probes, SSAO, an object-only shadow, outlines
 and AgX. The live assistant still needs to connect the stage to its timeline.
 
-Clean restart of the Clicky-style drawing assistant. See [the architecture](docs/ARCHITECTURE.md). The v1 app lives on `feat/app-shell`.
+## Menu bar assistant
+
+Run `swift run -c release ore assistant` to launch ORE in the menu bar. Open Permissions to allow Screen Recording and Microphone. Hold Control+Option to ask a question, or use Start listening in the ORE menu when Input Monitoring is unavailable.
+
+Paste an ElevenLabs key into Settings and save it to the macOS Keychain. ORE reads that credential once per process and refreshes its in-memory copy on save or removal. An `ELEVENLABS_API_KEY` environment value takes precedence.
+
+The shell passes the recording to ElevenLabs, sends the transcript and pointer-display image to Codex, and starts voice requests on `sayReady`. The notch follows listening, thinking, and speaking. Captions highlight the current word from playback events. Drawing and gesture overlays have separate integration work.
+
+Run `swift run -c release ore notch-preview /tmp/ore-preview` to export the shell surfaces without opening a window. [Reference artwork provenance](Sources/OREApp/Resources/Reference/PROVENANCE.md).
 
 ## Agent
 
@@ -64,4 +72,4 @@ Clean restart of the Clicky-style drawing assistant. See [the architecture](docs
 
 The agent accepts screenshot URLs and numbered display geometry from its caller. It carries screenshot cues as labelled `point` marks and removes them from speech. `OREScene.Mark` now carries optional drawing geometry, colors, stage data, and point coordinates alongside its original duration and advance.
 
-Run the headless checks with `swift run -c release ore selftest`. The v2 UI and live voice-to-render loop are still separate work.
+Run the headless checks with `swift run -c release ore selftest`. Set `ORE_AGENT_TIMING=1` to log first delta, narration readiness, first mark, and beat completion in milliseconds.

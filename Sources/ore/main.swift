@@ -1,12 +1,13 @@
+import AppKit
 import CoreGraphics
 import AppKit
 import QuartzCore
 import Foundation
 import OREAgent
+import OREApp
 import OREScene
 import OREVoice
 import ORESpatial
-import CoreGraphics
 import ORERender
 
 var failures = 0
@@ -157,6 +158,17 @@ func agentTests() {
               if case .beatDone(_, let beat) = $0 { return beat.marks.first?.points?.last == CGPoint(x: 192, y: 100) }
               return false
           })
+    var alreadyKnown = BeatStreamParser(canvas: canvas)
+    let knownTarget = alreadyKnown.feed(#"{"say":"Follow the arrow toward the visible target.","marks":[{"do":"rect","at":[200,90],"w":60,"h":40},{"do":"arrow","pts":[[20,100],[160,100]]}"#)
+    let finished = alreadyKnown.feed("]}")
+    check("arrow repair runs only when the beat closes, even if the target was already known",
+          knownTarget.contains {
+              if case .markReady(0, 1, let mark) = $0 { return mark.points?.last == CGPoint(x: 160, y: 100) }
+              return false
+          } && finished.contains {
+              if case .beatDone(0, let beat) = $0 { return beat.marks.last?.points?.last == CGPoint(x: 192, y: 100) }
+              return false
+          })
     _ = repairs.feed("\n")
     let stage = repairs.feed(##"{"say":"The solids show how the pieces move.","marks":[{"do":"stage3d","stageID":"s1","rect":[10,20,300,250],"parts":[{"kind":"box","color":"#121212"},{"kind":"sphere","color":"#c8774a"},{"kind":"cone"}]}]}"##)
     check("3D validation replaces near-black or missing materials with steel and preserves useful colors",
@@ -169,7 +181,34 @@ func agentTests() {
     let prompt = AgentPrompt.instructions(canvas: canvas)
     check("prompt requests say-first concise beats and omits word pins",
           prompt.contains("8–12 JSON Lines") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
-          && !prompt.contains("atWord"))
+          && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
+    check("prompt narrates one part per beat in a warm tone, uses 3D selectively, and grounds screen targets",
+          prompt.contains("one part per beat") && prompt.contains("always speak while sketching")
+          && prompt.contains("cheerful, warm, playful, light") && prompt.contains("only when asked for 3D or")
+          && prompt.contains("point to or ring the real thing") && prompt.contains("cropped image"))
+    check("spatial context and its attachment label accompany the original question",
+          AgentPrompt.user(question: "What does that do?", displays: [display], spatialContext: "Circle around Save")
+            .contains("Spatial context: Circle around Save\nImages in attachment order: screen2"))
+
+    var bounded = BeatStreamParser(canvas: canvas, displays: [display])
+    let pointOnly = bounded.feed(#"{"beat":1,"marks":[],"say":"[POINT:70,80:Save:screen2]"}"# + "\n")
+    check("a recovered point-only beat retains its cue without starting speech", pointOnly.count == 2 && pointOnly.contains {
+        if case .markReady(0, 0, let mark) = $0 { return mark.screenPoint?.screen == 2 }
+        return false
+    })
+    let tooLong = #"{"say":"one two three four five six seven eight nine ten eleven twelve thirteen fourteen","marks":[]}"# + "\n"
+    let emitted = bounded.feed(String(repeating: tooLong, count: 14))
+    check("validator caps spoken words and total beats", emitted.count == 22 &&
+          emitted.first == .sayReady(beatID: 1, say: "one two three four five six seven eight nine ten eleven twelve"))
+
+    var materials = BeatStreamParser(canvas: canvas)
+    let named = materials.feed(#"{"say":"These materials show the differences in this example.","marks":[{"do":"stage3d","rect":[10,20,200,160],"parts":[{"kind":"cyl","mat":"steel"},{"kind":"tube","mat":"glass","color":"sky"}]}]}"#)
+    check("named material presets and optional real tone colors survive decoding", named.contains {
+        if case .markReady(0, 0, let mark) = $0 {
+            return mark.parts?.map(\.mat) == ["steel", "glass"] && mark.parts?.map(\.color) == [nil, "sky"]
+        }
+        return false
+    })
 }
 
 
@@ -180,15 +219,22 @@ func sayQueueTests() {
     var spoken: [String] = [], drawn = 0, order: [String] = []
     queue.onSay = { _, t in spoken.append(t); order.append("say") }
     queue.onMark = { _, _, _ in drawn += 1; order.append("mark") }
-    // Chunks as a model streams them: the second beat's say arrives while the first beat's marks are still coming.
-    let chunks = [(#"{"say":"First sentence goes here.","marks":[{"do":"dot","at":[10,20]},"#, 0.5),
+    let chunks = [(#"{"say":"First sentence"#, 0.1), (#" goes here.""#, 0.5),
+                  (#","marks":[{"do":"dot","at":[10,20]},"#, 0.7),
                   (#"{"do":"dot","at":[30,40]}]}"# + "\n", 1.4),
                   (#"{"say":"Second one follows.","marks":[{"do":"dot","at":[50,60]}]}"# + "\n", 2.0)]
-    for (c, t) in chunks { queue.ingest(parser.feed(c), at: t) }
+    for (c, t) in chunks { queue.noteDelta(at: t); queue.ingest(parser.feed(c), at: t) }
     check("sentences reach the voice in order", spoken == ["First sentence goes here.", "Second one follows."])
     check("marks are passed on for drawing", drawn == 3)
     check("speech was handed over before any mark of its beat", queue.speechNeverWaitedOnMarks && order.first == "say")
-    check("timing is recorded per beat", queue.timings[0]?.sayReadyAt == 0.5 && queue.timings[0]?.beatDoneAt == 1.4)
+    check("first delta, say, mark and beat completion are separately timed",
+          queue.firstDeltaAt == 0.1 && queue.timings[0]?.sayReadyAt == 0.5
+          && queue.timings[0]?.firstMarkAt == 0.7 && queue.timings[0]?.beatDoneAt == 1.4)
+    let silentEvents = parser.feed(#"{"say":"[POINT:1,2:Open]","marks":[]}"# + "\n")
+    check("say-first point-only records stream a mark and close with no audible text", silentEvents.count == 2)
+    queue.ingest(silentEvents, at: 2.1)
+    queue.ingest(parser.feed(#"{"say":"The next sentence is still delivered.","marks":[]}"#), at: 2.2)
+    check("a silent point beat does not block later narration", spoken.last == "The next sentence is still delivered.")
 }
 
 final class AudioProbe: VoiceEvents {
@@ -287,6 +333,38 @@ func renderTests() {
     for (name, passed) in stageSelfTests() + inkSelfTests() { check(name, passed) }
 }
 
+@MainActor
+func appTests() {
+    var reads = 0
+    var stored: String?
+    let cache = CredentialCache(read: { reads += 1; return stored }, write: { stored = $0 }, remove: { stored = nil })
+    check("Keychain misses are cached across settings and voice reads",
+          cache.savedKey == nil && cache.config(environment: [:]) == nil && reads == 1)
+    do {
+        try cache.save("  test-value\n")
+        let cached = cache.config(environment: [:])?.apiKey
+        let override = cache.config(environment: ["ELEVENLABS_API_KEY": "fixture-override"])?.apiKey
+        try cache.clear()
+        check("save and remove update the process cache without another Keychain read",
+              cached == "test-value" && override == "fixture-override" && cache.savedKey == nil && stored == nil && reads == 1)
+    } catch { check("credential cache saves and removes", false) }
+    check("Settings Paste stores private-pasteboard text and Edit registers Command-V", AppShell.testSettingsPaste())
+
+    var chord = TalkChord()
+    check("Control-Option begins on the second modifier and releases on either modifier",
+          chord.update(.control) == nil && chord.update([.control, .option]) == .pressed
+          && chord.update([.control, .option, .shift]) == nil && chord.update(.option) == .released
+          && chord.update([]) == nil)
+    let ready = PermissionState(microphone: true, screenRecording: true, inputMonitoring: false)
+    let missing = PermissionState(microphone: true, screenRecording: false, inputMonitoring: true)
+    check("onboarding requires microphone and screen but not Input Monitoring", ready.canContinue && !missing.canContinue)
+    let caption = CaptionFocus(text: "The  beam pivots.", wordIndex: 1)
+    check("captions highlight the current word and preserve spaces around it",
+          caption.before == "The  " && caption.current == "beam" && caption.after == " pivots."
+          && CaptionFocus(text: "Untimed", wordIndex: nil).after == "Untimed")
+    check("the reference icon and both mascot poses load from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -297,8 +375,24 @@ case "selftest":
     spatialTests()
     parserTests()
     renderTests()
+    MainActor.assumeIsolated { appTests() }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "assistant":
+    MainActor.assumeIsolated { AppShell.run() }
+case "notch-preview":
+    guard arguments.count == 2 else {
+        print("usage: ore notch-preview <directory>")
+        exit(2)
+    }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try AppShellPreview.write(to: directory) }
+        print("Wrote menu bar, notch, captions, settings and onboarding previews.")
+    } catch {
+        print("Preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
 case "spatial-preview":
     // Draws a sample trail and the ticks over a page-coloured background to a PNG: ore spatial-preview <out.png>
     guard arguments.count >= 2 else { print("usage: ore spatial-preview <out.png>"); exit(2) }
@@ -427,7 +521,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: selftest, voice-live, snapshot2d, snapshot3d")
+    print("ore v2. commands: assistant, notch-preview <directory>, selftest, selftest-audio, voice-live, snapshot2d, snapshot3d, spatial-preview, spatial-live")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
