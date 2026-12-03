@@ -538,6 +538,13 @@ case "snapshot3d":
         FileHandle.standardError.write(Data(("snapshot3d: " + error.localizedDescription + "\n").utf8))
         exit(1)
     }
+case "ask":
+    // ore ask "how does a lever work": model, voice and live drawing, no microphone. Draws on the real screen and speaks.
+    guard arguments.count >= 2 else { print("usage: ore ask \"<question>\""); exit(2) }
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
+    NSApp.run()
 case "bench-live":
     // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
     guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }

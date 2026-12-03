@@ -1,4 +1,5 @@
 import AppKit
+import OREScene
 import OREAgent
 import OREVoice
 import QuartzCore
@@ -69,6 +70,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsModel(cache: .shared)
     private let notch = FloatingSurface()
     private let caption = FloatingSurface()
+    private var ink: LiveInk?
     private let settingsWindow = PreferenceWindow(title: "ORE Settings")
     private let onboardingWindow = PreferenceWindow(title: "ORE Setup")
     private var statusItem: NSStatusItem?
@@ -211,6 +213,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onFinish = { [weak self] in
             guard let self, self.turnID == id else { return }
             self.sounds.play(.done)
+            self.ink?.finish()
             self.caption.hide()
             self.playback = nil
             self.changeActivity(.idle)
@@ -218,7 +221,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onFailure = { [weak self] _ in
             if self?.turnID == id { self?.showNotice("The voice response could not play.") }
         }
-        let canvas = screen?.frame.size ?? CGSize(width: 1440, height: 900)
+        let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
+        let ink = LiveInk(screen: liveScreen)
+        self.ink = ink
+        reply.onLineStarted = { index, at in ink.lineStarted(index, at: at) }
+        reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
+        let canvas = ink.canvas
         answer = Task { [weak self, reply] in
             do {
                 let question = try await ElevenLabsClient.transcribe(microphoneAudio, config: config)
@@ -229,7 +237,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 defer { withExtendedLifetime(screenshotFile) {} }
                 try Task.checkCancellation()
                 try await self.agent.answer(question, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
-                                            queue: reply.sentences) { _ in }
+                                            queue: reply.sentences) { event in
+                    if case let .beatDone(beatID, beat) = event {
+                        DispatchQueue.main.async { MainActor.assumeIsolated { ink.add(beatID, beat) } }
+                    }
+                }
                 if self.turnID == id { reply.finishStream() }
             } catch is CancellationError {
                 screenshot?.cancel()
@@ -252,6 +264,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         answer = nil
         playback?.stop()
         playback = nil
+        ink?.stop()
+        ink = nil
     }
 
     private func changeActivity(_ activity: NotchActivity) {
