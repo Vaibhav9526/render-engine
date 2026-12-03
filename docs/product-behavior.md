@@ -18,5 +18,5 @@ These are requirements from the project owner, in addition to docs/ARCHITECTURE.
    (role, title, value, app). Module `ORESpatial`. Public changelog: "Point, circle, scribble" and "Screen highlight".
    Highlights fade after about 2 seconds; drawings stay while it speaks and clear when it stops.
 
-Status: 6 has its geometry, element probe and prompt text with tests; the live key-held pointer tap and the trail
-overlay are not built. 1 to 5 need the agent prompt, sound set and app shell.
+Status: 6 is built and tested headless in `ORESpatial` (trail overlay, recorder, element and context probe, crop, question
+bundle; see docs/spatial-integration.md); the app shell does not call it yet. 1 to 5 need the agent prompt, sound set and app shell.

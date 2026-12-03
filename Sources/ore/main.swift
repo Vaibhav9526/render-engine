@@ -305,6 +305,7 @@ func spatialStyleTests() {
 
 func spatialTests() {
     spatialStyleTests()
+    spatialPipelineTests()
     var hover = Trail()
     for i in 0..<10 { hover.add(x: 400 + Double(i % 3), y: 300 + Double(i % 2), at: Double(i) * 0.06) }
     check("a resting pointer is a hover", { if case .hover = hover.classify() { return true }; return false }())
@@ -444,21 +445,57 @@ case "spatial-preview":
     exit(0)
 case "spatial-live":
     // Hold Control+Option and move the pointer: the trail paints; release prints what it understood. Ctrl+C to quit.
+    // `--no-crop` skips the screenshot. The crop is written to the path given by `--save <png>` (a small region only).
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    let recorder = SpatialRecorder()
+    let session = MainActor.assumeIsolated { SpatialSession() }
+    let skipCrop = arguments.contains("--no-crop")
+    let savePath = arguments.firstIndex(of: "--save").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
     var held = false
     NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { e in
         let both = e.modifierFlags.contains([.control, .option])
-        if both, !held { held = true; recorder.begin(); print("holding: move or circle something") }
+        if both, !held { held = true; MainActor.assumeIsolated { session.begin() }; print("holding: move or circle something") }
         if !both, held {
             held = false
-            let c = recorder.end()
-            print("gesture:", c.gesture, "\nfocus:", String(describing: c.focus), "\nelement:", String(describing: c.element), "\nprompt:", c.prompt)
+            Task { @MainActor in
+                guard let q = await session.end(includeCrop: !skipCrop) else { print("no gesture"); return }
+                print("gesture:", q.gesture, "\nfocus:", String(describing: q.focus), "\nelement:", String(describing: q.element), "\ndesktop:", q.isDesktop)
+                print("context:", String(describing: q.context), "\ncrop:", q.cropPixels.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none", q.cropUnavailable ?? "")
+                print("prompt:", q.prompt)
+                if let png = q.cropPNG, let savePath { try? png.write(to: URL(fileURLWithPath: savePath)); print("wrote", savePath) }
+            }
         }
     }
-    print("spatial-live: hold Control+Option (needs Input Monitoring for the key watch). Accessibility is optional (element probe).")
+    print("spatial-live: hold Control+Option (needs Input Monitoring for the key watch). Accessibility and Screen Recording are optional.")
     NSApp.run()
+case "spatial-check":
+    // Prints the permission state and, when allowed, probes the element under the pointer and saves a small crop: ore spatial-check [out.png]
+    _ = NSApplication.shared
+    print("accessibility:", ElementProbe.isAvailable, "screen recording:", SpatialCropper.hasScreenRecordingPermission)
+    let here = NSEvent.mouseLocation
+    let screens = NSScreen.screens
+    let index = SpatialSpace.displayIndex(containing: here, frames: screens.map(\.frame)) ?? 0
+    let screen = screens[index]
+    let local = SpatialSpace.local(fromCocoa: here, screenFrame: screen.frame)
+    let global = SpatialSpace.global(fromLocal: local, screenFrame: screen.frame, primaryHeight: screens[0].frame.height)
+    print("displays:", screens.count, "pointer display:", index, "local:", local, "global:", global)
+    let probe = ElementProbe.probe(at: global)
+    print("desktop:", probe.isDesktop, "\nelement:", String(describing: probe.element), "\ncontext:", String(describing: probe.context))
+    let focus = SpatialCropper.usable(CGRect(x: local.x - 100, y: local.y - 100, width: 200, height: 200), display: screen.frame.size)
+    if SpatialCropper.hasScreenRecordingPermission, let focus {
+        let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+        let sem = DispatchSemaphore(value: 0)
+        Task.detached {
+            do {
+                let shot = try await SpatialCropper.capture(focus: focus, displayID: id, scale: screen.backingScaleFactor, excludingWindowIDs: [])
+                print("crop:", Int(shot.pixels.width), "x", Int(shot.pixels.height), "for focus", focus)
+                if arguments.count >= 2 { try? shot.png.write(to: URL(fileURLWithPath: arguments[1])); print("wrote", arguments[1]) }
+            } catch { print("capture failed:", error) }
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 15)
+    } else { print("crop skipped (no Screen Recording permission or no area)") }
+    exit(0)
 case "selftest-audio":
     audioTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
