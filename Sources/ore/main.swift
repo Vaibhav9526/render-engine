@@ -6,7 +6,6 @@ import OREApp
 import OREScene
 import OREVoice
 import ORESpatial
-import CoreGraphics
 import ORERender
 
 var failures = 0
@@ -157,6 +156,17 @@ func agentTests() {
               if case .beatDone(_, let beat) = $0 { return beat.marks.first?.points?.last == CGPoint(x: 192, y: 100) }
               return false
           })
+    var alreadyKnown = BeatStreamParser(canvas: canvas)
+    let knownTarget = alreadyKnown.feed(#"{"say":"Follow the arrow toward the visible target.","marks":[{"do":"rect","at":[200,90],"w":60,"h":40},{"do":"arrow","pts":[[20,100],[160,100]]}"#)
+    let finished = alreadyKnown.feed("]}")
+    check("arrow repair runs only when the beat closes, even if the target was already known",
+          knownTarget.contains {
+              if case .markReady(0, 1, let mark) = $0 { return mark.points?.last == CGPoint(x: 160, y: 100) }
+              return false
+          } && finished.contains {
+              if case .beatDone(0, let beat) = $0 { return beat.marks.last?.points?.last == CGPoint(x: 192, y: 100) }
+              return false
+          })
     _ = repairs.feed("\n")
     let stage = repairs.feed(##"{"say":"The solids show how the pieces move.","marks":[{"do":"stage3d","stageID":"s1","rect":[10,20,300,250],"parts":[{"kind":"box","color":"#121212"},{"kind":"sphere","color":"#c8774a"},{"kind":"cone"}]}]}"##)
     check("3D validation replaces near-black or missing materials with steel and preserves useful colors",
@@ -218,7 +228,9 @@ func sayQueueTests() {
     check("first delta, say, mark and beat completion are separately timed",
           queue.firstDeltaAt == 0.1 && queue.timings[0]?.sayReadyAt == 0.5
           && queue.timings[0]?.firstMarkAt == 0.7 && queue.timings[0]?.beatDoneAt == 1.4)
-    queue.ingest(parser.feed(#"{"say":"[POINT:1,2:Open]","marks":[]}"# + "\n"), at: 2.1)
+    let silentEvents = parser.feed(#"{"say":"[POINT:1,2:Open]","marks":[]}"# + "\n")
+    check("say-first point-only records stream a mark and close with no audible text", silentEvents.count == 2)
+    queue.ingest(silentEvents, at: 2.1)
     queue.ingest(parser.feed(#"{"say":"The next sentence is still delivered.","marks":[]}"#), at: 2.2)
     check("a silent point beat does not block later narration", spoken.last == "The next sentence is still delivered.")
 }
