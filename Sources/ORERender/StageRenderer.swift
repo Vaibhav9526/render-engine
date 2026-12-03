@@ -15,6 +15,7 @@ public final class StageRenderer {
     private let studio: StudioRenderer
     private let width: Int
     private let height: Int
+    private var sampleTarget: MTLTexture?
 
     public init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
         let width = scene.width ?? 800
@@ -43,22 +44,35 @@ public final class StageRenderer {
         }
         let localTime = max(0, Float(time))
         let opacity = StageTiming.opacity(at: localTime)
-        var image: StudioImage?
-        if localTime > StageTiming.advance {
-            let viewport = StudioViewport(width: target.width, height: target.height)
-            image = studio.render(stage, in: viewport, at: localTime, commandBuffer: buffer)
-            guard image != nil else { throw StageError("Could not encode 3D passes") }
+        guard target.width <= 4096, target.height <= 4096 else {
+            throw StageError("3D render target exceeds the 4096-point supersampling limit")
         }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = background ?? MTLClearColor()
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else {
-            throw StageError("Could not composite 3D stage")
+        func pass(into texture: MTLTexture, clear: MTLClearColor, write: (MTLRenderCommandEncoder) -> Void) throws {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .store
+            pass.colorAttachments[0].clearColor = clear
+            guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else {
+                throw StageError("Could not composite 3D stage")
+            }
+            write(encoder)
+            encoder.endEncoding()
         }
-        if let image { studio.composite(image, opacity: opacity, on: encoder) }
-        encoder.endEncoding()
+        let clear = background ?? MTLClearColor()
+        guard localTime > StageTiming.advance else {
+            try pass(into: target, clear: clear) { _ in }
+            return
+        }
+        let viewport = StudioViewport(width: target.width * 2, height: target.height * 2)
+        if sampleTarget?.width != viewport.width || sampleTarget?.height != viewport.height {
+            sampleTarget = StudioTargets.texture(device, .bgra8Unorm, viewport.width, viewport.height)
+        }
+        guard let sampleTarget, let image = studio.render(stage, in: viewport, at: localTime, commandBuffer: buffer) else {
+            throw StageError("Could not encode supersampled 3D passes")
+        }
+        try pass(into: sampleTarget, clear: clear) { studio.composite(image, opacity: opacity, on: $0) }
+        try pass(into: target, clear: clear) { studio.resolve(sampleTarget, on: $0) }
     }
 
     /// Render offscreen on Metal. The background is an sRGB `#rrggbb`, or `transparent`.
@@ -74,45 +88,27 @@ public final class StageRenderer {
             clearColor = MTLClearColor(red: Double(color.x), green: Double(color.y), blue: Double(color.z), alpha: 1)
         }
 
-        // Render the same passes at 2× and resolve premultiplied pixels so
-        // silhouettes, outlines and translucent parts are sampled together.
-        let renderWidth = width * 2
-        let renderHeight = height * 2
-        let rowBytes = (renderWidth * 4 + 255) & ~255
-        guard let target = StudioTargets.texture(device, .bgra8Unorm, renderWidth, renderHeight, read: false),
-              let pixels = device.makeBuffer(length: rowBytes * renderHeight, options: .storageModeShared),
+        let rowBytes = (width * 4 + 255) & ~255
+        guard let target = StudioTargets.texture(device, .bgra8Unorm, width, height, read: false),
+              let pixels = device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
               let buffer = commandQueue.makeCommandBuffer() else { throw StageError("Could not allocate 3D snapshot") }
         try encode(at: time, into: target, on: buffer, background: clearColor)
         guard let blit = buffer.makeBlitCommandEncoder() else { throw StageError("Could not read back 3D snapshot") }
         blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                  sourceSize: MTLSize(width: renderWidth, height: renderHeight, depth: 1), to: pixels, destinationOffset: 0,
-                  destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * renderHeight)
+                  sourceSize: MTLSize(width: width, height: height, depth: 1), to: pixels, destinationOffset: 0,
+                  destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
         blit.endEncoding()
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
 
-        let source = pixels.contents().assumingMemoryBound(to: UInt8.self)
-        var bytes = Data(count: width * height * 4)
-        bytes.withUnsafeMutableBytes { raw in
-            let destination = raw.bindMemory(to: UInt8.self)
-            for y in 0..<height {
-                let above = 2 * y * rowBytes
-                let below = above + rowBytes
-                for x in 0..<(width * 4) {
-                    let first = (x / 4) * 8 + x % 4
-                    let sum = UInt16(source[above + first]) + UInt16(source[above + first + 4])
-                            + UInt16(source[below + first]) + UInt16(source[below + first + 4])
-                    destination[y * width * 4 + x] = UInt8((sum + 2) / 4)
-                }
-            }
-        }
+        let bytes = Data(bytes: pixels.contents(), count: rowBytes * height)
         let layout = CGBitmapInfo.byteOrder32Little.union(
             CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
         guard let provider = CGDataProvider(data: bytes as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: width * 4, space: space, bitmapInfo: layout, provider: provider,
+                                  bytesPerRow: rowBytes, space: space, bitmapInfo: layout, provider: provider,
                                   decode: nil, shouldInterpolate: false, intent: .defaultIntent),
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw StageError("Could not encode 3D PNG")

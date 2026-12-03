@@ -19,6 +19,22 @@ public func stageSelfTests() -> [(String, Bool)] {
                    chrome?.surface.y == 1 && (chrome?.surface.x ?? 1) < (rubber?.surface.x ?? 0)
                    && glass?.effects.y == 1 && (glass?.color.w ?? 1) < 0.5
                    && orange?.color == SIMD4(StageMaterial.rgb(0xff9a3c), 1) && orange?.effects.z == 0.9))
+    let defaultGloss = try? StageMaterial(part: StagePart(kind: "box", mat: "gloss"))
+    let fallback = try? StageMaterial(part: StagePart(kind: "box", mat: "mystery", color: "unknown"))
+    let missingTint = try? StageMaterial(part: StagePart(kind: "box", mat: "chrome:unknown"))
+    checks.append(("3D unknown material and colour names resolve without dropping the part",
+                   fallback?.color == defaultGloss?.color && fallback?.surface == defaultGloss?.surface
+                   && missingTint?.color == chrome?.color && fallback != nil))
+    let presets = ["titanium", "alu", "aluminum", "aluminium", "iron", "water", "paper", "soft", "matte", "metal"]
+    checks.append(("3D additional presets differ from the gloss fallback",
+                   presets.allSatisfy { name in
+                       let preset = try? StageMaterial(part: StagePart(kind: "box", mat: name))
+                       return preset != nil && preset?.surface != defaultGloss?.surface
+                   }))
+    let tones = ["lilac", "violet", "peach"].compactMap { try? StageMaterial(part: StagePart(kind: "box", mat: $0)) }
+    checks.append(("3D lilac, violet and peach resolve as separate muted tones",
+                   tones.count == 3 && Set(tones.map(\.color)).count == 3
+                   && tones.allSatisfy { $0.color != defaultGloss?.color }))
     checks.append(("3D stage and part timing", StageTiming.opacity(at: 0.175) == 0.5
                    && StageTiming.growth(for: 0, at: 0.12) == 0
                    && StageTiming.growth(for: 0, at: 0.2) > 0
@@ -49,8 +65,32 @@ public func stageSelfTests() -> [(String, Bool)] {
                        diagonalNormals > 8 && !(mesh?.indices.isEmpty ?? true)
                        && (mesh?.indices.allSatisfy { Int($0) < vertices.count / 6 } ?? false)))
     }
+    checks.append(("3D mechanism shapes upload indexed geometry",
+                   ["gear", "spring", "pipe", "piston", "valve", "vase", "hemisphere", "torus"].allSatisfy { name in
+                       guard let mesh = MeshFactory.make(name) else { return false }
+                       return mesh.indices.count > 12 && mesh.vertices.allSatisfy(\.isFinite)
+                           && mesh.indices.allSatisfy { Int($0) < mesh.vertices.count / 6 }
+                   }))
 
     do {
+        if let device = MTLCreateSystemDefaultDevice() {
+            let stack = StageScene(parts: [
+                StagePart(kind: "box", scale: SIMD3(2, 0.25, 2)),
+                StagePart(kind: "box", pos: SIMD3(0, 0.25, 0), scale: SIMD3(1, 0.25, 1)),
+                StagePart(kind: "cylinder", pos: SIMD3(0, 0.625, 0), scale: SIMD3(0.5, 0.5, 0.5))
+            ])
+            let stage = try StudioStage(scene: stack, device: device)
+            let times: [Float] = [0.2, 0.4, 0.7, 1.5]
+            let attached = times.allSatisfy { time in
+                let heights = stage.growthPlacements(at: time)
+                return (1..<heights.count).allSatisfy { i in
+                    let support = stage.parts[i - 1]
+                    let top = heights[i - 1].bottom + (support.high.y - support.low.y) * heights[i - 1].growth
+                    return abs(heights[i].bottom - top) < 0.0001
+                }
+            }
+            checks.append(("3D growing stack keeps every part in contact with its support", attached))
+        }
         let scene = StageScene(width: 192, height: 144, parts: [
             StagePart(kind: "box", scale: SIMD3(1.2, 0.28, 0.9), mat: "rubber"),
             StagePart(kind: "cylinder", pos: SIMD3(0.15, 0.46, 0), scale: SIMD3(0.66, 0.64, 0.65), mat: "brass"),
@@ -109,6 +149,18 @@ public func stageSelfTests() -> [(String, Bool)] {
         let glassPNG = try glassStage.png(at: 1.3, background: "transparent")
         checks.append(("ground draws a neutral shadow for solid parts and none for glass",
                        shadowPixels(full) > 10 && shadowPixels(glassPNG) == 0))
+        let sphere = try StageRenderer(scene: StageScene(width: 101, height: 99, parts: [
+            StagePart(kind: "sphere", mat: "ceramic")
+        ]))
+        let resolved = try sphere.png(at: 2, background: "transparent")
+        let image = NSBitmapImageRep(data: resolved)
+        let softEdge = (0..<99).contains { y in
+            (0..<101).contains { x in
+                let alpha = image?.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                return (0.60...0.96).contains(alpha)
+            }
+        }
+        checks.append(("3D live encoder resolves fractional opaque silhouettes into odd-sized targets", softEdge))
     } catch {
         checks.append(("headless 3D Metal test: " + error.localizedDescription, false))
     }
