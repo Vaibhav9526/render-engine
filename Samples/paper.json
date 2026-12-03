@@ -1,0 +1,32 @@
+{
+  "canvas": [900, 520],
+  "beats": [
+    {
+      "say": "Compare three paper surfaces. A grid helps align the sketch, dots offer quieter guides, and plain paper gives the ink room to breathe.",
+      "marks": [
+        { "do": "card", "rect": [32, 48, 260, 416], "text": "Grid paper", "tint": "blue", "board": "grid" },
+        { "do": "card", "rect": [320, 48, 260, 416], "text": "Dot paper", "tint": "gold", "board": "dot" },
+        { "do": "card", "rect": [608, 48, 260, 416], "text": "Plain paper", "tint": "green" }
+      ]
+    },
+    {
+      "say": "Watch the marker sweep from left to right. Its color multiplies over the paper, while the pencil leaves a textured edge along the curve.",
+      "marks": [
+        { "do": "highlight", "at": [73, 139], "w": 162, "h": 30, "color": "#FEEA3D", "underlay": true },
+        { "do": "text", "at": [73, 136], "text": "Swipe", "size": 26 },
+        { "do": "curve", "pts": [[72, 302], [116, 208], [168, 272], [222, 194], [250, 226]], "tool": "marker", "color": "#0F7FFF" },
+        { "do": "curve", "pts": [[72, 360], [136, 306], [194, 372], [248, 284]], "tool": "pencil", "size": 5 },
+        { "do": "dot", "at": [248, 284], "color": "#0F7FFF", "r": 5 }
+      ]
+    },
+    {
+      "say": "The small fill on the dotted board has a wash. The matching swatch on the plain board keeps its clean edge.",
+      "marks": [
+        { "do": "fill", "rect": [369, 135, 162, 177], "r": 9, "color": "#ED8D75A8", "outline": "#B54D3E" },
+        { "do": "text", "at": [398, 333], "text": "Wash", "size": 26 },
+        { "do": "fill", "rect": [657, 135, 162, 177], "r": 9, "color": "#ED8D75A8", "wash": false },
+        { "do": "text", "at": [684, 333], "text": "Clean edge", "size": 26 }
+      ]
+    }
+  ]
+}
