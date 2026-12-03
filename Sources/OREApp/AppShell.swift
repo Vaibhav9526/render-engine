@@ -1,5 +1,6 @@
 import AppKit
 import OREScene
+import ORESpatial
 import OREAgent
 import OREVoice
 import QuartzCore
@@ -71,6 +72,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let notch = FloatingSurface()
     private let caption = FloatingSurface()
     private var ink: LiveInk?
+    private lazy var spatial = SpatialSession()
+    private var spatialHeld = false
     private let settingsWindow = PreferenceWindow(title: "ORE Settings")
     private let onboardingWindow = PreferenceWindow(title: "ORE Setup")
     private var statusItem: NSStatusItem?
@@ -184,6 +187,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             holdingShortcut = shortcut
             changeActivity(.listening)
             sounds.play(.listenStart)
+            if shortcut { spatial.begin(); spatialHeld = true }
             if let screen { capture = Task { try? await CapturedDisplay.capture(screen) } }
         } catch {
             showNotice("The microphone could not start.")
@@ -203,6 +207,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let id = turnID
         let screenshot = capture
         capture = nil
+        // Keys up: finish the pointer gesture now (so its trail fades), but let the crop and element lookup run while the
+        // speech is transcribed.
+        let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
+        spatialHeld = false
         let reply = ReplyPlayback(config: config)
         playback = reply
         reply.onCaption = { [weak self] text, word in
@@ -235,8 +243,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
+                let spatialQuestion = await spatialTask?.value
+                let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
+                defer { withExtendedLifetime(turn) {} }
                 try Task.checkCancellation()
-                try await self.agent.answer(question, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
+                try await self.agent.answer(turn.text, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
+                                            extraImages: turn.attachments,
                                             queue: reply.sentences) { event in
                     if case let .beatDone(beatID, beat) = event {
                         DispatchQueue.main.async { MainActor.assumeIsolated { ink.add(beatID, beat) } }
@@ -266,6 +278,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         playback = nil
         ink?.stop()
         ink = nil
+        if spatialHeld { spatial.cancel(); spatialHeld = false }
     }
 
     private func changeActivity(_ activity: NotchActivity) {

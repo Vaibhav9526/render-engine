@@ -399,6 +399,12 @@ func appTests() {
     check("the reference icon and both mascot poses load from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
 }
 
+func cropPromptTests() {
+    let withCrop = AgentPrompt.user(question: "What is this?", displays: [], spatialContext: "hover at (10, 20)", cropImages: 1)
+    check("with a crop and no screens the prompt names the crop", withCrop.contains("crop of the region the person pointed at") && withCrop.contains("hover at (10, 20)"))
+    check("without a crop the prompt is just the question", AgentPrompt.user(question: "Hi", displays: [], cropImages: 0) == "Hi")
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -407,6 +413,7 @@ case "selftest":
     agentTests()
     sayQueueTests()
     spatialTests()
+    cropPromptTests()
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }

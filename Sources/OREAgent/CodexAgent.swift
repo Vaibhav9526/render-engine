@@ -59,6 +59,7 @@ public final class CodexAgent {
 
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
                        spatialContext: String? = nil,
+                       extraImages: [URL] = [],
                        queue: SayQueue? = nil,
                        onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
         let displays = screenshots.map(\.display)
@@ -85,8 +86,9 @@ public final class CodexAgent {
         }
         do {
             try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
-                                 prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext),
-                                 attachments: screenshots.map(\.url)) { delta in
+                                 prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
+                                                          cropImages: extraImages.count),
+                                 attachments: screenshots.map(\.url) + extraImages) { delta in
                 queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
                 emit(parser.feed(delta))
             }

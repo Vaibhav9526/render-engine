@@ -39,11 +39,14 @@ public enum AgentPrompt {
         """
     }
 
-    public static func user(question: String, displays: [ScreenshotDisplay], spatialContext: String? = nil) -> String {
+    public static func user(question: String, displays: [ScreenshotDisplay], spatialContext: String? = nil, cropImages: Int = 0) -> String {
         var prompt = question
         if let spatialContext, !spatialContext.isEmpty { prompt += "\nSpatial context: \(spatialContext)" }
-        guard !displays.isEmpty else { return prompt }
-        let images = displays.map { "screen\($0.number) (\($0.pixels.width) × \($0.pixels.height) pixels)" }.joined(separator: ", ")
+        guard !displays.isEmpty else {
+            return cropImages > 0 ? "Question: \(prompt)\nThe attached image is a crop of the region the person pointed at." : prompt
+        }
+        var images = displays.map { "screen\($0.number) (\($0.pixels.width) × \($0.pixels.height) pixels)" }.joined(separator: ", ")
+        if cropImages > 0 { images += ", then a crop of the region the person pointed at (answer about that crop; use the screen images for point coordinates)" }
         return """
         Question: \(prompt)
         Images in attachment order: \(images).
