@@ -1,4 +1,6 @@
 import CoreGraphics
+import AppKit
+import QuartzCore
 import Foundation
 import OREAgent
 import OREScene
@@ -219,7 +221,22 @@ func audioTests() {
     } else { check("gapless timing was recorded", false) }
 }
 
+func spatialStyleTests() {
+    var t = Trail()
+    for i in 0...20 { t.add(x: 100 + Double(i) * 8, y: 120 - Double(i), at: 10 + Double(i) * 0.05) }
+    let live = TrailStyle.segments(t, now: 11.0)
+    check("recent segments are strong and wide, old ones thin and faint", live.count > 5 && live.last!.alpha > live.first!.alpha && live.last!.width > live.first!.width)
+    check("points older than the lifetime are dropped", TrailStyle.segments(t, now: 10 + 1 + TrailStyle.lifetime + 1).isEmpty)
+    check("width stays inside the marker range", live.allSatisfy { $0.width >= TrailStyle.minWidth && $0.width <= TrailStyle.maxWidth })
+    let half = TrailStyle.segments(t, now: 11.0, releasedAt: 11.0 - TrailStyle.fadeAfterRelease / 2)
+    let full = TrailStyle.segments(t, now: 11.0, releasedAt: 11.0)
+    check("after release the highlight fades over about 2 s", half.first!.alpha < full.first!.alpha * 0.6 && TrailStyle.segments(t, now: 14, releasedAt: 11.0).isEmpty)
+    let ticks = TrailStyle.tickRects(cursor: CGPoint(x: 50, y: 50))
+    check("five ticks sit below and right of the cursor", ticks.count == 5 && ticks.allSatisfy { $0.minX > 50 && $0.minY > 50 })
+}
+
 func spatialTests() {
+    spatialStyleTests()
     var hover = Trail()
     for i in 0..<10 { hover.add(x: 400 + Double(i % 3), y: 300 + Double(i % 2), at: Double(i) * 0.06) }
     check("a resting pointer is a hover", { if case .hover = hover.classify() { return true }; return false }())
@@ -257,6 +274,39 @@ case "selftest":
     for (name, passed) in stageSelfTests() { check(name, passed) }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "spatial-preview":
+    // Draws a sample trail and the ticks over a page-coloured background to a PNG: ore spatial-preview <out.png>
+    guard arguments.count >= 2 else { print("usage: ore spatial-preview <out.png>"); exit(2) }
+    _ = NSApplication.shared
+    let recorder = SpatialRecorder()
+    var trail = Trail()
+    let now = CACurrentMediaTime()
+    for i in 0...60 { let u = Double(i) / 60; trail.add(x: 120 + 330 * u, y: 150 - 60 * sin(u * .pi) + 30 * u, at: now - 1.5 + u * 1.45) }
+    let overlay = TrailOverlay()
+    overlay.show(); overlay.update(trail)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    if let png = overlay.snapshot(background: NSColor(red: 0.84, green: 0.85, blue: 0.80, alpha: 1), size: CGSize(width: 640, height: 300)) {
+        try? png.write(to: URL(fileURLWithPath: arguments[1])); print("wrote", arguments[1])
+    }
+    _ = recorder
+    exit(0)
+case "spatial-live":
+    // Hold Control+Option and move the pointer: the trail paints; release prints what it understood. Ctrl+C to quit.
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    let recorder = SpatialRecorder()
+    var held = false
+    NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { e in
+        let both = e.modifierFlags.contains([.control, .option])
+        if both, !held { held = true; recorder.begin(); print("holding: move or circle something") }
+        if !both, held {
+            held = false
+            let c = recorder.end()
+            print("gesture:", c.gesture, "\nfocus:", String(describing: c.focus), "\nelement:", String(describing: c.element), "\nprompt:", c.prompt)
+        }
+    }
+    print("spatial-live: hold Control+Option (needs Input Monitoring for the key watch). Accessibility is optional (element probe).")
+    NSApp.run()
 case "selftest-audio":
     audioTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
