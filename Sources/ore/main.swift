@@ -1,6 +1,8 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import OREAgent
+import OREApp
 import OREScene
 import OREVoice
 import ORESpatial
@@ -168,6 +170,13 @@ func agentTests() {
     check("prompt requests say-first concise beats and omits word pins",
           prompt.contains("8–12 JSON Lines") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
           && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
+    check("prompt narrates one part per beat in a warm tone, uses 3D selectively, and grounds screen targets",
+          prompt.contains("one part per beat") && prompt.contains("always speak while sketching")
+          && prompt.contains("cheerful, warm, playful, light") && prompt.contains("only when asked for 3D or")
+          && prompt.contains("point to or ring the real thing") && prompt.contains("cropped image"))
+    check("spatial context and its attachment label accompany the original question",
+          AgentPrompt.user(question: "What does that do?", displays: [display], spatialContext: "Circle around Save")
+            .contains("Spatial context: Circle around Save\nImages in attachment order: screen2"))
 
     var bounded = BeatStreamParser(canvas: canvas, displays: [display])
     let pointOnly = bounded.feed(#"{"beat":1,"marks":[],"say":"[POINT:70,80:Save:screen2]"}"# + "\n")
@@ -270,6 +279,38 @@ func spatialTests() {
     check("no gesture gives no prompt", SpatialPrompt.describe(.none, element: nil, display: display).isEmpty)
 }
 
+@MainActor
+func appTests() {
+    var reads = 0
+    var stored: String?
+    let cache = CredentialCache(read: { reads += 1; return stored }, write: { stored = $0 }, remove: { stored = nil })
+    check("Keychain misses are cached across settings and voice reads",
+          cache.savedKey == nil && cache.config(environment: [:]) == nil && reads == 1)
+    do {
+        try cache.save("  test-value\n")
+        let cached = cache.config(environment: [:])?.apiKey
+        let override = cache.config(environment: ["ELEVENLABS_API_KEY": "fixture-override"])?.apiKey
+        try cache.clear()
+        check("save and remove update the process cache without another Keychain read",
+              cached == "test-value" && override == "fixture-override" && cache.savedKey == nil && stored == nil && reads == 1)
+    } catch { check("credential cache saves and removes", false) }
+    check("Settings Paste stores private-pasteboard text and Edit registers Command-V", AppShell.testSettingsPaste())
+
+    var chord = TalkChord()
+    check("Control-Option begins on the second modifier and releases on either modifier",
+          chord.update(.control) == nil && chord.update([.control, .option]) == .pressed
+          && chord.update([.control, .option, .shift]) == nil && chord.update(.option) == .released
+          && chord.update([]) == nil)
+    let ready = PermissionState(microphone: true, screenRecording: true, inputMonitoring: false)
+    let missing = PermissionState(microphone: true, screenRecording: false, inputMonitoring: true)
+    check("onboarding requires microphone and screen but not Input Monitoring", ready.canContinue && !missing.canContinue)
+    let caption = CaptionFocus(text: "The  beam pivots.", wordIndex: 1)
+    check("captions highlight the current word and preserve spaces around it",
+          caption.before == "The  " && caption.current == "beam" && caption.after == " pivots."
+          && CaptionFocus(text: "Untimed", wordIndex: nil).after == "Untimed")
+    check("the reference icon and both mascot poses load from the SwiftPM bundle", AppShellPreview.hasReferenceArtwork)
+}
+
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
@@ -280,8 +321,24 @@ case "selftest":
     spatialTests()
     parserTests()
     for (name, passed) in stageSelfTests() { check(name, passed) }
+    MainActor.assumeIsolated { appTests() }
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "assistant":
+    MainActor.assumeIsolated { AppShell.run() }
+case "notch-preview":
+    guard arguments.count == 2 else {
+        print("usage: ore notch-preview <directory>")
+        exit(2)
+    }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try AppShellPreview.write(to: directory) }
+        print("Wrote menu bar, notch, captions, settings and onboarding previews.")
+    } catch {
+        print("Preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
 case "selftest-audio":
     audioTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
@@ -348,7 +405,7 @@ case "snapshot3d":
         exit(1)
     }
 default:
-    print("ore v2. commands: selftest, voice-live, snapshot3d")
+    print("ore v2. commands: assistant, notch-preview <directory>, selftest, selftest-audio, voice-live, snapshot3d")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
