@@ -15,22 +15,33 @@ final class LiveInk {
     private var rebuildQueued = false
     private var blanked: Set<Int> = []
     private var lastAdded: Int?
-    private let penCursor: PenCursor
-    private let screenSize: CGSize
-    private var penPath = PenPath(scene: InkScene(width: 1, height: 1, beats: []))
+    private let companion: CompanionCursor
+    private var lines: [DrawingLine] = []
+    private var drawingID: Int?
+    private var releasePen = false
+    private var flightRequestedAt: Double?
+    private var finishedID = -1
+    private var landedAt: Double?
+    private var renderedTime = -0.001
+    private var spokenDone = false
+    private var finalFrameAt: Double?
     private var beats: [Int: Beat] = [:]
     private var durations: [Int: Double] = [:]
     private var starts: [Int: Double] = [:]
     private var pace = PaceEstimator()
     private var shown = false
+    private var sketch = SketchActivity(scene: InkScene(width: 1, height: 1, beats: []))
+    private var currentKind: SketchKind?
+    /// Called when the writing sound should change: .pen while a 2D mark is drawn, .marker while the 3D model is sketched in.
+    var onActivity: ((SketchKind?) -> Void)?
+    var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
 
-    init(screen: NSScreen) {
+    init(screen: NSScreen, companion: CompanionCursor) {
         canvas = Self.fit(screen.frame.size)
         self.screen = screen
-        penCursor = PenCursor(screen: screen)
-        screenSize = screen.frame.size
+        self.companion = companion
     }
 
     static func fit(_ size: CGSize, limit: Double = 2048) -> CGSize {
@@ -64,11 +75,29 @@ final class LiveInk {
         DispatchQueue.main.asyncAfter(deadline: .now() + linger) { [weak self] in self?.stop() }
     }
 
+    /// Already-started drawings can finish if travel pushed them past the end of speech.
+    func speechEnded() {
+        spokenDone = true
+    }
+
+    /// Clear the drawing with an animation (peel for Escape, rub for a new question).
+    func dismiss(_ style: InkOverlayWindow.DismissStyle) {
+        guard !stopped, let target = window else { stop(); return }
+        stopped = true
+        companion.setTarget(nil)
+        if currentKind != nil { currentKind = nil; onActivity?(nil) }
+        target.dismiss(style) { [self] in
+            // `self` is held until the animation ends so the window is not released mid-peel.
+            window = nil
+        }
+    }
+
     func stop() {
         stopped = true
+        if currentKind != nil { currentKind = nil; onActivity?(nil) }
         window?.hide()
         window = nil
-        penCursor.hide()
+        companion.setTarget(nil)
     }
 
     /// Several events can arrive in one turn of the run loop (a beat and a duration); rebuild the scene once for all of them.
@@ -84,7 +113,9 @@ final class LiveInk {
 
     private var ordered: [(id: Int, beat: Beat)] { beats.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
 
-    private func duration(_ id: Int, _ beat: Beat) -> Double { durations[id] ?? pace.estimate(beat.say) }
+    private func duration(_ id: Int, _ beat: Beat) -> Double {
+        durations[id] ?? (beat.say.isEmpty && !beat.marks.isEmpty ? 0.6 : pace.estimate(beat.say))
+    }
 
     private func rebuild() {
         // A reply that draws nothing (a spoken answer) never creates the overlay window.
@@ -95,7 +126,8 @@ final class LiveInk {
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
                 try target.setScene(scene)
-                penPath = PenPath(scene: scene)
+                lines = makeDrawingLines(scene)
+                sketch = SketchActivity(scene: scene)
                 lastError = nil
                 if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }) }
                 return
@@ -125,21 +157,116 @@ final class LiveInk {
         return StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
     }
 
-    /// One display-link frame: the scene time, with the pen cursor moved to where the pen is at that time. The cursor shows
-    /// once the first sentence has started and hides with the overlay.
-    private func tick() -> Double {
-        let time = sceneTime()
-        guard !stopped, !starts.isEmpty, let pen = penPath.position(at: time) else { return time }
-        penCursor.move(to: PenCursor.displayPoint(pen, canvas: canvas, display: screenSize))
-        return time
+    private struct DrawingLine {
+        let start: Double
+        let duration: Double
+        let endOfInk: Double
+        let path: PenPath
     }
 
-    /// Scene time on the scene's own axis: the planned start of the latest sentence that has begun, plus the real time
-    /// since it began.
-    private func sceneTime() -> Double {
-        guard let k = starts.keys.max(), let start = starts[k] else { return 0 }
-        var planned = 0.0
-        for id in 0..<k { planned += beats[id].map { duration(id, $0) } ?? 0 }
-        return planned + max(0, CACurrentMediaTime() - start)
+    private func makeDrawingLines(_ scene: InkScene) -> [DrawingLine] {
+        var start = 0.0
+        return scene.beats.enumerated().map { id, beat in
+            let length = scene.lineDurations?[id] ?? 0
+            var beat = beat
+            // A screenshot point is already mapped to AppKit global points. Convert it into the
+            // pen path's canvas space, including points on another display.
+            for index in beat.marks.indices {
+                if let point = beat.marks[index].screenLocation {
+                    beat.marks[index].at = CGPoint(x: (point.x - screen.frame.minX) * canvas.width / screen.frame.width,
+                                                   y: (screen.frame.maxY - point.y) * canvas.height / screen.frame.height)
+                }
+                if beat.marks[index].kind == "stage3d", scene.stageStart == start, let sheet = scene.stageRect {
+                    beat.marks[index].kind = "card"
+                    beat.marks[index].rect = sheet
+                }
+            }
+            let local = InkScene(width: scene.width, height: scene.height, beats: [beat], lineDurations: [length])
+            let plan = LinePlanner.plan(beat.marks, lineDuration: length)
+            var end = plan.marks.map { $0.start + $0.duration }.max() ?? 0
+            if scene.stageStart == start, let count = scene.stage?.parts.count, count > 0 {
+                end = max(end, 1 + 0.12 * Double(count - 1))
+            }
+            defer { start += length }
+            return DrawingLine(start: start, duration: length, endOfInk: min(length, end), path: PenPath(scene: local))
+        }
+    }
+
+    /// Gate the ink clock at a beat's entry while the companion flies. Each rendered beat stays
+    /// in order, including when a short spoken line ends before the companion lands.
+    private func tick() -> Double {
+        guard !stopped else { return renderedTime }
+        let now = CACurrentMediaTime()
+        let kind = advanceDrawing(now: now) && !spokenDone ? sketch.kind(at: renderedTime) : nil
+        if kind != currentKind { currentKind = kind; onActivity?(kind) }
+        // A completed 3D stage keeps moving while the answer card remains on screen.
+        let hasUnfinishedCue = ordered.contains { id, beat in
+            id > finishedID && (starts[id] != nil || beat.say.isEmpty)
+        }
+        if spokenDone, !hasUnfinishedCue {
+            if finalFrameAt == nil { finalFrameAt = now }
+            return renderedTime + max(0, now - (finalFrameAt ?? now))
+        }
+        return renderedTime
+    }
+
+    private func advanceDrawing(now: Double) -> Bool {
+        if releasePen {
+            releasePen = false
+            companion.setTarget(nil)
+            return false
+        }
+        let nextSpoken = starts.keys.filter { $0 > finishedID }.min()
+        let nextSilentCue = ordered.first { id, beat in
+            id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
+        }?.id
+        guard let id = nextSilentCue ?? nextSpoken, let beat = beats[id], lines.indices.contains(id) else {
+            companion.setTarget(nil)
+            return false
+        }
+        let line = lines[id]
+        if drawingID != id {
+            drawingID = id
+            flightRequestedAt = now
+            landedAt = nil
+        }
+        guard let entry = line.path.entry, !blanked.contains(id), !beat.marks.isEmpty else {
+            renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
+            finishedID = id
+            drawingID = nil
+            companion.setTarget(nil)
+            return false
+        }
+        let point = screenPoint(entry)
+        if landedAt == nil {
+            companion.setTarget(.init(beat: id, entry: point, tip: point))
+            guard !companion.isTracking || companion.hasLanded(on: id) else {
+                renderedTime = max(renderedTime, line.start - 0.001)
+                return false
+            }
+            landedAt = now
+        }
+        guard let landedAt else { return false }
+        let lineStartedAt = starts[id] ?? flightRequestedAt ?? landedAt
+        let remaining = max(0.30, line.duration - (landedAt - lineStartedAt))
+        let elapsed = min(line.duration, max(0, (now - landedAt) * line.duration / remaining))
+        let localTime = min(elapsed, max(0, line.duration - 0.001))
+        renderedTime = max(renderedTime, line.start + localTime)
+        if let tip = line.path.position(at: localTime) {
+            companion.setTarget(.init(beat: id, entry: point, tip: screenPoint(tip)))
+        }
+        if elapsed >= line.endOfInk {
+            finishedID = id
+            drawingID = nil
+            releasePen = true
+            // Preserve the final pose, without allowing a later beat to appear before its own flight.
+            renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
+        }
+        return true
+    }
+
+    private func screenPoint(_ point: CGPoint) -> CGPoint {
+        let offset = PenCursor.displayPoint(point, canvas: canvas, display: screen.frame.size)
+        return CGPoint(x: screen.frame.minX + offset.x, y: screen.frame.maxY - offset.y)
     }
 }

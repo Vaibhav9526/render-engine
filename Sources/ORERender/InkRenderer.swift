@@ -11,11 +11,14 @@ struct InkError: LocalizedError {
 struct CompUniforms {
     var rect: SIMD4<Float>
     var viewSize: InkPoint
-    var pad0: InkPoint = .zero
+    var offset: InkPoint = .zero
     var color: SIMD4<Float>
     var progress: Float
     var soft: Float = 0.004
-    var pad1: InkPoint = .zero
+    var dashLength: Float = 0
+    var dashPhase: Float = 0
+    var dashRadius: Float = 0
+    var dashKeyline: Float = 0
 }
 
 private struct InkLeaderUniforms {
@@ -42,18 +45,38 @@ enum InkTiming {
 
 enum InkLayers { case all, cards, content }
 
+struct InkSurface {
+    let origin: InkPoint
+    let size: InkPoint
+    let labelBounds: CGRect
+
+    init(size: InkPoint, origin: InkPoint = .zero, labelBounds: CGRect? = nil) {
+        self.origin = origin
+        self.size = size
+        self.labelBounds = labelBounds ?? CGRect(x: 0, y: 0, width: Double(size.x), height: Double(size.y))
+    }
+
+    func quad(_ rect: SIMD4<Float>, color: SIMD4<Float> = .zero, progress: Float = 1) -> CompUniforms {
+        CompUniforms(rect: rect, viewSize: size, offset: origin, color: color, progress: progress)
+    }
+}
+
+
 private enum InkDrawing {
     case paper(PaperShape, InkMap?)
     case stroke(InkMap, halo: InkMap?, style: PaperInk, color: SIMD4<Float>?, opacity: Float)
+    case dash(InkMap, length: Float, radius: Float, animated: Bool, accent: Bool, color: SIMD4<Float>?)
+    case tag(InkMap, at: InkPoint)
     case text(InkMap, color: SIMD4<Float>?, opacity: Float)
-    case chip(InkMap, fill: SIMD4<Float>, position: InkPoint?, fallback: InkPoint?, part: Int?)
+    case label(InkMap, ink: SIMD4<Float>, position: InkPoint?, fallback: InkPoint?, part: Int?, handwritten: Bool)
 
     var layer: Int {
         switch self {
-        case .paper(let paper, _): return paper.kind == .card ? 0 : 1
+        case .paper(let paper, _): return paper.isCard ? 0 : 1
         case .stroke(_, _, let style, _, _): return style == .multiplySwipe ? 2 : 3
+        case .dash: return 3
         case .text: return 4
-        case .chip: return 5
+        case .label, .tag: return 5
         }
     }
 }
@@ -64,21 +87,28 @@ public final class InkRenderer {
     public let commandQueue: MTLCommandQueue
     let device: MTLDevice
     let canvas: InkPoint
-    let snapshotStage: StageScene?
-    let snapshotStageStart: Double
-    let snapshotStageRect: CGRect?
+    let windows: [InkWindow]
+    let stageRect: CGRect?
+    let stageWindow: Int?
+    let stageStart: Double
+    let answerEnd: Double?
+    let stageRenderer: StageRenderer?
+    var stageTexture: MTLTexture?
+    var windowTextures: [Int: MTLTexture] = [:]
+    var canvasSurface: InkSurface { InkSurface(size: canvas) }
     private let scale: Float
     private let paper: PaperPass
     private let inkPipeline: MTLRenderPipelineState
     private let leaderPipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
-    private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement)]
+    private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
 
     public init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
         guard (1...2048).contains(scene.width), (1...2048).contains(scene.height), (1...2).contains(scale),
               scene.beats.count <= 128, scene.beats.reduce(0, { $0 + $1.marks.count }) <= 256 else {
             throw InkError("Ink canvas needs dimensions within 1...2048 and at most 256 marks")
         }
+        let scene = try scene.withAgentStage()
         let timeline = try InkTiming.plan(scene)
         guard let device, let queue = device.makeCommandQueue(), let buffer = queue.makeCommandBuffer() else {
             throw InkError("Metal is unavailable")
@@ -89,20 +119,30 @@ public final class InkRenderer {
         self.commandQueue = queue
         self.canvas = canvas
         self.scale = scale
-        snapshotStage = scene.stage
-        snapshotStageStart = scene.stageStart ?? 0
-        snapshotStageRect = scene.stageRect
-        guard snapshotStageStart.isFinite else { throw InkError("Stage start must be finite") }
+        answerEnd = scene.answerEnd
+        guard scene.answerEnd.map({ $0.isFinite && $0 >= 0 }) ?? true else {
+            throw InkError("Answer end must be finite and nonnegative")
+        }
+        stageStart = scene.stageStart ?? 0
+        guard stageStart.isFinite else { throw InkError("Stage start must be finite") }
+        let stage = try scene.stage.map { try StageRenderer(scene: $0, queue: queue) }
+        stageRenderer = stage
+        let layout = try InkWindowLayout(timeline: timeline, stage: scene.stage, aspect: stage?.projectedAspect,
+                                         stageStart: stageStart, canvas: canvas)
+        windows = layout.windows
+        stageRect = layout.stageRect
+        stageWindow = layout.host
         let library = try device.makeLibrary(source: InkShaders.source + PaperShaders.source, options: nil)
         paper = try PaperPass(device: device, library: library)
 
-        func pipeline(_ vertex: String, _ fragment: String, map: Bool = false) throws -> MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, map: Bool = false, dash: Bool = false) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: fragment)
             let color = d.colorAttachments[0]!
-            color.pixelFormat = map ? .rg16Float : .bgra8Unorm
-            color.isBlendingEnabled = true
+            color.pixelFormat = map || dash ? .rg16Float : .bgra8Unorm
+            if dash { d.depthAttachmentPixelFormat = .depth32Float }
+            color.isBlendingEnabled = !dash
             color.sourceRGBBlendFactor = .one
             color.sourceAlphaBlendFactor = .one
             color.destinationRGBBlendFactor = map ? .one : .oneMinusSourceAlpha
@@ -114,34 +154,78 @@ public final class InkRenderer {
         inkPipeline = try pipeline("comp_vertex", "comp_fragment")
         leaderPipeline = try pipeline("comp_vertex", "ink_leader")
         backgroundPipeline = try pipeline("comp_vertex", "ink_backdrop")
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled = true
+        guard let nearestDepth = device.makeDepthStencilState(descriptor: depth) else { throw InkError("Could not prepare dash maps") }
         let builder = InkTextureBuilder(device: device, pipeline: try pipeline("map_vertex", "map_fragment", map: true),
-                                        canvas: canvas, scale: scale)
-        var prepared: [(InkDrawing, InkTiming.Placement)] = []
+                                        dashPipeline: try pipeline("map_vertex", "dash_map", dash: true),
+                                        nearestDepth: nearestDepth, canvas: canvas, scale: scale)
+        var prepared: [(InkDrawing, InkTiming.Placement, Int?)] = []
         var chipIndex = 0
-        for (mark, timing) in timeline {
-            if let a = mark.alpha, !(0...1).contains(a) { throw InkError("Ink alpha must be within 0...1") }
-            if let shape = PaperShape(mark) {
+        let cardEntries = layout.windows.map { ($0.card, InkTiming.Placement(index: $0.index, start: $0.start, duration: 0.45)) }
+        for (source, timing) in timeline.filter({ layout.cards[$0.1.index] == nil }) + cardEntries {
+            if let a = source.alpha, !(0...1).contains(a) { throw InkError("Ink alpha must be within 0...1") }
+            let windowCard = layout.cards[timing.index]
+            let isWindow = windowCard != nil
+            let isLabel = source.kind == "label3d" || source.kind == "chip"
+            let window = windowCard?.index ?? source.cardID.flatMap { layout.ids[$0] }
+                ?? (isLabel && source.partID != nil ? layout.host : nil)
+                ?? layout.window(for: source, at: timing.start)
+            if !isWindow, source.kind != "stage3d", let id = source.cardID, layout.ids[id] == nil {
+                throw InkError("Unknown window card ID '\(id)'")
+            }
+            var mark = source
+            if !isWindow, let window, let card = layout.cards[window] { mark = card.repositioned(source) }
+            if let shape = windowCard?.shape ?? PaperShape(mark) {
                 let available = shape.rect.z - 24
-                let title = try builder.text(shape.title, at: .zero, font: InkFonts.label, size: 15, maxWidth: available)
-                prepared.append((.paper(shape, title), timing))
+                let title = try builder.text(shape.title, at: .zero, font: InkFonts.label,
+                                             size: isWindow ? 13 : 15, maxWidth: available)
+                prepared.append((.paper(shape, title), timing, window))
+            } else if mark.kind == "tag", let at = mark.at.flatMap(Geometry.point), let text = mark.text,
+                      let map = try builder.text(String(text.prefix(80)), at: .zero, font: "Barlow-SemiBold",
+                                                 size: min(max(mark.size ?? 16, 12), 23),
+                                                 maxWidth: min(canvas.x - 28, 232)) {
+                prepared.append((.tag(map, at: at), timing, window))
             } else if mark.kind == "text", let point = mark.at.flatMap(Geometry.point), let text = mark.text {
                 let font = mark.font == "barlow" ? InkFonts.label : InkFonts.handwriting
                 let size = min(max(mark.size ?? 26, 8), 90)
+                let right = window.flatMap { layout.cards[$0] }.map { Float($0.body.maxX) - 6 } ?? canvas.x
                 if let map = try builder.text(String(text.prefix(256)), at: point, font: font, size: size,
-                                              maxWidth: canvas.x - point.x) {
-                    prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing))
+                                              maxWidth: right - point.x) {
+                    prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing, window))
                 }
-            } else if ["label3d", "chip"].contains(mark.kind), let title = mark.text, !title.isEmpty {
-                let text = InkLabelChip.text(String(title.prefix(60)), number: mark.number ?? chipIndex + 1)
-                let fill = InkLabelChip.fill(mark.color, index: chipIndex)
-                chipIndex += 1
-                if let map = try builder.text(text, at: .zero, font: "Barlow-SemiBold", size: 16,
+            } else if isLabel, let title = mark.text, !title.isEmpty {
+                let handwritten = mark.kind == "label3d" && mark.style == "handwritten"
+                let label = String(title.prefix(60))
+                let text = handwritten ? label : InkLabelChip.text(label, number: mark.number ?? chipIndex + 1)
+                let ink = handwritten ? (InkColor.parse(mark.color) ?? InkColor.dark) : InkLabelChip.fill(mark.color, index: chipIndex)
+                if !handwritten { chipIndex += 1 }
+                let size = handwritten ? min(max(mark.size ?? 22, 8), 48) : 16
+                if let map = try builder.text(text, at: .zero,
+                                              font: handwritten ? InkFonts.handwriting : "Barlow-SemiBold", size: size,
                                               maxWidth: min(canvas.x - 44, 216)) {
-                    prepared.append((.chip(map, fill: fill, position: mark.at.flatMap(Geometry.point),
-                                           fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID), timing))
+                    prepared.append((.label(map, ink: ink, position: mark.at.flatMap(Geometry.point),
+                                            fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID,
+                                            handwritten: handwritten), timing, window))
                 }
             } else if let stroke = Geometry.stroke(for: mark, index: timing.index),
-                      let map = try builder.stroke(stroke, on: buffer) {
+                      let map = try builder.stroke(stroke, dashed: Geometry.isDashed(mark), on: buffer) {
+                if Geometry.isDashed(mark), let radius = stroke.halfWidths.first {
+                    let guide = Geometry.isGuide(mark)
+                    let closed = guide || ["ellipse", "circle", "rect"].contains(mark.kind)
+                    let length = closed ? max(12, (stroke.length / 12).rounded() * 12) : stroke.length
+                    let color = InkColor.parse(mark.color)
+                    prepared.append((.dash(map, length: length, radius: radius, animated: mark.animate ?? guide,
+                                           accent: guide, color: color), timing, window))
+                    if mark.kind == "arrow", let head = Geometry.arrowhead(for: stroke, width: radius),
+                       let tip = try builder.stroke(head, on: buffer) {
+                        let headTiming = InkTiming.Placement(index: timing.index,
+                            start: timing.start + timing.duration * 0.82, duration: timing.duration * 0.18)
+                        prepared.append((.stroke(tip, halo: nil, style: .plain, color: color, opacity: 1), headTiming, window))
+                    }
+                    continue
+                }
                 let style = PaperInk(mark)
                 let isHighlight = mark.kind == "highlight"
                 var halo: InkMap?
@@ -152,7 +236,7 @@ public final class InkRenderer {
                 }
                 let color = InkColor.parse(mark.color) ?? (isHighlight ? SIMD4(1, 0.83, 0.29, 1) : nil)
                 let opacity = Float(mark.alpha ?? (isHighlight ? 0.69 : 0.96))
-                prepared.append((.stroke(map, halo: halo, style: style, color: color, opacity: opacity), timing))
+                prepared.append((.stroke(map, halo: halo, style: style, color: color, opacity: opacity), timing, window))
             }
         }
         drawings = prepared.sorted { lhs, rhs in
@@ -163,7 +247,7 @@ public final class InkRenderer {
         if let error = buffer.error { throw error }
     }
 
-    /// Draw into a BGRA8 pass without depth. Stage projections override static
+    /// Draw the full-canvas ink into a BGRA8 pass without depth. Use InkLiveCompositor for window cards. Stage projections override static
     /// snapshot anchors. Missing entries hide chips for parts yet to appear.
     public func encode(at time: Double, on encoder: MTLRenderCommandEncoder, backdrop: InkBackdrop,
                        projectedParts: [Int: CGPoint]? = nil) {
@@ -171,24 +255,29 @@ public final class InkRenderer {
     }
 
     func drawLayers(_ layers: InkLayers, at time: Double, on encoder: MTLRenderCommandEncoder,
-                    backdrop: InkBackdrop, projectedParts: [Int: CGPoint]? = nil) {
+                    backdrop: InkBackdrop, projectedParts: [Int: CGPoint]? = nil,
+                    window: InkWindow? = nil) {
         guard time.isFinite else { return }
+        let surface = window?.surface ?? canvasSurface
         let cards = drawings.compactMap { entry -> SIMD4<Float>? in
-            guard time > entry.timing.start, case .paper(let shape, _) = entry.drawing,
-                  shape.kind == .card else { return nil }
+            guard entry.window == window?.index, time >= entry.timing.start,
+                  case .paper(let shape, _) = entry.drawing, shape.isCard else { return nil }
             return shape.rect
         }
-        for (drawing, timing) in drawings {
+        for (drawing, timing, group) in drawings where group == window?.index {
             if layers == .cards && drawing.layer != 0 || layers == .content && drawing.layer == 0 { continue }
             guard time >= timing.start else { continue }
             let progress = timing.duration > 0 ? Float(min(1, (time - timing.start) / timing.duration)) : 1
-            guard progress > 0 else { continue }
+            guard progress > 0 || (drawing.layer == 0 && window != nil) else { continue }
             switch drawing {
             case .paper(let shape, let title):
-                draw(shape, progress: progress, on: encoder)
+                let isWindow = shape.kind == .window
+                draw(shape, progress: isWindow ? 1 : progress, surface: surface, on: encoder)
                 if let title {
-                    let origin = InkPoint(shape.rect.x + 12, shape.rect.y + (PaperShape.headerHeight - title.rect.w) / 2)
-                    draw(title, at: origin, color: SIMD4(0.13, 0.16, 0.20, progress), progress: 1, on: encoder)
+                    let x = isWindow ? (shape.rect.z - title.rect.z) / 2 : 12
+                    let origin = InkPoint(shape.rect.x + x, shape.rect.y + (shape.headerHeight - title.rect.w) / 2)
+                    let color = isWindow ? PaperShape.windowTitle : SIMD4(0.13, 0.16, 0.20, progress)
+                    draw(title, at: origin, color: color, progress: 1, surface: surface, on: encoder)
                 }
             case .stroke(let map, let halo, let style, let explicit, let opacity):
                 let defaultInk = adaptive(map.rect, backdrop: backdrop, cards: cards)
@@ -200,14 +289,23 @@ public final class InkRenderer {
                     let keyline = InkColor.luminance(color) > 0.55
                         ? SIMD4<Float>(0.025, 0.04, 0.07, 0.60 * color.w)
                         : SIMD4<Float>(1, 1, 1, 0.48 * color.w)
-                    draw(halo, color: keyline, progress: progress, on: encoder)
+                    draw(halo, color: keyline, progress: progress, surface: surface, on: encoder)
                 }
-                draw(map, color: color, progress: progress, style: renderedStyle, on: encoder)
+                draw(map, color: color, progress: progress, style: renderedStyle, surface: surface, on: encoder)
+            case .dash(let map, let length, let radius, let animated, let accent, let explicit):
+                let ink = adaptive(map.rect, backdrop: backdrop, cards: cards)
+                let color = accent ? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue) : (explicit ?? ink)
+                let elapsed = max(0, time - timing.start)
+                let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
+                draw(map, color: color, progress: progress, dash: SIMD4(length, phase, radius, accent ? 1 : 0),
+                     surface: surface, on: encoder)
+            case .tag(let map, let at):
+                drawTag(map, at: at, elapsed: Float(time - timing.start), surface: surface, on: encoder)
             case .text(let map, let explicit, let opacity):
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
                 color.w *= opacity
-                draw(map, color: color, progress: progress, on: encoder)
-            case .chip(let map, let fill, let position, let fallback, let part):
+                draw(map, color: color, progress: progress, surface: surface, on: encoder)
+            case .label(let map, let ink, let position, let fallback, let part, let handwritten):
                 let anchor: InkPoint?
                 if let part, let projectedParts {
                     anchor = projectedParts[part].flatMap(Geometry.point)
@@ -215,25 +313,20 @@ public final class InkRenderer {
                     anchor = fallback
                 }
                 guard let anchor else { continue }
-                drawChip(map, fill: fill, requested: position, anchor: anchor, progress: progress, on: encoder)
+                drawLabel(map, ink: ink, requested: position, anchor: anchor, handwritten: handwritten,
+                          progress: progress, surface: surface, on: encoder)
             }
         }
     }
 
-    /// Draws a texture into a rectangle of the canvas (canvas points, top-left origin).
-    func drawImage(_ texture: MTLTexture, in rect: CGRect, on encoder: MTLRenderCommandEncoder) {
-        var quad = CompUniforms(rect: SIMD4(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height)),
-                                viewSize: canvas, color: .zero, progress: 1)
+    func drawBackdrop(_ texture: MTLTexture, rect: CGRect? = nil, opacity: Float = 1, surface: InkSurface? = nil,
+                      on encoder: MTLRenderCommandEncoder) {
+        let r = rect.map { SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height)) }
+            ?? SIMD4(0, 0, canvas.x, canvas.y)
+        var quad = (surface ?? canvasSurface).quad(r, progress: opacity)
         encoder.setRenderPipelineState(backgroundPipeline)
         encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
-        encoder.setFragmentTexture(texture, index: 0)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-    }
-
-    func drawBackdrop(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) {
-        var quad = CompUniforms(rect: SIMD4(0, 0, canvas.x, canvas.y), viewSize: canvas, color: .zero, progress: 1)
-        encoder.setRenderPipelineState(backgroundPipeline)
-        encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
@@ -245,19 +338,22 @@ public final class InkRenderer {
         return InkColor.adapt(backdrop.luminance(in: rect, canvas: canvas))
     }
 
-    private func draw(_ shape: PaperShape, progress: Float, on encoder: MTLRenderCommandEncoder) {
-        let padding = PaperPass.shapePadding
+    private func draw(_ shape: PaperShape, progress: Float, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
+        let padding = shape.kind == .window ? InkWindow.padding : PaperPass.shapePadding
         let r = shape.rect + SIMD4(-padding, -padding, 2 * padding, 2 * padding)
-        var quad = CompUniforms(rect: r, viewSize: canvas, color: .zero, progress: progress)
+        var quad = surface.quad(r, progress: progress)
         let finish: Float = shape.kind == .dot ? 0.25 : 0.35
         paper.draw(shape, elapsed: progress * finish, scale: scale, quad: &quad, encoder: encoder)
     }
 
     private func draw(_ map: InkMap, at origin: InkPoint? = nil, color: SIMD4<Float>, progress: Float,
-                      style: PaperInk = .plain, on encoder: MTLRenderCommandEncoder) {
+                      style: PaperInk = .plain, zoom: Float = 1, dash: SIMD4<Float> = .zero, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
         let at = origin ?? InkPoint(map.rect.x, map.rect.y)
-        var quad = CompUniforms(rect: SIMD4(at.x, at.y, map.rect.z, map.rect.w), viewSize: canvas,
-                                color: color, progress: progress)
+        var quad = surface.quad(SIMD4(at.x, at.y, map.rect.z * zoom, map.rect.w * zoom), color: color, progress: progress)
+        quad.dashLength = dash.x
+        quad.dashPhase = dash.y
+        quad.dashRadius = dash.z
+        quad.dashKeyline = dash.w
         if style == .plain {
             encoder.setRenderPipelineState(inkPipeline)
             encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
@@ -269,28 +365,54 @@ public final class InkRenderer {
         }
     }
 
-    private func drawChip(_ map: InkMap, fill: SIMD4<Float>, requested: InkPoint?, anchor: InkPoint,
-                          progress: Float, on encoder: MTLRenderCommandEncoder) {
-        let size = InkPoint(map.rect.z, map.rect.w) + 2 * InkLabelChip.padding
-        let defaultX = anchor.x < canvas.x / 2 ? anchor.x - 45 - size.x : anchor.x + 45
+    private func drawTag(_ map: InkMap, at: InkPoint, elapsed: Float, surface: InkSurface,
+                         on encoder: MTLRenderCommandEncoder) {
+        let progress = 1 - pow(1 - min(1, max(0, elapsed / 0.22)), 3)
+        let zoom = 0.81 + 0.19 * progress
+        let padding = InkPoint(11, 5)
+        let size = InkPoint(map.rect.z, map.rect.w) + padding * 2
+        let bounds = surface.labelBounds
+        let lo = InkPoint(Float(bounds.minX), Float(bounds.minY)) + 6
+        let hi = InkPoint(Float(bounds.maxX), Float(bounds.maxY)) - size - 6
+        let requested = at - InkPoint(size.x / 2, size.y + 40)
+        let base = simd_min(simd_max(requested, lo), simd_max(lo, hi))
+        let origin = base + size * (1 - zoom) / 2
+        let chip = PaperShape(chip: SIMD4(origin.x, origin.y, size.x * zoom, size.y * zoom), color: InkColor.guideAmber)
+        draw(chip, progress: progress, surface: surface, on: encoder)
+        var ink = InkColor.dark
+        ink.w = progress
+        draw(map, at: origin + padding * zoom, color: ink, progress: 1, zoom: zoom, surface: surface, on: encoder)
+    }
+
+    private func drawLabel(_ map: InkMap, ink: SIMD4<Float>, requested: InkPoint?, anchor: InkPoint,
+                           handwritten: Bool, progress: Float, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
+        let padding = handwritten ? InkPoint(2, 1) : InkLabelChip.padding
+        let size = InkPoint(map.rect.z, map.rect.w) + 2 * padding
+        let bounds = surface.labelBounds
+        let lo = InkPoint(Float(bounds.minX), Float(bounds.minY)) + 8
+        let hi = InkPoint(Float(bounds.maxX), Float(bounds.maxY)) - size - 8
+        let defaultX = anchor.x < Float(bounds.midX) ? anchor.x - 45 - size.x : anchor.x + 45
         let preferred = requested ?? InkPoint(defaultX, anchor.y - 36)
-        let origin = simd_min(simd_max(preferred, InkPoint(repeating: 8)),
-                              simd_max(canvas - size - 8, .zero))
+        let origin = simd_min(simd_max(preferred, lo), simd_max(hi, lo))
         let attach = simd_min(simd_max(anchor, origin + 4), origin + size - 4)
         let end = anchor + (attach - anchor) * progress
-        let lo = simd_min(anchor, end) - 5
-        let extent = simd_max(anchor, end) - lo + 5
-        var quad = CompUniforms(rect: SIMD4(lo.x, lo.y, extent.x, extent.y), viewSize: canvas,
-                                color: .zero, progress: progress)
-        var leader = InkLeaderUniforms(start: anchor, end: end, color: SIMD4(fill.x, fill.y, fill.z, progress))
+        let lineLo = simd_min(anchor, end) - 5
+        let extent = simd_max(anchor, end) - lineLo + 5
+        var quad = surface.quad(SIMD4(lineLo.x, lineLo.y, extent.x, extent.y), progress: progress)
+        var leader = InkLeaderUniforms(start: anchor, end: end, color: SIMD4(ink.x, ink.y, ink.z, ink.w * progress))
         encoder.setRenderPipelineState(leaderPipeline)
         encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&leader, length: MemoryLayout<InkLeaderUniforms>.stride, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        draw(PaperShape(chip: SIMD4(origin.x, origin.y, size.x, size.y), color: fill), progress: progress, on: encoder)
-        draw(map, at: origin + InkLabelChip.padding + InkPoint(0, 0.8),
-             color: SIMD4(0.12, 0.13, 0.18, 0.45 * progress), progress: 1, on: encoder)
-        draw(map, at: origin + InkLabelChip.padding, color: SIMD4(1, 1, 1, progress), progress: 1, on: encoder)
+        if handwritten {
+            draw(map, at: origin + padding, color: leader.color, progress: progress, surface: surface, on: encoder)
+        } else {
+            draw(PaperShape(chip: SIMD4(origin.x, origin.y, size.x, size.y), color: ink), progress: progress,
+                 surface: surface, on: encoder)
+            draw(map, at: origin + padding + InkPoint(0, 0.8), color: SIMD4(0.12, 0.13, 0.18, 0.45 * progress),
+                 progress: 1, surface: surface, on: encoder)
+            draw(map, at: origin + padding, color: SIMD4(1, 1, 1, progress), progress: 1, surface: surface, on: encoder)
+        }
     }
 }
