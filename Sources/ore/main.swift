@@ -431,6 +431,23 @@ func notchTests() {
           MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
+func dictationTests() {
+    var chord = DictationChord()
+    check("Control + Fn starts dictation and releasing either key ends it",
+          chord.update([.control, .function]) == .pressed && chord.update([.control]) == .released)
+    var both = DictationChord()
+    check("Control + Option + Fn is the assistant's chord, not dictation", both.update([.control, .option, .function]) == nil)
+    var fnOnly = DictationChord()
+    check("Fn alone (an arrow key press) does nothing", fnOnly.update([.function]) == nil)
+    check("sound-effect tags are removed from a transcript", DictationText.prepare("Hello (laughs) there [music] friend.") == "Hello there friend.")
+    check("ordinary parentheses in a sentence are kept", DictationText.prepare("Call me (after lunch) please.") == "Call me (after lunch) please.")
+    check("extra spaces are collapsed and the ends trimmed", DictationText.prepare("  one   two \t three  ") == "one two three")
+    check("a transcript with nothing left yields nothing to type", DictationText.prepare("  (silence)  ") == nil && DictationText.prepare("") == nil)
+    let hold = GlobalHotKey(keyCode: 2, modifiers: 4096 | 2048)
+    check("Control + Option + D registers with no permission", hold.register() && hold.isRegistered)
+    hold.unregister()
+}
+
 func effortTests() {
     check("a short plain question gets the fast setting", AgentEffort.choose(question: "What is a good first guitar?", hasSpatialContext: false) == "low")
     check("a question about the screen gets more thought", AgentEffort.choose(question: "What does this button do?", hasSpatialContext: false) == "medium")
@@ -596,6 +613,7 @@ case "selftest":
     modePromptTests()
     memoryTests()
     effortTests()
+    dictationTests()
     hotKeyTests()
     stageBuilderTests()
     sketchSoundTests()
@@ -823,6 +841,11 @@ case "snapshot-agent":
         let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
         try png.write(to: URL(fileURLWithPath: arguments[3]))
     } catch { print("snapshot-agent failed:", error); exit(1) }
+case "dictate-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkDictation()) }
+    NSApp.run()
 case "filler-check":
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)

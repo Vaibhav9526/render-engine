@@ -87,4 +87,40 @@ public enum AskRunner {
         print(String(format: "played one phrase (started within %.0f ms of the call)", (CACurrentMediaTime() - t1 - 2.5) * 1000 + 0))
         return 0
     }
+
+    /// `ore dictate-check`: speaks a tricky sentence, sends it through the same transcription path dictation uses, and compares.
+    /// This tests the recogniser on clean synthetic speech, not on a real microphone in a real room.
+    @MainActor
+    public static func checkDictation() async -> Int32 {
+        guard let config = CredentialCache.shared.config() else { print("No ElevenLabs key: set ELEVENLABS_API_KEY."); return 2 }
+        let sentence = "Please email Priya at 4:30 pm on Tuesday the 14th, and tell her the budget is 2,500 dollars, not 25,000."
+        do {
+            let audio = try await ElevenLabsClient.synthesize(sentence, config: config)
+            // 24 kHz -> 16 kHz mono 16-bit WAV (what the microphone records).
+            let source = audio.pcm
+            let count = source.count * 2 / 3
+            var resampled = [Int16](repeating: 0, count: count)
+            for i in 0..<count {
+                let position = Double(i) * 1.5
+                let a = Int(position), b = min(a + 1, source.count - 1)
+                let t = position - Double(a)
+                resampled[i] = Int16(Double(source[a]) * (1 - t) + Double(source[b]) * t)
+            }
+            var wav = Data()
+            func put32(_ v: UInt32) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 4)) }
+            func put16(_ v: UInt16) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 2)) }
+            wav.append(contentsOf: Array("RIFF".utf8)); put32(UInt32(36 + count * 2)); wav.append(contentsOf: Array("WAVEfmt ".utf8))
+            put32(16); put16(1); put16(1); put32(16_000); put32(32_000); put16(2); put16(16)
+            wav.append(contentsOf: Array("data".utf8)); put32(UInt32(count * 2))
+            resampled.withUnsafeBufferPointer { wav.append(Data(buffer: $0)) }
+            let started = CACurrentMediaTime()
+            let heard = try await ElevenLabsClient.transcribe(wav, config: config)
+            let cleaned = DictationText.prepare(heard) ?? ""
+            print(String(format: "transcribed in %.1f s", CACurrentMediaTime() - started))
+            print("said:    \(sentence)")
+            print("typed:   \(cleaned)")
+            print(cleaned == sentence ? "exact match" : "differs from what was said (see above)")
+            return cleaned.isEmpty ? 1 : 0
+        } catch { print("failed: \(error)"); return 1 }
+    }
 }

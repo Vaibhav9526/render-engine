@@ -84,6 +84,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let talkKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey | optionKey)
     /// Escape: registered only while a response is active, so it never steals Escape from other apps otherwise.
     private let escapeKey = GlobalHotKey(keyCode: kVK_Escape, modifiers: 0)
+    /// Control+Option+D: hold to dictate, works with no permission (Control+Fn needs Input Monitoring).
+    private let dictateKey = GlobalHotKey(keyCode: kVK_ANSI_D, modifiers: controlKey | optionKey)
+    private var dictating = false
+    private var dictationTask: Task<Void, Never>?
     private var permissionPoll: Timer?
     private var screen: NSScreen?
     private var capture: Task<CapturedDisplay?, Never>?
@@ -129,6 +133,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         talkKey.onPressed = { [weak self] in self?.beginListening(shortcut: true) }
         talkKey.onReleased = { [weak self] in if self?.holdingShortcut == true { self?.endListening() } }
         talkKey.register()
+        hotkey.onDictation = { [weak self] event in
+            switch event { case .pressed: self?.beginDictation(); case .released: self?.endDictation() }
+        }
+        dictateKey.onPressed = { [weak self] in self?.beginDictation() }
+        dictateKey.onReleased = { [weak self] in self?.endDictation() }
+        dictateKey.register()
         escapeKey.onPressed = { [weak self] in self?.dismissResponse() }
         // The bare Control+Option chord needs Input Monitoring. Check again every few seconds so it starts working as soon
         // as it is granted, without a restart.
@@ -333,6 +343,61 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         else { escapeKey.register(); updateNotch(level: 0) }
     }
 
+    // MARK: Dictation
+
+    /// Control+Fn (or Control+Option+D) held: record. On release the speech is transcribed and typed into the focused field.
+    private func beginDictation() {
+        guard !dictating, activity != .listening else { return }
+        refreshPermissions()
+        guard permissionState.microphone else { openOnboarding(); return }
+        guard CredentialCache.shared.config() != nil else { openSettings(); return }
+        clearDrawing(.rub)
+        cancelTurn()
+        caption.hide()
+        screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        do {
+            try microphone.start()
+            dictating = true
+            changeActivity(.listening)
+            sounds.play(.listenStart)
+        } catch {
+            showNotice("The microphone could not start.")
+        }
+    }
+
+    private func endDictation() {
+        guard dictating else { return }
+        dictating = false
+        // Keep recording for a moment: releasing the keys just after the last word must not clip it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.finishDictation() }
+    }
+
+    private func finishDictation() {
+        guard activity == .listening else { return }
+        let audio: Data?
+        do { audio = try microphone.finish() } catch { showNotice("The recording could not be read."); return }
+        sounds.play(.listenEnd)
+        guard let audio, let config = CredentialCache.shared.config() else { changeActivity(.idle); return }
+        changeActivity(.thinking)
+        let id = turnID
+        dictationTask = Task { [weak self] in
+            do {
+                let raw = try await ElevenLabsClient.transcribe(audio, config: config)
+                try Task.checkCancellation()
+                guard let self, self.turnID == id else { return }
+                guard let text = DictationText.prepare(raw) else { self.changeActivity(.idle); return }
+                switch TextInserter.insert(text) {
+                case .typed: self.sounds.play(.done); self.changeActivity(.idle)
+                case .copied: self.showNotice("Copied. Press ⌘V to paste. Allow Accessibility so ORE can type for you.")
+                case .refusedSecureField: self.showNotice("That is a password field, so nothing was typed.")
+                }
+            } catch is CancellationError {
+            } catch {
+                if self?.turnID == id { self?.showNotice("Dictation failed. Try again.") }
+            }
+        }
+    }
+
     /// Clears the drawing with an animation: peel (Escape, like a sticky note) or rub (a new question, like wiping the board).
     private func clearDrawing(_ style: InkOverlayWindow.DismissStyle) {
         guard let ink else { return }
@@ -351,6 +416,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func dismissResponse() {
         microphone.cancel()
         holdingShortcut = false
+        dictating = false
+        dictationTask?.cancel()
         clearDrawing(.peel)
         cancelTurn()
         caption.hide()
