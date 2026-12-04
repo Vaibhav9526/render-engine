@@ -69,6 +69,8 @@ private enum InkDrawing {
     case tag(InkMap, at: InkPoint)
     case text(InkMap, color: SIMD4<Float>?, opacity: Float)
     case label(InkMap, ink: SIMD4<Float>, position: InkPoint?, fallback: InkPoint?, part: Int?, handwritten: Bool)
+    /// Handwritten text with a thin leader: the default 3D label. Placed by LabelLayout, written on by LabelDefaultWriteOn.
+    case note(InkMap, ink: SIMD4<Float>, fallback: InkPoint?, part: Int?, text: String)
 
     var layer: Int {
         switch self {
@@ -76,7 +78,7 @@ private enum InkDrawing {
         case .stroke(_, _, let style, _, _): return style == .multiplySwipe ? 2 : 3
         case .dash: return 3
         case .text: return 4
-        case .label, .tag: return 5
+        case .label, .note, .tag: return 5
         }
     }
 }
@@ -101,6 +103,7 @@ public final class InkRenderer {
     private let inkPipeline: MTLRenderPipelineState
     private let leaderPipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
+    let labelLayouts = LabelLayouts()
     private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
 
     public init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
@@ -196,18 +199,25 @@ public final class InkRenderer {
                     prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing, window))
                 }
             } else if isLabel, let title = mark.text, !title.isEmpty {
-                let handwritten = mark.kind == "label3d" && mark.style == "handwritten"
                 let label = String(title.prefix(60))
-                let text = handwritten ? label : InkLabelChip.text(label, number: mark.number ?? chipIndex + 1)
-                let ink = handwritten ? (InkColor.parse(mark.color) ?? InkColor.dark) : InkLabelChip.fill(mark.color, index: chipIndex)
-                if !handwritten { chipIndex += 1 }
-                let size = handwritten ? min(max(mark.size ?? 22, 8), 48) : 16
-                if let map = try builder.text(text, at: .zero,
-                                              font: handwritten ? InkFonts.handwriting : "Barlow-SemiBold", size: size,
-                                              maxWidth: min(canvas.x - 44, 216)) {
-                    prepared.append((.label(map, ink: ink, position: mark.at.flatMap(Geometry.point),
-                                            fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID,
-                                            handwritten: handwritten), timing, window))
+                if mark.kind != "chip" && mark.style != "chip" {
+                    let size = min(max(mark.size ?? 20, 8), 48)
+                    if let map = try builder.text(label, at: .zero, font: InkFonts.handwriting, size: size,
+                                                  maxWidth: min(canvas.x - 44, 216)) {
+                        prepared.append((.note(map, ink: InkColor.parse(mark.color) ?? InkColor.dark,
+                                               fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID, text: label),
+                                         timing, window))
+                    }
+                } else {
+                    let text = InkLabelChip.text(label, number: mark.number ?? chipIndex + 1)
+                    let ink = InkLabelChip.fill(mark.color, index: chipIndex)
+                    chipIndex += 1
+                    if let map = try builder.text(text, at: .zero, font: "Barlow-SemiBold", size: 16,
+                                                  maxWidth: min(canvas.x - 44, 216)) {
+                        prepared.append((.label(map, ink: ink, position: mark.at.flatMap(Geometry.point),
+                                                fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID,
+                                                handwritten: false), timing, window))
+                    }
                 }
             } else if let stroke = Geometry.stroke(for: mark, index: timing.index),
                       let map = try builder.stroke(stroke, dashed: Geometry.isDashed(mark), on: buffer) {
@@ -256,7 +266,7 @@ public final class InkRenderer {
 
     func drawLayers(_ layers: InkLayers, at time: Double, on encoder: MTLRenderCommandEncoder,
                     backdrop: InkBackdrop, projectedParts: [Int: CGPoint]? = nil,
-                    window: InkWindow? = nil) {
+                    labelInputs: LabelStageInputs? = nil, window: InkWindow? = nil) {
         guard time.isFinite else { return }
         let surface = window?.surface ?? canvasSurface
         let cards = drawings.compactMap { entry -> SIMD4<Float>? in
@@ -264,7 +274,10 @@ public final class InkRenderer {
                   case .paper(let shape, _) = entry.drawing, shape.isCard else { return nil }
             return shape.rect
         }
-        for (drawing, timing, group) in drawings where group == window?.index {
+        let (notes, _) = layers == .cards ? ([:], []) : notePlacements(time: time, group: window?.index, surface: surface,
+                                                                       inputs: labelInputs ?? projectedParts.map(Self.inputs))
+        for (index, entry) in drawings.enumerated() where entry.window == window?.index {
+            let (drawing, timing) = (entry.drawing, entry.timing)
             if layers == .cards && drawing.layer != 0 || layers == .content && drawing.layer == 0 { continue }
             guard time >= timing.start else { continue }
             let progress = timing.duration > 0 ? Float(min(1, (time - timing.start) / timing.duration)) : 1
@@ -305,6 +318,10 @@ public final class InkRenderer {
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
                 color.w *= opacity
                 draw(map, color: color, progress: progress, surface: surface, on: encoder)
+            case .note(let map, let ink, _, _, let text):
+                guard let placed = notes[index] else { continue }
+                drawNote(map, ink: ink, characters: text.count, placed: placed, elapsed: time - timing.start,
+                         surface: surface, on: encoder)
             case .label(let map, let ink, let position, let fallback, let part, let handwritten):
                 let anchor: InkPoint?
                 if let part, let projectedParts {
@@ -384,6 +401,83 @@ public final class InkRenderer {
         draw(map, at: origin + padding * zoom, color: ink, progress: 1, zoom: zoom, surface: surface, on: encoder)
     }
 
+    /// Label inputs from bare projected points (the public encode path): nothing is known to be occluded.
+    static func inputs(_ projected: [Int: CGPoint]) -> LabelStageInputs {
+        LabelStageInputs(anchors: projected.mapValues { LabelAnchor(point: $0, occluded: false) }, silhouette: nil) { _, _ in nil }
+    }
+
+    /// Lays out every default (handwritten) 3D label of one window group for this frame, and returns the headings and other text
+    /// they have to stay clear of.
+    func notePlacements(time: Double, group: Int?, surface: InkSurface,
+                        inputs: LabelStageInputs?, layout: Bool = true) -> ([Int: LabelPlacement], [CGRect]) {
+        var requests: [LabelRequest] = []
+        var fallback: [Int: InkPoint] = [:]
+        var obstacles: [CGRect] = []
+        for (index, entry) in drawings.enumerated() where entry.window == group && time >= entry.timing.start {
+            switch entry.drawing {
+            case .note(let map, _, let anchor, let part, _):
+                requests.append(LabelRequest(key: index, part: part ?? -1, size: InkPoint(map.rect.z, map.rect.w),
+                                             start: entry.timing.start))
+                if let anchor { fallback[index] = anchor }
+            case .text(let map, _, _):
+                obstacles.append(CGRect(x: Double(map.rect.x), y: Double(map.rect.y), width: Double(map.rect.z), height: Double(map.rect.w)))
+            case .paper(let shape, let title?):
+                let isWindow = shape.kind == .window
+                let x = isWindow ? (shape.rect.z - title.rect.z) / 2 : 12
+                obstacles.append(CGRect(x: Double(shape.rect.x + x), y: Double(shape.rect.y + (shape.headerHeight - title.rect.w) / 2),
+                                        width: Double(title.rect.z), height: Double(title.rect.w)))
+            default: break
+            }
+        }
+        guard layout, !requests.isEmpty else { return ([:], obstacles) }
+        let placements = labelLayouts.layout(for: group).update(time: time, requests: requests, inputs: inputs,
+                                                                fallbackAnchors: fallback, bounds: surface.labelBounds,
+                                                                obstacles: obstacles)
+        return (placements, obstacles)
+    }
+
+    /// What the default labels would look like at `time`, without drawing: used by the spin-stability test.
+    public func labelDebug(at time: Double) -> [LabelDebug] {
+        guard time.isFinite else { return [] }
+        let group = stageWindow
+        let surface = windows.first { $0.index == group }?.surface ?? canvasSurface
+        let (placements, _) = notePlacements(time: time, group: group, surface: surface, inputs: stageLabelInputs(at: time))
+        return placements.keys.sorted().compactMap { key -> LabelDebug? in
+            guard let p = placements[key], case .note(_, _, _, let part, let text) = drawings[key].drawing else { return nil }
+            return LabelDebug(text: text, part: part ?? -1, isLeft: p.side == .left, rect: p.rect,
+                              anchor: CGPoint(x: Double(p.anchor.x), y: Double(p.anchor.y)), attach: CGPoint(x: Double(p.attach.x), y: Double(p.attach.y)),
+                              alpha: p.alpha, occluded: p.occluded)
+        }
+    }
+
+    /// Headings and other text the labels avoid at `time`, in canvas points.
+    public func labelObstacles(at time: Double) -> [CGRect] {
+        let group = stageWindow
+        let surface = windows.first { $0.index == group }?.surface ?? canvasSurface
+        return notePlacements(time: time, group: group, surface: surface, inputs: nil, layout: false).1
+    }
+
+    private func drawNote(_ map: InkMap, ink: SIMD4<Float>, characters: Int, placed: LabelPlacement, elapsed: Double, surface: InkSurface,
+                          on encoder: MTLRenderCommandEncoder) {
+        let write = LabelDefaultWriteOn.state(elapsed: elapsed, characters: characters)
+        let leaderProgress = write.leaderProgress
+        let fraction = Float(min(1, write.visibleCharacters / Double(max(1, characters))))
+        let alpha = placed.alpha
+        let anchor = placed.anchor
+        let end = anchor + (placed.attach - anchor) * leaderProgress
+        let lineLo = simd_min(anchor, end) - 5
+        let extent = simd_max(anchor, end) - lineLo + 5
+        var quad = surface.quad(SIMD4(lineLo.x, lineLo.y, extent.x, extent.y), progress: 1)
+        var leader = InkLeaderUniforms(start: anchor, end: end, color: SIMD4(ink.x, ink.y, ink.z, ink.w * alpha))
+        encoder.setRenderPipelineState(leaderPipeline)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&leader, length: MemoryLayout<InkLeaderUniforms>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        draw(map, at: placed.origin, color: SIMD4(ink.x, ink.y, ink.z, ink.w * alpha), progress: fraction,
+             surface: surface, on: encoder)
+    }
+
     private func drawLabel(_ map: InkMap, ink: SIMD4<Float>, requested: InkPoint?, anchor: InkPoint,
                            handwritten: Bool, progress: Float, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
         let padding = handwritten ? InkPoint(2, 1) : InkLabelChip.padding
@@ -415,4 +509,17 @@ public final class InkRenderer {
             draw(map, at: origin + padding, color: SIMD4(1, 1, 1, progress), progress: 1, surface: surface, on: encoder)
         }
     }
+}
+
+
+/// One placed default label, for headless checks.
+public struct LabelDebug {
+    public let text: String
+    public let part: Int
+    public let isLeft: Bool
+    public let rect: CGRect
+    public let anchor: CGPoint
+    public let attach: CGPoint
+    public let alpha: Float
+    public let occluded: Bool
 }

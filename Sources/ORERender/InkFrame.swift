@@ -11,6 +11,7 @@ extension InkRenderer {
         let canvasSize = CGSize(width: Double(canvas.x), height: Double(canvas.y))
         var projections: [Int: CGPoint]?
         var stageLayer: MTLTexture?
+        var labelInputs: LabelStageInputs?
         let activeWindows = windows.compactMap { window -> (InkWindow, Float)? in
             if let answerEnd, time >= answerEnd { return nil }
             let appearance = window.appearance(at: time)
@@ -27,6 +28,7 @@ extension InkRenderer {
             let elapsed = max(0, time - start)
             try stageRenderer.encode(at: elapsed, into: texture, on: buffer)
             stageLayer = texture
+            labelInputs = stageLabelInputs(at: time)
             let pixels = CGSize(width: width, height: height)
             projections = stageRenderer.projectedParts(at: elapsed, canvas: pixels).mapValues { p in
                 CGPoint(x: (stageRect?.minX ?? 0) + p.x * size.width / pixels.width,
@@ -50,7 +52,8 @@ extension InkRenderer {
                     drawBackdrop(stageLayer, rect: stageRect, surface: surface, on: encoder)
                 }
                 drawLayers(.content, at: time, on: encoder, backdrop: backdrop,
-                           projectedParts: hasStage ? projections : nil, window: window)
+                           projectedParts: hasStage ? projections : nil,
+                           labelInputs: hasStage ? labelInputs : nil, window: window)
             }
             encoder.endEncoding()
 
@@ -65,7 +68,8 @@ extension InkRenderer {
         if let stageLayer, stageRect == nil {
             drawLayers(.cards, at: time, on: encoder, backdrop: backdrop)
             drawBackdrop(stageLayer, on: encoder)
-            drawLayers(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections)
+            drawLayers(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections,
+                           labelInputs: labelInputs)
         } else {
             encode(at: time, on: encoder, backdrop: backdrop)
         }

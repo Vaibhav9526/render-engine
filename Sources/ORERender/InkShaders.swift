@@ -95,7 +95,7 @@ enum InkShaders {
         float2 p = quad.rect.xy + in.uv * quad.rect.zw - runner.start;
         float2 d = runner.end - runner.start;
         float t = saturate(dot(p, d) / max(dot(d, d), 1e-5));
-        float edge = min(length(p - d * t) - 0.75, length(p) - 2.4);
+        float edge = min(length(p - d * t) - 0.5, length(p) - 2.4);
         float aa = max(length(fwidth(p)), 0.001);
         float alpha = saturate(0.5 - edge / aa) * runner.color.a;
         float halo = saturate(0.5 - (edge - 0.9) / aa) * 0.58 * runner.color.a;
