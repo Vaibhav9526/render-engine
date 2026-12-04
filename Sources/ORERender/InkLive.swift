@@ -36,7 +36,7 @@ public final class InkLiveCompositor {
         guard time.isFinite, let buffer = ink.commandQueue.makeCommandBuffer() else { return }
         var projections: [Int: CGPoint]?
         var stageTexture: MTLTexture?
-        if let stage, let stageEvent {
+        if let stage, let stageEvent, time >= stageStart {
             let localTime = max(0, time - stageStart)
             // Two stage textures alternate, so the next frame's 3D pass never overwrites one the ink pass is still reading.
             let sheetW = Int(sheet.width) * 2, sheetH = Int(sheet.height) * 2
@@ -150,6 +150,47 @@ public final class InkOverlayWindow {
     }
 
     deinit { link?.invalidate() }
+
+    public enum DismissStyle { case peel, rub }
+
+    /// Clears the drawing with an animation, then hides the window. `peel`: lifts off like a sticky note (Escape). `rub`:
+    /// a quick wipe, like rubbing a board clean (a new question replaces the drawing).
+    public func dismiss(_ style: DismissStyle, completion: @escaping () -> Void) {
+        // Rotate about the bottom-left corner, like a note peeled from its corner.
+        layer.anchorPoint = .zero
+        layer.position = .zero
+        let duration: CFTimeInterval = style == .peel ? 0.5 : 0.32
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in self?.hide(); completion() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1; fade.toValue = 0
+        fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        var animations: [CAAnimation] = [fade]
+        if style == .peel {
+            let lift = CABasicAnimation(keyPath: "transform.rotation.z")
+            lift.fromValue = 0; lift.toValue = 0.24
+            let slide = CABasicAnimation(keyPath: "transform.translation")
+            slide.fromValue = NSValue(size: .zero); slide.toValue = NSValue(size: NSSize(width: 70, height: 90))
+            let shrink = CABasicAnimation(keyPath: "transform.scale")
+            shrink.fromValue = 1; shrink.toValue = 0.97
+            for a in [lift, slide, shrink] { a.duration = duration; a.timingFunction = CAMediaTimingFunction(name: .easeIn); animations.append(a) }
+        } else {
+            let wipe = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            wipe.values = [0, -36, 36, -18, 0]
+            wipe.keyTimes = [0, 0.25, 0.55, 0.8, 1]
+            wipe.duration = duration
+            animations.append(wipe)
+        }
+        let group = CAAnimationGroup()
+        group.animations = animations
+        group.duration = duration
+        group.fillMode = .forwards
+        group.isRemovedOnCompletion = false
+        layer.add(group, forKey: "dismiss")
+        layer.opacity = 0
+        CATransaction.commit()
+    }
 
     public func hide() {
         link?.invalidate()

@@ -1,6 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 import OREScene
+import ORECursor
+import ORERender
 import ORESpatial
 import OREAgent
 import OREVoice
@@ -67,6 +69,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let notch = NotchSurface()
     private let caption = FloatingSurface()
     private var ink: LiveInk?
+    private let companion = CompanionCursor()
+    private let filler = FillerVoice()
     private lazy var spatial = SpatialSession()
     private var spatialHeld = false
     private let settingsWindow = PreferenceWindow(title: "ORE Settings")
@@ -104,6 +108,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         talk.target = self
         menu.addItem(talk)
         talkItem = talk
+        let forget = menu.addItem(withTitle: "Forget our chat", action: #selector(forgetConversation), keyEquivalent: "")
+        forget.target = self
         let preferences = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         preferences.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(openOnboarding), keyEquivalent: "")
@@ -136,6 +142,13 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
         refreshPermissions()
         if !permissionState.canContinue { openOnboarding() }
+        warmUpModel()
+        if let config = CredentialCache.shared.config() { filler.prepare(config: config) }
+    }
+
+    /// Starts the model connection now, so the first question does not pay for process start and handshake.
+    private func warmUpModel() {
+        Task { [agent] in try? await agent.start() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
@@ -144,6 +157,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         cancelTurn()
         microphone.cancel()
     }
+
+    /// Clears the assistant's memory of earlier calls (it is kept on disk so follow-ups work across restarts).
+    @objc private func forgetConversation() { agent.memory.clear() }
 
     @objc private func openSettings() {
         settings.open()
@@ -189,6 +205,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         guard permissionState.canContinue else { openOnboarding(); return }
         guard CredentialCache.shared.config() != nil else { openSettings(); return }
+        clearDrawing(.rub)   // a new question wipes the previous drawing, like rubbing the board
         cancelTurn()
         caption.hide()
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -235,7 +252,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onFinish = { [weak self] in
             guard let self, self.turnID == id else { return }
             self.sounds.play(.done)
-            self.ink?.finish()
+            self.ink?.speechEnded()   // the drawing stays until Escape or the next question
             self.caption.hide()
             self.playback = nil
             self.changeActivity(.idle)
@@ -244,9 +261,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             if self?.turnID == id { self?.showNotice("The voice response could not play.") }
         }
         let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
-        let ink = LiveInk(screen: liveScreen)
+        let ink = LiveInk(screen: liveScreen, companion: companion)
         self.ink = ink
-        reply.onLineStarted = { index, at in ink.lineStarted(index, at: at) }
+        ink.onActivity = { [weak self] kind in
+            self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
+        }
+        reply.onLineStarted = { [weak self] index, at in self?.filler.stop(); ink.lineStarted(index, at: at) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
         answer = Task { [weak self, reply] in
@@ -255,6 +275,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 try Task.checkCancellation()
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
+                self.filler.play()   // an immediate acknowledgement while the model starts
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
                 let spatialQuestion = await spatialTask?.value
@@ -285,9 +306,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if let answer {
             answer.cancel()
             // A successful answer leaves its warm connection available to the next question.
-            if activity == .thinking || activity == .speaking { agent.stop() }
+            if activity == .thinking || activity == .speaking { agent.stop(); warmUpModel() }
         }
         answer = nil
+        filler.stop()
         playback?.stop()
         playback = nil
         ink?.stop()
@@ -299,21 +321,44 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         guard activity != self.activity else { return }
         if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
+        switch activity {
+        case .listening: companion.setActivity(.listening)
+        case .thinking: companion.setActivity(.thinking)
+        case .speaking: companion.setActivity(.speaking)
+        case .idle: companion.setActivity(.idle)
+        }
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
-        if activity == .idle { notch.hide(); escapeKey.unregister() }
+        // Escape stays claimed while a drawing is on screen (it stays until Escape), not only while a response runs.
+        if activity == .idle { notch.hide(); if ink?.isVisible != true { escapeKey.unregister() } }
         else { escapeKey.register(); updateNotch(level: 0) }
     }
 
-    /// Escape: stop listening or speaking, clear the drawing, cursor, captions and notch.
+    /// Clears the drawing with an animation: peel (Escape, like a sticky note) or rub (a new question, like wiping the board).
+    private func clearDrawing(_ style: InkOverlayWindow.DismissStyle) {
+        guard let ink else { return }
+        self.ink = nil
+        if ink.isVisible {
+            ink.dismiss(style)
+            sounds.play(style == .peel ? .stickyPeel : .boardRub)
+        } else {
+            ink.stop()
+        }
+        sounds.setLoop(nil)
+        if activity == .idle { escapeKey.unregister() }
+    }
+
+    /// Escape: stop listening or speaking, peel the drawing off, and clear the cursor, captions and notch.
     private func dismissResponse() {
         microphone.cancel()
         holdingShortcut = false
+        clearDrawing(.peel)
         cancelTurn()
         caption.hide()
         changeActivity(.idle)
     }
 
     private func updateNotch(level: Float) {
+        if activity == .listening { companion.setMicrophone(level) }
         guard let screen = screen ?? NSScreen.main else { return }
         notch.show(activity, level: level, on: screen)
     }
