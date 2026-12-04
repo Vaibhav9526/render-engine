@@ -635,6 +635,7 @@ let command = arguments.first ?? ""
 switch command {
 case "selftest":
     labelTests()
+    framingTests()
     sceneTests()
     voiceTests()
     agentTests()

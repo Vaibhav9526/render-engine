@@ -84,7 +84,7 @@ public enum StageBuilder {
     }
 
     /// Extra sheet width for the label columns beside a model.
-    public static let labelRoom = 1.15
+    public static let labelRoom = 1.3
 
     /// The sheet: aspect follows the object (a tall object gets a tall sheet), at least 420 x 320 points, at most 70% of
     /// the canvas, centred on the model's requested rectangle (or the right of the screen) and kept on the canvas.
@@ -92,7 +92,7 @@ public enum StageBuilder {
         let size = extents(of: parts)
         // The size seen from the default view (a few tenths of a radian off the front, tilted 15 degrees): the width is mostly x with a
         // little of the depth, the height is y with a little of the length and depth tilted into view. Measured against the
-        // renderer's real projection in the self-tests (FramingTests). A wide model gets 15% extra width: its labels stand in columns
+        // renderer's real projection in the self-tests (FramingTests). A wide model gets 30% extra width: its labels stand in columns
         // beside it, not on it.
         let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
         let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
