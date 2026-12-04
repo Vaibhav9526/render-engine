@@ -21,6 +21,8 @@ public struct Mark: Codable, Equatable {
     public var cardID: String?
     public var tool: String?
     public var dash: Bool?
+    /// A capsule is drawn around its rect grown by this many points on every side (default 0).
+    public var pad: Double?
     /// Move the dash pattern after the stroke appears. Rings and marquees animate by default.
     public var animate: Bool?
     public var font: String?

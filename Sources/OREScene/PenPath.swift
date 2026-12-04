@@ -93,6 +93,11 @@ public struct PenPath {
         case "highlight":
             guard let r = rect(mark) else { return nil }
             return Polyline([CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.maxX, y: r.midY)])
+        case "capsule":
+            // The pen goes to the left end of the outline and draws round it.
+            guard let r = rect(mark) else { return nil }
+            let pad = CGFloat(max(mark.pad ?? 0, 0))
+            return Polyline([CGPoint(x: r.minX - pad, y: r.midY)])
         case "rect":
             guard let r = rect(mark) else { return nil }
             return Polyline([CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)])

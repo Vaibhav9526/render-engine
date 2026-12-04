@@ -157,6 +157,7 @@ extension InkScene {
         }
         var adapted = StageBuilder.inkScene(width: width, height: height, beats: beats, lineDurations: durations)
         adapted.answerEnd = answerEnd
+        adapted.busyRects = busyRects
         return adapted
     }
 }

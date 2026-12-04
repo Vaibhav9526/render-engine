@@ -66,7 +66,7 @@ private enum InkDrawing {
     case paper(PaperShape, InkMap?)
     case stroke(InkMap, halo: InkMap?, style: PaperInk, color: SIMD4<Float>?, opacity: Float)
     case dash(InkMap, length: Float, radius: Float, animated: Bool, accent: Bool, color: SIMD4<Float>?)
-    case tag(InkMap, at: InkPoint)
+    case tag(InkMap, at: InkPoint, origin: InkPoint?)
     case text(InkMap, color: SIMD4<Float>?, opacity: Float)
     case label(InkMap, ink: SIMD4<Float>, position: InkPoint?, fallback: InkPoint?, part: Int?, handwritten: Bool)
 
@@ -186,7 +186,17 @@ public final class InkRenderer {
                       let map = try builder.text(String(text.prefix(80)), at: .zero, font: "Barlow-SemiBold",
                                                  size: min(max(mark.size ?? 16, 12), 23),
                                                  maxWidth: min(canvas.x - 28, 232)) {
-                prepared.append((.tag(map, at: at), timing, window))
+                // Keep the tag off real screen text: the best of twelve spots around the target (OCR boxes from the app).
+                var origin: InkPoint?
+                if let busy = scene.busyRects, !busy.isEmpty {
+                    let size = CGSize(width: CGFloat(map.rect.z + 22), height: CGFloat(map.rect.w + 10))
+                    let point = CGPoint(x: CGFloat(at.x), y: CGFloat(at.y))
+                    let target = busy.filter { $0.insetBy(dx: -2, dy: -2).contains(point) }.min { $0.width * $0.height < $1.width * $1.height }
+                        ?? CGRect(x: point.x, y: point.y, width: 0, height: 0)
+                    let spot = TagPlacement.origin(size: size, target: target, busy: busy, canvas: CGSize(width: Double(canvas.x), height: Double(canvas.y)))
+                    origin = InkPoint(Float(spot.x), Float(spot.y))
+                }
+                prepared.append((.tag(map, at: at, origin: origin), timing, window))
             } else if mark.kind == "text", let point = mark.at.flatMap(Geometry.point), let text = mark.text {
                 let font = mark.font == "barlow" ? InkFonts.label : InkFonts.handwriting
                 let size = min(max(mark.size ?? 26, 8), 90)
@@ -214,9 +224,10 @@ public final class InkRenderer {
                 if Geometry.isDashed(mark), let radius = stroke.halfWidths.first {
                     let guide = Geometry.isGuide(mark)
                     let closed = guide || ["ellipse", "circle", "rect"].contains(mark.kind)
-                    let length = closed ? max(12, (stroke.length / 12).rounded() * 12) : stroke.length
+                    // A capsule is a solid line (dash length 0), amber or blue by the same accent rule as the ring.
+                    let length = mark.kind == "capsule" ? 0 : (closed ? max(12, (stroke.length / 12).rounded() * 12) : stroke.length)
                     let color = InkColor.parse(mark.color)
-                    prepared.append((.dash(map, length: length, radius: radius, animated: mark.animate ?? guide,
+                    prepared.append((.dash(map, length: length, radius: radius, animated: mark.animate ?? (guide && mark.kind != "capsule"),
                                            accent: guide, color: color), timing, window))
                     if mark.kind == "arrow", let head = Geometry.arrowhead(for: stroke, width: radius),
                        let tip = try builder.stroke(head, on: buffer) {
@@ -299,8 +310,8 @@ public final class InkRenderer {
                 let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
                 draw(map, color: color, progress: progress, dash: SIMD4(length, phase, radius, accent ? 1 : 0),
                      surface: surface, on: encoder)
-            case .tag(let map, let at):
-                drawTag(map, at: at, elapsed: Float(time - timing.start), surface: surface, on: encoder)
+            case .tag(let map, let at, let origin):
+                drawTag(map, at: at, origin: origin, elapsed: Float(time - timing.start), surface: surface, on: encoder)
             case .text(let map, let explicit, let opacity):
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
                 color.w *= opacity
@@ -365,7 +376,7 @@ public final class InkRenderer {
         }
     }
 
-    private func drawTag(_ map: InkMap, at: InkPoint, elapsed: Float, surface: InkSurface,
+    private func drawTag(_ map: InkMap, at: InkPoint, origin placed: InkPoint?, elapsed: Float, surface: InkSurface,
                          on encoder: MTLRenderCommandEncoder) {
         let progress = 1 - pow(1 - min(1, max(0, elapsed / 0.22)), 3)
         let zoom = 0.81 + 0.19 * progress
@@ -375,7 +386,7 @@ public final class InkRenderer {
         let lo = InkPoint(Float(bounds.minX), Float(bounds.minY)) + 6
         let hi = InkPoint(Float(bounds.maxX), Float(bounds.maxY)) - size - 6
         let requested = at - InkPoint(size.x / 2, size.y + 40)
-        let base = simd_min(simd_max(requested, lo), simd_max(lo, hi))
+        let base = simd_min(simd_max(placed ?? requested, lo), simd_max(lo, hi))
         let origin = base + size * (1 - zoom) / 2
         let chip = PaperShape(chip: SIMD4(origin.x, origin.y, size.x * zoom, size.y * zoom), color: InkColor.guideAmber)
         draw(chip, progress: progress, surface: surface, on: encoder)
