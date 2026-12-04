@@ -143,6 +143,7 @@ public struct BeatStreamParser {
     }
 
     private mutating func append(_ mark: Mark, into events: inout [BeatStreamEvent]) {
+        if mark.kind == "suggest", marks.filter({ $0.kind == "suggest" }).count >= SceneValidator.maxSuggestions { return }
         let index = marks.count
         marks.append(mark)
         events.append(.markReady(beatID: beatID, index: index, mark: mark))

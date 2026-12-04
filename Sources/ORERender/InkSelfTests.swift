@@ -81,6 +81,7 @@ public func inkSelfTests() -> [(String, Bool)] {
         let visible = stage.projectedParts(at: 1, canvas: canvas)
         var chip = Mark(kind: "label3d", text: "Fan", duration: 0.25, advance: 0.25)
         chip.partID = 1
+        chip.style = "chip"
         chip.at = CGPoint(x: 16, y: 10)
         let marked = InkScene(width: 220, height: 144, beats: [Beat(say: "", marks: [chip])], stage: model)
         let labeled = try InkRenderer(scene: marked)
