@@ -654,6 +654,7 @@ case "selftest":
     dictationSessionTests()
     hotKeyTests()
     stageBuilderTests(); generatorTests()
+    assemblyScienceTests()
     sketchSoundTests()
     realModelStageTests()
     parserTests()
