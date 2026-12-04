@@ -10,7 +10,7 @@ public enum AppShellPreview {
 
     public static func write(to directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for activity in [NotchActivity.listening, .thinking, .speaking] {
+        for activity in [NotchActivity.listening, .thinking, .speaking, .dictating] {
             try exportNotch(name: "notch-\(activity.rawValue.lowercased())", to: directory,
                             opening: 1, opacity: 1, from: activity, to: activity, mix: 1, level: 0.84, dotTime: 0.22)
         }

@@ -18,20 +18,33 @@ public final class StageRenderer {
     private let height: Int
     private var sampleTarget: MTLTexture?
 
-    public init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+    public convenience init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+        guard let device, let queue = device.makeCommandQueue() else { throw StageError("Metal is unavailable") }
+        try self.init(scene: scene, queue: queue)
+    }
+
+    init(scene: StageScene, queue: MTLCommandQueue) throws {
         let width = scene.width ?? 800
         let height = scene.height ?? 600
         guard (1...2048).contains(width), (1...2048).contains(height) else {
             throw StageError("3D canvas width and height must be within 1...2048")
         }
-        guard let device, let commandQueue = device.makeCommandQueue() else { throw StageError("Metal is unavailable") }
+        let device = queue.device
         self.device = device
-        self.commandQueue = commandQueue
+        self.commandQueue = queue
         self.width = width
         self.height = height
         stage = try StudioStage(scene: scene, device: device)
         studio = try StudioRenderer(device: device)
-        try studio.prepare(on: commandQueue)
+        try studio.prepare(on: queue)
+    }
+
+    var projectedAspect: CGFloat { stage.projectedAspect }
+
+    /// The posed frame for label anchoring (see LabelAnchors.swift).
+    func labelFrame(at time: Double, canvas: CGSize) -> StudioFrame? {
+        guard time.isFinite, Float(time).isFinite, (1...8192).contains(canvas.width), (1...8192).contains(canvas.height) else { return nil }
+        return stage.frame(at: max(0, Float(time)), viewport: StudioViewport(width: Int(canvas.width), height: Int(canvas.height)))
     }
 
     /// Screen anchors in top-left canvas points, omitting parts that have yet

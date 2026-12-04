@@ -35,9 +35,15 @@ struct SeededRandom {
 enum Geometry {
     static let spacing: Float = 2.0
 
+    static func isGuide(_ mark: Mark) -> Bool { mark.kind == "ring" || mark.kind == "marquee" }
+
+    static func isDashed(_ mark: Mark) -> Bool { isGuide(mark) || mark.dash == true || mark.tool == "dashed" }
+
     /// Build the hand-drawn centreline for a mark, or nil for marks that are not strokes.
     static func stroke(for mark: Mark, index: Int) -> StrokePath? {
-        var size = mark.size.map { Float($0) } ?? (mark.tool == "pencil" ? 1.8 : 4)
+        let dashed = isDashed(mark)
+        let guide = isGuide(mark)
+        var size = mark.size.map { Float($0) } ?? (dashed ? 2.8 : (mark.tool == "pencil" ? 1.8 : 4))
         let wobble: Float = mark.tool == "pencil" ? 0.55 : 0.9
         var rng = SeededRandom(seed: UInt64(index &* 7919 &+ 17))
 
@@ -48,11 +54,13 @@ enum Geometry {
             raw = pts.count == 2 ? bowed(pts[0], pts[1], rng: &rng) : pts
         case "curve":
             raw = catmullRom((mark.points ?? []).prefix(256).compactMap(point))
-        case "circle", "ellipse":
+        case "circle", "ellipse", "ring":
             guard let c = mark.at.flatMap(point) else { return nil }
-            let rx = Float(mark.radiusX ?? mark.radius ?? 40), ry = Float(mark.radiusY ?? mark.radius ?? 40)
+            let radius = mark.radius ?? (mark.kind == "ring" ? 34 : 40)
+            let rx = Float(mark.kind == "ring" ? radius : (mark.radiusX ?? radius))
+            let ry = Float(mark.kind == "ring" ? radius : (mark.radiusY ?? radius))
             guard (0.1...4096).contains(rx), (0.1...4096).contains(ry) else { return nil }
-            raw = ellipse(center: c, rx: rx, ry: ry, rng: &rng)
+            raw = ellipse(center: c, rx: rx, ry: ry, rng: &rng, regular: guide)
         case "highlight":
             guard let (o, w, h) = rectangle(mark) else { return nil }
             let fw = Float(w), fh = Float(h)
@@ -61,15 +69,16 @@ enum Geometry {
                 let t = Float(step) / 12
                 return o + InkPoint(fw * t, fh / 2 - sin(t * .pi) * min(fh * 0.12, 3))
             }
-            size = fh
-        case "rect":
+            if !dashed { size = fh }
+        case "rect", "marquee":
             guard let (o, w, h) = rectangle(mark) else { return nil }
             let x = Float(o.x), y = Float(o.y), fw = Float(w), fh = Float(h)
-            raw = [InkPoint(x, y), InkPoint(x + fw, y), InkPoint(x + fw, y + fh), InkPoint(x, y + fh), InkPoint(x, y - 2)]
+            raw = [InkPoint(x, y), InkPoint(x + fw, y), InkPoint(x + fw, y + fh), InkPoint(x, y + fh), InkPoint(x, guide ? y : y - 2)]
         case "arrow":
             let pts = (mark.points ?? []).prefix(256).compactMap(point)
             guard pts.count >= 2 else { return nil }
-            raw = arrow(pts.count == 2 ? bowed(pts[0], pts[1], rng: &rng) : pts)
+            let shaft = pts.count == 2 ? bowed(pts[0], pts[1], rng: &rng) : pts
+            raw = dashed ? shaft : arrow(shaft)
         default:
             return nil
         }
@@ -77,7 +86,7 @@ enum Geometry {
 
         guard zip(raw, raw.dropFirst()).reduce(Float(0), { $0 + simd_distance($1.0, $1.1) }) <= 32_768 else { return nil }
         var pts = resample(raw)
-        applyWobble(&pts, amplitude: wobble, rng: &rng)
+        if !guide { applyWobble(&pts, amplitude: wobble, rng: &rng) }
 
         var total: Float = 0
         var cumulative = [Float](repeating: 0, count: pts.count)
@@ -90,8 +99,8 @@ enum Geometry {
 
         // Felt-pen model: pressure rises from 0.35 at both ends to 1 along the body, over a ramp of
         // min(30% of the length, 5 stroke widths), with a faint swell so the line is not mechanically even.
-        let taper = mark.kind != "highlight"
-        let base = size / 2
+        let taper = !dashed && mark.kind != "highlight"
+        let base = dashed ? min(size / 2, 3) : size / 2
         let ramp = max(min(0.30 * total, 5 * size), 1e-6)
         let widths = cumulative.map { s -> Float in
             guard taper else { return base }
@@ -150,16 +159,28 @@ enum Geometry {
     }
 
     /// A slightly overshooting loop, the way a pen closes a circle.
-    static func ellipse(center: InkPoint, rx: Float, ry: Float, rng: inout SeededRandom) -> [InkPoint] {
-        let start = rng.next() * 2 * .pi
-        let sweep: Float = 2 * .pi * 1.06
+    static func ellipse(center: InkPoint, rx: Float, ry: Float, rng: inout SeededRandom, regular: Bool = false) -> [InkPoint] {
+        let start = regular ? 0 : rng.next() * 2 * .pi
+        let sweep: Float = 2 * .pi * (regular ? 1 : 1.06)
         let n = max(Int((rx + ry) * 0.9), 32)
         return (0...n).map { i in
             let f = Float(i) / Float(n)
             let a = start + sweep * f
-            let drift = 1 + 0.03 * f
+            let drift = regular ? 1 : 1 + 0.03 * f
             return center + InkPoint(cos(a) * rx * drift, sin(a) * ry * drift)
         }
+    }
+
+    static func arrowhead(for stroke: StrokePath, width: Float) -> StrokePath? {
+        guard let tip = stroke.points.last else { return nil }
+        let index = max(0, stroke.points.count - 6)
+        let direction = tip - stroke.points[index]
+        guard simd_length_squared(direction) > 0.001 else { return nil }
+        let unit = simd_normalize(direction)
+        let normal = InkPoint(-unit.y, unit.x)
+        let corners = tip - unit * 13
+        return StrokePath(points: [corners + normal * 7, tip, corners - normal * 7],
+                          halfWidths: [width * 0.58, width, width * 0.58], along: [0, 0.5, 1], length: 29.5)
     }
 
     static func arrow(_ pts: [InkPoint]) -> [InkPoint] {

@@ -100,6 +100,7 @@ Open **Settings…** in the menu bar to save the key in the Keychain and pick a 
 | `ore snapshot2d` · `snapshot3d` · `snapshot-agent` | Offscreen renders to PNG; `snapshot-agent` takes the model's own JSON Lines |
 | `ore bench-live` | Draws live frames headlessly and reports encode time |
 | `ore notch-preview` · `notch-frames` · `pen-preview` · `spatial-preview` | Renders of the UI pieces |
+| `ore cursor-frames <directory>` | 18 companion cursor frames on synthetic dark and light backdrops |
 | `ore spatial-live` · `spatial-check` | Try hold-and-hover on a real screen |
 
 ## Modules
