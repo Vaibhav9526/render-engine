@@ -15,9 +15,11 @@ public struct TalkChord {
 
 final class PushToTalk {
     private var chord = TalkChord()
+    private var dictation = DictationChord()
     private var local: Any?
     private var global: Any?
     var onEvent: ((TalkChord.Event) -> Void)?
+    var onDictation: ((DictationChord.Event) -> Void)?
 
     func updateMonitoring(globalEnabled: Bool) {
         if local == nil {
@@ -37,6 +39,7 @@ final class PushToTalk {
 
     private func handle(_ event: NSEvent) {
         if let event = chord.update(event.modifierFlags) { onEvent?(event) }
+        if let event = dictation.update(event.modifierFlags) { onDictation?(event) }
     }
 
     deinit {
