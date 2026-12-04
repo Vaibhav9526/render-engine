@@ -63,6 +63,9 @@ public final class RealtimeTranscriber {
         var items = [URLQueryItem(name: "model_id", value: config.modelID), URLQueryItem(name: "audio_format", value: "pcm_16000"),
                      URLQueryItem(name: "commit_strategy", value: "manual")]
         if let language = config.language, !language.isEmpty { items.append(URLQueryItem(name: "language_code", value: language)) }
+        // TODO(dictionary key terms): pass the learned replacement words (DictationDictionary.keyTerms) here if the ElevenLabs
+        // realtime speech-to-text API documents a parameter for them. Not verified, so nothing is sent; the learned words are
+        // applied locally after transcription instead (DictationText.prepare(_:replacing:)).
         components.queryItems = items
         var request = URLRequest(url: components.url!)
         request.setValue(config.apiKey, forHTTPHeaderField: "xi-api-key")
