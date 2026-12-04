@@ -158,7 +158,7 @@ enum MeshFactory {
 
     /// Adds a triangle, swapping two corners if its winding disagrees with the vertex normals.
     /// Zero-area triangles (for example at a lathe pole) are dropped.
-    private static func triangle(_ m: inout MeshData, _ a: UInt32, _ b: UInt32, _ c: UInt32) {
+    static func triangle(_ m: inout MeshData, _ a: UInt32, _ b: UInt32, _ c: UInt32) {
         let v = m.vertices
         func pos(_ i: UInt32) -> SIMD3<Float> { let k = Int(i) * 6; return SIMD3(v[k], v[k + 1], v[k + 2]) }
         func nor(_ i: UInt32) -> SIMD3<Float> { let k = Int(i) * 6; return SIMD3(v[k + 3], v[k + 4], v[k + 5]) }
@@ -209,7 +209,7 @@ enum MeshFactory {
 
     /// Sweeps a circle of `radius` along a centre line. `normals` must be unit and perpendicular to `tangents`.
     /// Open ends get flat caps.
-    private static func sweep(_ m: inout MeshData, centres: [SIMD3<Float>], tangents: [SIMD3<Float>],
+    static func sweep(_ m: inout MeshData, centres: [SIMD3<Float>], tangents: [SIMD3<Float>],
                               normals: [SIMD3<Float>], radius: Float, sides: Int) {
         let stride = UInt32(sides + 1)
         let base = UInt32(m.vertices.count / 6)

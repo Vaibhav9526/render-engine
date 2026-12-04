@@ -50,12 +50,15 @@ public struct StagePart: Codable, Equatable {
     public var metalness: Float?
     public var clearcoat: Float?
     public var opacity: Float?
+    /// Physical parameters (size, radius, profile, copies, cut ...). With none, the part is the legacy unit shape sized by `scale`.
+    public var shape: StageShape?
 
     public init(kind: String, pos: SIMD3<Float>? = nil, scale: SIMD3<Float>? = nil,
                 rot: SIMD3<Float>? = nil, mat: String? = nil, color: String? = nil,
                 roughness: Float? = nil, metalness: Float? = nil, clearcoat: Float? = nil,
                 opacity: Float? = nil, pose: [StagePose]? = nil, parent: Int? = nil,
-                actions: [StagePartAction]? = nil) {
+                actions: [StagePartAction]? = nil, shape: StageShape? = nil) {
+        self.shape = shape
         self.kind = kind
         self.pos = pos
         self.scale = scale

@@ -64,8 +64,10 @@ public struct StagePartMotion: Codable, Equatable {
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
+    /// Physical parameters (r, h, size, profile, around, copies, cut ...), read from the same flat JSON object.
+    public var shape: StageShape?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,6 +86,8 @@ public struct StagePartMotion: Codable, Equatable {
         spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
+        let flat = try? StageShape(from: decoder)
+        shape = ((try? c.decodeIfPresent(StageShape.self, forKey: .shape)) ?? nil) ?? (flat.flatMap { $0.isEmpty ? nil : $0 })
     }
 }
 
