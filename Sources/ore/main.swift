@@ -339,6 +339,8 @@ func spatialTests() {
 func renderTests() {
     for (name, passed) in stageSelfTests() + inkSelfTests() { check(name, passed) }
     windowCardTests()
+    peelTests()
+    guideMarkTests()
 }
 
 @MainActor
@@ -830,6 +832,14 @@ case "bench-live":
                      at, opaque, w * h, 100 * Double(opaque) / Double(w * h), sorted[sorted.count / 2], sorted.last!))
         exit(opaque > 0 ? 0 : 1)
     } catch { print("bench-live failed:", error); exit(1) }
+case "peel-frames":
+    guard arguments.count == 2 else { print("usage: ore peel-frames <directory>"); exit(2) }
+    do {
+        try writePeelFrames(to: URL(fileURLWithPath: arguments[1], isDirectory: true))
+    } catch {
+        FileHandle.standardError.write(Data(("peel-frames: " + error.localizedDescription + "\n").utf8))
+        exit(1)
+    }
 case "snapshot2d":
     guard arguments.count == 5, let time = Double(arguments[2]), time.isFinite else {
         print("Usage: ore snapshot2d <scene.json> <seconds> <output.png> <#rrggbb|transparent|image>")
@@ -846,7 +856,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, peel-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

@@ -15,7 +15,10 @@ struct CompUniforms {
     var color: SIMD4<Float>
     var progress: Float
     var soft: Float = 0.004
-    var pad1: InkPoint = .zero
+    var dashLength: Float = 0
+    var dashPhase: Float = 0
+    var dashRadius: Float = 0
+    var pad1: Float = 0
 }
 
 private struct InkLeaderUniforms {
@@ -62,6 +65,8 @@ struct InkSurface {
 private enum InkDrawing {
     case paper(PaperShape, InkMap?)
     case stroke(InkMap, halo: InkMap?, style: PaperInk, color: SIMD4<Float>?, opacity: Float)
+    case dash(InkMap, length: Float, radius: Float, animated: Bool, accent: Bool, color: SIMD4<Float>?)
+    case tag(InkMap, at: InkPoint)
     case text(InkMap, color: SIMD4<Float>?, opacity: Float)
     case label(InkMap, ink: SIMD4<Float>, position: InkPoint?, fallback: InkPoint?, part: Int?, handwritten: Bool)
 
@@ -69,8 +74,9 @@ private enum InkDrawing {
         switch self {
         case .paper(let paper, _): return paper.isCard ? 0 : 1
         case .stroke(_, _, let style, _, _): return style == .multiplySwipe ? 2 : 3
+        case .dash: return 3
         case .text: return 4
-        case .label: return 5
+        case .label, .tag: return 5
         }
     }
 }
@@ -129,13 +135,14 @@ public final class InkRenderer {
         let library = try device.makeLibrary(source: InkShaders.source + PaperShaders.source, options: nil)
         paper = try PaperPass(device: device, library: library)
 
-        func pipeline(_ vertex: String, _ fragment: String, map: Bool = false) throws -> MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, map: Bool = false, dash: Bool = false) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: fragment)
             let color = d.colorAttachments[0]!
-            color.pixelFormat = map ? .rg16Float : .bgra8Unorm
-            color.isBlendingEnabled = true
+            color.pixelFormat = map || dash ? .rg16Float : .bgra8Unorm
+            if dash { d.depthAttachmentPixelFormat = .depth32Float }
+            color.isBlendingEnabled = !dash
             color.sourceRGBBlendFactor = .one
             color.sourceAlphaBlendFactor = .one
             color.destinationRGBBlendFactor = map ? .one : .oneMinusSourceAlpha
@@ -147,8 +154,13 @@ public final class InkRenderer {
         inkPipeline = try pipeline("comp_vertex", "comp_fragment")
         leaderPipeline = try pipeline("comp_vertex", "ink_leader")
         backgroundPipeline = try pipeline("comp_vertex", "ink_backdrop")
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled = true
+        guard let nearestDepth = device.makeDepthStencilState(descriptor: depth) else { throw InkError("Could not prepare dash maps") }
         let builder = InkTextureBuilder(device: device, pipeline: try pipeline("map_vertex", "map_fragment", map: true),
-                                        canvas: canvas, scale: scale)
+                                        dashPipeline: try pipeline("map_vertex", "dash_map", dash: true),
+                                        nearestDepth: nearestDepth, canvas: canvas, scale: scale)
         var prepared: [(InkDrawing, InkTiming.Placement, Int?)] = []
         var chipIndex = 0
         let cardEntries = layout.windows.map { ($0.card, InkTiming.Placement(index: $0.index, start: $0.start, duration: 0.45)) }
@@ -170,6 +182,11 @@ public final class InkRenderer {
                 let title = try builder.text(shape.title, at: .zero, font: InkFonts.label,
                                              size: isWindow ? 13 : 15, maxWidth: available)
                 prepared.append((.paper(shape, title), timing, window))
+            } else if mark.kind == "tag", let at = mark.at.flatMap(Geometry.point), let text = mark.text,
+                      let map = try builder.text(String(text.prefix(80)), at: .zero, font: "Barlow-SemiBold",
+                                                 size: min(max(mark.size ?? 16, 12), 23),
+                                                 maxWidth: min(canvas.x - 28, 232)) {
+                prepared.append((.tag(map, at: at), timing, window))
             } else if mark.kind == "text", let point = mark.at.flatMap(Geometry.point), let text = mark.text {
                 let font = mark.font == "barlow" ? InkFonts.label : InkFonts.handwriting
                 let size = min(max(mark.size ?? 26, 8), 90)
@@ -193,7 +210,22 @@ public final class InkRenderer {
                                             handwritten: handwritten), timing, window))
                 }
             } else if let stroke = Geometry.stroke(for: mark, index: timing.index),
-                      let map = try builder.stroke(stroke, on: buffer) {
+                      let map = try builder.stroke(stroke, dashed: Geometry.isDashed(mark), on: buffer) {
+                if Geometry.isDashed(mark), let radius = stroke.halfWidths.first {
+                    let guide = Geometry.isGuide(mark)
+                    let closed = guide || ["ellipse", "circle", "rect"].contains(mark.kind)
+                    let length = closed ? max(12, (stroke.length / 12).rounded() * 12) : stroke.length
+                    let color = InkColor.parse(mark.color)
+                    prepared.append((.dash(map, length: length, radius: radius, animated: mark.animate ?? guide,
+                                           accent: guide, color: color), timing, window))
+                    if mark.kind == "arrow", let head = Geometry.arrowhead(for: stroke, width: radius),
+                       let tip = try builder.stroke(head, on: buffer) {
+                        let headTiming = InkTiming.Placement(index: timing.index,
+                            start: timing.start + timing.duration * 0.82, duration: timing.duration * 0.18)
+                        prepared.append((.stroke(tip, halo: nil, style: .plain, color: color, opacity: 1), headTiming, window))
+                    }
+                    continue
+                }
                 let style = PaperInk(mark)
                 let isHighlight = mark.kind == "highlight"
                 var halo: InkMap?
@@ -260,6 +292,15 @@ public final class InkRenderer {
                     draw(halo, color: keyline, progress: progress, surface: surface, on: encoder)
                 }
                 draw(map, color: color, progress: progress, style: renderedStyle, surface: surface, on: encoder)
+            case .dash(let map, let length, let radius, let animated, let accent, let explicit):
+                let ink = adaptive(map.rect, backdrop: backdrop, cards: cards)
+                let color = accent ? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue) : (explicit ?? ink)
+                let elapsed = max(0, time - timing.start)
+                let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
+                draw(map, color: color, progress: progress, dash: SIMD3(length, phase, radius),
+                     surface: surface, on: encoder)
+            case .tag(let map, let at):
+                drawTag(map, at: at, elapsed: Float(time - timing.start), surface: surface, on: encoder)
             case .text(let map, let explicit, let opacity):
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
                 color.w *= opacity
@@ -306,9 +347,12 @@ public final class InkRenderer {
     }
 
     private func draw(_ map: InkMap, at origin: InkPoint? = nil, color: SIMD4<Float>, progress: Float,
-                      style: PaperInk = .plain, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
+                      style: PaperInk = .plain, zoom: Float = 1, dash: SIMD3<Float> = .zero, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
         let at = origin ?? InkPoint(map.rect.x, map.rect.y)
-        var quad = surface.quad(SIMD4(at.x, at.y, map.rect.z, map.rect.w), color: color, progress: progress)
+        var quad = surface.quad(SIMD4(at.x, at.y, map.rect.z * zoom, map.rect.w * zoom), color: color, progress: progress)
+        quad.dashLength = dash.x
+        quad.dashPhase = dash.y
+        quad.dashRadius = dash.z
         if style == .plain {
             encoder.setRenderPipelineState(inkPipeline)
             encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
@@ -318,6 +362,25 @@ public final class InkRenderer {
         } else {
             paper.draw(style, origin: at, texture: map.texture, quad: &quad, encoder: encoder)
         }
+    }
+
+    private func drawTag(_ map: InkMap, at: InkPoint, elapsed: Float, surface: InkSurface,
+                         on encoder: MTLRenderCommandEncoder) {
+        let progress = 1 - pow(1 - min(1, max(0, elapsed / 0.22)), 3)
+        let zoom = 0.81 + 0.19 * progress
+        let padding = InkPoint(11, 5)
+        let size = InkPoint(map.rect.z, map.rect.w) + padding * 2
+        let bounds = surface.labelBounds
+        let lo = InkPoint(Float(bounds.minX), Float(bounds.minY)) + 6
+        let hi = InkPoint(Float(bounds.maxX), Float(bounds.maxY)) - size - 6
+        let requested = at - InkPoint(size.x / 2, size.y + 40)
+        let base = simd_min(simd_max(requested, lo), simd_max(lo, hi))
+        let origin = base + size * (1 - zoom) / 2
+        let chip = PaperShape(chip: SIMD4(origin.x, origin.y, size.x * zoom, size.y * zoom), color: InkColor.guideAmber)
+        draw(chip, progress: progress, surface: surface, on: encoder)
+        var ink = InkColor.dark
+        ink.w = progress
+        draw(map, at: origin + padding * zoom, color: ink, progress: 1, zoom: zoom, surface: surface, on: encoder)
     }
 
     private func drawLabel(_ map: InkMap, ink: SIMD4<Float>, requested: InkPoint?, anchor: InkPoint,

@@ -36,25 +36,12 @@ extension InkRenderer {
         }
         try encodeFrame(at: time, into: target, on: buffer, backdrop: backdrop, color: clear, image: backdropTexture)
 
-        let row = (width * 4 + 255) & ~255
-        guard let pixels = device.makeBuffer(length: row * height, options: .storageModeShared),
-              let blit = buffer.makeBlitCommandEncoder() else { throw InkError("Could not read back ink snapshot") }
-        blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                  sourceSize: MTLSize(width: width, height: height, depth: 1),
-                  to: pixels, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * height)
-        blit.endEncoding()
+        let readback = try InkFrameReadback(copying: target, on: buffer)
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
-
-        let layout = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
-        let bytes = Data(bytes: pixels.contents(), count: row * height)
-        guard let provider = CGDataProvider(data: bytes as CFData),
-              let colors = CGColorSpace(name: CGColorSpace.sRGB),
-              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: row, space: colors, bitmapInfo: layout, provider: provider,
-                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+        let image = try readback.image()
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw InkError("Could not encode ink PNG")
         }
         return png

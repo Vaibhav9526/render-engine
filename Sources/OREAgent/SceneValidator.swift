@@ -8,7 +8,7 @@ struct SceneValidator {
     static let maxBeats = 12
 
     private static let paths: Set<String> = ["line", "underline", "curve", "arrow"]
-    private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot"]
+    private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot", "ring", "tag"]
     private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
     private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
                                                  "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase", "wedge"]
@@ -29,8 +29,8 @@ struct SceneValidator {
             guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
         } else if Self.anchored.contains(kind) {
             guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
-            if kind == "text", text?.isEmpty != false { return nil }
-        } else if ["card", "fill", "stage3d"].contains(kind) {
+            if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
+        } else if ["card", "fill", "stage3d", "marquee"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
             if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
             else { guard rect != nil else { return nil } }
@@ -55,6 +55,9 @@ struct SceneValidator {
         mark.tint = wire.tint
         mark.board = wire.board
         mark.style = wire.style
+        mark.tool = wire.tool
+        mark.dash = wire.dash
+        mark.animate = wire.animate
         mark.cardID = wire.cardID
         mark.stageID = wire.stageID
         mark.partID = wire.partID?.number
@@ -87,6 +90,8 @@ struct SceneValidator {
         case "text": return (0.4 + 0.015 * letters, 0.7 * (0.35 + 0.012 * letters))
         case "point", "dot": return (0.25, 0.06)
         case "card": return (0.45, 0.3)
+        case "ring", "marquee": return (0.38, 0.24)
+        case "tag": return (0.22, 0.15)
         case "stage3d": return (0.35, 0.12)
         case "fill", "highlight": return (0.35, 0.245)
         default:
@@ -230,6 +235,9 @@ private struct WireMark: Decodable {
     let tint: String?
     let board: String?
     let style: String?
+    let tool: String?
+    let dash: Bool?
+    let animate: Bool?
     let cardID: String?
     let stageID: String?
     let partID: FlexibleID?
@@ -240,7 +248,7 @@ private struct WireMark: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, cardID, stageID, partID, parts, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, tool, dash, animate, cardID, stageID, partID, parts, camera, motion, side
     }
 }
 

@@ -14,7 +14,7 @@ public struct SketchActivity {
     private let stage: (start: Double, end: Double)?
 
     public init(scene: InkScene) {
-        let drawn: Set<String> = ["line", "underline", "curve", "arrow", "text", "circle", "ellipse", "rect", "highlight", "fill", "dot"]
+        let drawn: Set<String> = ["line", "underline", "curve", "arrow", "text", "circle", "ellipse", "rect", "highlight", "fill", "dot", "ring", "marquee", "tag"]
         let plan = (try? InkTimeline.plan(scene)) ?? []
         spans = plan.filter { drawn.contains($0.mark.kind) }.map { ($0.placement.start, $0.placement.start + max($0.placement.duration, 0.2)) }
         if let parts = scene.stage?.parts.count, parts > 0 {

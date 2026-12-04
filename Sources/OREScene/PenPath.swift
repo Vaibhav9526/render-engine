@@ -98,7 +98,9 @@ public struct PenPath {
         case "card", "fill", "wash":
             guard let r = rect(mark) else { return nil }
             return Polyline([CGPoint(x: r.midX, y: r.midY)])
-        case "dot":
+        case "marquee":
+            return rect(mark).flatMap { Polyline([CGPoint(x: $0.minX, y: $0.minY)]) }
+        case "dot", "ring", "tag":
             return mark.at.flatMap { Polyline([$0]) }
         case "label3d", "chip":
             return (mark.at ?? mark.anchor).flatMap { Polyline([$0]) }

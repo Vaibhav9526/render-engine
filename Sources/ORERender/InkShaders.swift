@@ -41,7 +41,18 @@ enum InkShaders {
         return float2(mix(s.ta, s.tb, t), 1.0 - cov);
     }
 
-    struct CompU { float4 rect; float2 viewSize; float2 offset; float4 color; float progress; float soft; float2 pad1; };
+    struct DashMapOut { float2 map [[color(0)]]; float distance [[depth(any)]]; };
+
+    fragment DashMapOut dash_map(MapOut in [[stage_in]], constant Seg* segs [[buffer(1)]]) {
+        Seg s = segs[in.seg];
+        float2 ab = s.b - s.a;
+        float t = saturate(dot(in.pt - s.a, ab) / max(dot(ab, ab), 1e-8));
+        float d = distance(in.pt, mix(s.a, s.b, t));
+        if (d >= max(s.wa, s.wb) + 1.5) discard_fragment();
+        return {float2(mix(s.ta, s.tb, t), d), d / 6.0};
+    }
+
+    struct CompU { float4 rect; float2 viewSize; float2 offset; float4 color; float progress; float soft; float dashLength; float dashPhase; float dashRadius; float pad1; };
     struct CompOut { float4 position [[position]]; float2 uv; };
 
     vertex CompOut comp_vertex(uint vid [[vertex_id]], constant CompU& u [[buffer(0)]]) {
@@ -57,8 +68,16 @@ enum InkShaders {
                                   texture2d<float> map [[texture(0)]]) {
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
-        float cov = 1.0 - map.sample(linear, in.uv).g;
+        float field = map.sample(linear, in.uv).g;
         float onset = map.sample(nearest, in.uv).r;
+        float cov = 1.0 - field;
+        if (u.dashLength > 0.0) {
+            float s = onset * u.dashLength - u.dashPhase;
+            float local = abs(fract((s + 2.5) / 12.0) * 12.0 - 6.0);
+            float cap = max(0.0, local - (3.5 - u.dashRadius));
+            float edge = length(float2(field, cap)) - u.dashRadius;
+            cov = saturate(0.5 - edge / max(fwidth(in.uv.x) * u.rect.z, 0.25));
+        }
         float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
         float alpha = cov * shown * u.color.a;
         return float4(u.color.rgb * alpha, alpha);

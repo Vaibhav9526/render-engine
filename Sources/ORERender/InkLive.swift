@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import Metal
 import QuartzCore
 import OREScene
@@ -24,6 +25,19 @@ public final class InkLiveCompositor {
         if let drawable { buffer.present(drawable) }
         buffer.commit()
     }
+    var commandQueue: MTLCommandQueue { ink.commandQueue }
+
+    func capture(at time: Double, scale: Int) throws -> (MTLCommandBuffer, InkFrameReadback) {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: Int(canvas.width) * scale, height: Int(canvas.height) * scale, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let buffer = commandQueue.makeCommandBuffer() else { throw InkError("Could not snapshot the overlay") }
+        try ink.encodeFrame(at: time, into: texture, on: buffer, backdrop: backdrop)
+        return (buffer, try InkFrameReadback(copying: texture, on: buffer))
+    }
+
 }
 
 /// A transparent, click-through window over one display that shows a live ink scene. The caller supplies the scene clock
@@ -35,6 +49,10 @@ public final class InkOverlayWindow {
     private var link: CADisplayLink?
     private var view: NSView?
     private var clock: () -> Double = { 0 }
+    private var presentedTime: Double?
+    private var pendingDismissal: UUID?
+    private var dismissalCompletions: [() -> Void] = []
+    private var animation: (effect: InkDismissal, style: DismissStyle, start: CFTimeInterval)?
     public private(set) var lastError: String?
     public var frameCount = 0
 
@@ -60,9 +78,30 @@ public final class InkOverlayWindow {
     }
 
     @objc private func tick() {
-        guard let compositor, let drawable = layer.nextDrawable() else { return }
-        do { try compositor.draw(at: clock(), into: drawable.texture, presenting: drawable); frameCount += 1 }
-        catch { lastError = "\(error)" }
+        if let animation {
+            let duration = animation.style == .peel ? 0.70 : 0.32
+            let progress = (CACurrentMediaTime() - animation.start) / duration
+            if progress >= 1 { hide(); return }
+            guard let drawable = layer.nextDrawable(), let buffer = compositor?.commandQueue.makeCommandBuffer()
+            else { return }
+            let texture = drawable.texture
+            let image = animation.effect.frame(progress, style: animation.style).transformed(by: CGAffineTransform(
+                scaleX: Double(texture.width) / animation.effect.extent.width,
+                y: Double(texture.height) / animation.effect.extent.height))
+            animation.effect.context.render(image, to: texture, commandBuffer: buffer,
+                bounds: CGRect(x: 0, y: 0, width: texture.width, height: texture.height),
+                colorSpace: InkFrameReadback.colors)
+            buffer.present(drawable)
+            buffer.commit()
+            return
+        }
+        guard pendingDismissal == nil, let compositor, let drawable = layer.nextDrawable() else { return }
+        do {
+            let time = clock()
+            try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
+            presentedTime = time
+            frameCount += 1
+        } catch { lastError = "\(error)" }
     }
 
     /// Show the window and start drawing; `clock` returns the current time on the scene's time axis.
@@ -80,7 +119,8 @@ public final class InkOverlayWindow {
 
     /// Replace the scene (new beats arrived). Keeps drawing the old one until the new one is built.
     public func setScene(_ scene: InkScene) throws {
-        let next = try InkLiveCompositor(scene: scene, scale: 2)
+        let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: dark ? 0.15 : 0.9)
         layer.device = next.device
         compositor = next
     }
@@ -89,43 +129,37 @@ public final class InkOverlayWindow {
 
     public enum DismissStyle { case peel, rub }
 
-    /// Clears the drawing with an animation, then hides the window. `peel`: lifts off like a sticky note (Escape). `rub`:
-    /// a quick wipe, like rubbing a board clean (a new question replaces the drawing).
+    /// Freezes the current drawing and drives the peel or wipe in this same click-through window.
     public func dismiss(_ style: DismissStyle, completion: @escaping () -> Void) {
-        // Rotate about the bottom-left corner, like a note peeled from its corner.
-        layer.anchorPoint = .zero
-        layer.position = .zero
-        let duration: CFTimeInterval = style == .peel ? 0.5 : 0.32
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in self?.hide(); completion() }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1; fade.toValue = 0
-        fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        var animations: [CAAnimation] = [fade]
-        if style == .peel {
-            let lift = CABasicAnimation(keyPath: "transform.rotation.z")
-            lift.fromValue = 0; lift.toValue = 0.24
-            let slide = CABasicAnimation(keyPath: "transform.translation")
-            slide.fromValue = NSValue(size: .zero); slide.toValue = NSValue(size: NSSize(width: 70, height: 90))
-            let shrink = CABasicAnimation(keyPath: "transform.scale")
-            shrink.fromValue = 1; shrink.toValue = 0.97
-            for a in [lift, slide, shrink] { a.duration = duration; a.timingFunction = CAMediaTimingFunction(name: .easeIn); animations.append(a) }
-        } else {
-            let wipe = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            wipe.values = [0, -36, 36, -18, 0]
-            wipe.keyTimes = [0, 0.25, 0.55, 0.8, 1]
-            wipe.duration = duration
-            animations.append(wipe)
+        dismissalCompletions.append(completion)
+        guard pendingDismissal == nil else { return }
+        guard let compositor, window.isVisible, let time = presentedTime else { hide(); return }
+        let token = UUID()
+        pendingDismissal = token
+        do {
+            let (buffer, frame) = try compositor.capture(at: time, scale: 2)
+            let device = compositor.device
+            buffer.addCompletedHandler { [weak self] buffer in
+                let result = Result { () throws -> InkDismissal in
+                    if let error = buffer.error { throw error }
+                    return try InkDismissal(readback: frame, device: device)
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.pendingDismissal == token else { return }
+                    switch result {
+                    case .success(let effect):
+                        self.animation = (effect, style, CACurrentMediaTime())
+                    case .failure(let error):
+                        self.lastError = error.localizedDescription
+                        self.hide()
+                    }
+                }
+            }
+            buffer.commit()
+        } catch {
+            lastError = error.localizedDescription
+            hide()
         }
-        let group = CAAnimationGroup()
-        group.animations = animations
-        group.duration = duration
-        group.fillMode = .forwards
-        group.isRemovedOnCompletion = false
-        layer.add(group, forKey: "dismiss")
-        layer.opacity = 0
-        CATransaction.commit()
     }
 
     public func hide() {
@@ -133,5 +167,11 @@ public final class InkOverlayWindow {
         link = nil
         window.orderOut(nil)
         compositor = nil
+        presentedTime = nil
+        pendingDismissal = nil
+        animation = nil
+        let completions = dismissalCompletions
+        dismissalCompletions.removeAll()
+        completions.forEach { $0() }
     }
 }

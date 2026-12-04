@@ -20,6 +20,9 @@ public struct Mark: Codable, Equatable {
     public var style: String?
     public var cardID: String?
     public var tool: String?
+    public var dash: Bool?
+    /// Move the dash pattern after the stroke appears. Rings and marquees animate by default.
+    public var animate: Bool?
     public var font: String?
     public var alpha: Double?
     public var halo: Bool?

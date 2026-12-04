@@ -4,6 +4,8 @@ import simd
 enum InkColor {
     static let dark = SIMD4<Float>(0.10, 0.11, 0.14, 1)
     static let light = SIMD4<Float>(0.97, 0.95, 0.91, 1)
+    static let guideAmber = parse("#E8A33A")!
+    static let guideBlue = parse("#2F6BFF")!
 
     static func parse(_ source: String?) -> SIMD4<Float>? {
         guard let source, source.first == "#", [7, 9].contains(source.count),
