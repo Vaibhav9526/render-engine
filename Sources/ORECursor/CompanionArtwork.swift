@@ -17,7 +17,7 @@ enum CompanionArtwork {
         context.setAlpha(frame.opacity * (1 - frame.listening))
         let grey = PenCursorStyle.ghostColor
         triangle(ghost, size: PenCursorStyle.size * PenCursorStyle.ghostScale,
-                 fill: CGColor(red: grey.r, green: grey.g, blue: grey.b, alpha: PenCursorStyle.ghostOpacity + 0.19))
+                 fill: CGColor(red: grey.r, green: grey.g, blue: grey.b, alpha: frame.ghostOpacity))
         triangle(tip, size: PenCursorStyle.size * frame.scale, fill: accent)
 
         context.setFillColor(accent)

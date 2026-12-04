@@ -11,7 +11,10 @@ func companionCursorTests() {
     }
 
     check("the companion is hidden at launch", frame(0, .idle) == nil)
-    check("the companion appears down-right of the unchanged pointer", frame(0.1)?.position == follow)
+    let resting = frame(0.1)
+    check("the companion appears down-right of the unchanged pointer", resting?.position == follow)
+    check("the ghost has zero offset and zero opacity at rest",
+          resting.map { $0.position == $0.ghost && $0.ghostOpacity == 0 } == true)
     let moved = CGPoint(x: 95, y: 140)
     let tracking = frame(0.116, mouse: moved)?.position.x ?? 0
     check("the companion follows with a damped lag", tracking > follow.x && tracking < moved.x + 16)
@@ -27,8 +30,17 @@ func companionCursorTests() {
     let start = frame(0.4, target: target)
     check("a distant drawing beat starts an outbound flight",
           motion.phase == .outbound && motion.beat == 3 && (start?.position.x ?? 0) < entry.x)
+    let previous = frame(0.62, target: target)
     let mid = frame(0.7, target: target)
     check("the outbound cursor climbs and grows before reaching the ink", (mid?.position.y ?? 0) > entry.y && (mid?.scale ?? 0) > 1.2)
+    if let mid, let previous {
+        let travel = CGPoint(x: mid.position.x - previous.position.x, y: mid.position.y - previous.position.y)
+        let behind = CGPoint(x: mid.ghost.x - mid.position.x, y: mid.ghost.y - mid.position.y)
+        check("the in-flight ghost replays the path behind the triangle, with speed-limited opacity",
+              travel.x * behind.x + travel.y * behind.y < 0 && mid.ghostOpacity > 0.1 && mid.ghostOpacity <= 0.35)
+    } else {
+        check("the in-flight ghost has motion samples", false)
+    }
     let land = frame(1.02, target: target)
     check("the outbound cursor lands exactly at the first ink point", motion.phase == .drawing && land?.position == entry)
     let pen = CGPoint(x: 500, y: 112)

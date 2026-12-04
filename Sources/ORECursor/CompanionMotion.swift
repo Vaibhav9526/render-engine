@@ -30,6 +30,7 @@ public struct CompanionMotion {
     public struct Frame {
         public let position: CGPoint
         public let ghost: CGPoint
+        public let ghostOpacity: CGFloat
         public let scale: CGFloat
         public let opacity: CGFloat
         public let listening: CGFloat
@@ -51,7 +52,7 @@ public struct CompanionMotion {
     private var idleSince: TimeInterval?
     private var wasActive = false
     private var position = CGPoint.zero
-    private var trail: [(TimeInterval, CGPoint)] = []
+    private var trail = PenTrail()
     private var flight: GuideFlight?
     private var departure: TimeInterval = 0
     private var mouseAnchor = CGPoint.zero
@@ -125,24 +126,8 @@ public struct CompanionMotion {
         thinking.step(toward: CGPoint(x: quietGlyph && activity == .thinking ? 1 : 0, y: 0), elapsed: dt)
         let input = microphone.isFinite ? CGFloat(min(max(microphone, 0), 1)) : 0
         level += (input - level) * (1 - exp(-26 * dt))
-        trail.append((now, position))
-        let ghostTime = now - PenCursorStyle.ghostLag
-        while trail.count > 2, trail[1].0 <= ghostTime { trail.removeFirst() }
-        var ghost = position
-        if let first = trail.first {
-            ghost = first.1
-            if trail.count > 1 {
-                let next = trail[1]
-                let fraction = min(1, max(0, (ghostTime - first.0) / max(0.001, next.0 - first.0)))
-                ghost.x += (next.1.x - ghost.x) * fraction
-                ghost.y += (next.1.y - ghost.y) * fraction
-            }
-        }
-        let ghostDX = ghost.x - 7 - position.x
-        let ghostDY = ghost.y - 5 - position.y
-        let ghostScale = min(1, 23 / max(1, hypot(ghostDX, ghostDY)))
-        let trailingGhost = CGPoint(x: position.x + ghostDX * ghostScale, y: position.y + ghostDY * ghostScale)
-        return Frame(position: position, ghost: trailingGhost,
+        trail.record(position, at: now)
+        return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: trail.opacity,
                      scale: scale, opacity: min(1, max(0, (Self.linger - quiet) / 0.24)),
                      listening: listening.position.x, thinking: thinking.position.x, level: level, time: now)
     }

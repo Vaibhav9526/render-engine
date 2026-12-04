@@ -7,7 +7,7 @@ public enum CompanionPreview {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let samples: [Int: String] = [
             12: "listening-low", 29: "listening-high", 39: "thinking-crossfade",
-            50: "thinking-first", 60: "thinking-later", 77: "speaking-follow",
+            50: "thinking-first", 60: "thinking-later", 89: "speaking-at-rest",
             90: "flight-start", 98: "flight-rise", 108: "flight-apex", 119: "flight-fall", 127: "land",
             139: "drawing", 154: "drawing-end", 164: "return-rise", 177: "return-fall",
             203: "idle-linger", 299: "idle-fade", 305: "hidden",

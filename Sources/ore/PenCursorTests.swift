@@ -68,11 +68,14 @@ func penCursorTests() {
     for i in 1...20 { chase.step(toward: CGPoint(x: Double(i) * 10, y: 0), elapsed: 1.0 / 60) }
     check("the ghost trails behind the triangle while it moves", chase.ghost.x < chase.position.x - 1)
     for _ in 0..<60 { chase.step(toward: CGPoint(x: 200, y: 0), elapsed: 1.0 / 60) }
-    check("the ghost catches up once the pen rests", abs(chase.ghost.x - chase.position.x) < 0.5)
+    check("the ghost fully merges and disappears once the pen rests", chase.ghost == chase.position && chase.ghostOpacity == 0)
     var lagged = PenFollower(at: .zero)
-    for _ in 0..<30 { lagged.step(toward: CGPoint(x: 1000, y: 0), elapsed: 1.0 / 60) }
-    let history = lagged.position.x
-    check("the ghost is roughly 80 ms behind the triangle's own path", lagged.ghost.x > 0 && lagged.ghost.x < history)
+    let positions = (1...30).map { index in
+        lagged.step(toward: CGPoint(x: index * 10, y: 0), elapsed: 1.0 / 60)
+        return lagged.position.x
+    }
+    let expectedGhost = positions[24] + 0.2 * (positions[25] - positions[24])
+    check("the moving ghost samples the triangle's own path 80 ms ago", abs(lagged.ghost.x - expectedGhost) < 0.01)
     var huge = PenFollower(at: .zero)
     huge.step(toward: CGPoint(x: 100, y: 0), elapsed: 5)
     check("a stalled frame does not fling the cursor past the target", huge.position.x <= 100.0001 && huge.position.x > 0)
