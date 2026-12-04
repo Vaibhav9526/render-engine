@@ -629,6 +629,7 @@ func hotKeyTests() {
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
+    labelTests()
     sceneTests()
     voiceTests()
     agentTests()
