@@ -1,0 +1,134 @@
+import AppKit
+import Foundation
+import OREAgent
+import OREScene
+
+/// A provider that answers from a canned string, in chunks, with no network.
+@MainActor
+final class FakeProvider: AgentProvider {
+    var chunks: [String]
+    var failure: Error?
+    private(set) var asked = 0
+    private(set) var lastAttachments: [URL] = []
+    init(chunks: [String], failure: Error? = nil) { self.chunks = chunks; self.failure = failure }
+    func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
+             onText: @escaping (String) -> Void) async throws {
+        asked += 1
+        lastAttachments = attachments
+        for chunk in chunks { onText(chunk) }
+        if let failure { throw failure }
+    }
+}
+
+/// Runs an async block to completion from the synchronous selftest.
+@MainActor
+func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
+    var result: T?
+    var done = false
+    Task { @MainActor in result = await body(); done = true }
+    let deadline = Date().addingTimeInterval(60)
+    while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    return result
+}
+
+@MainActor
+func providerTests() {
+    // Selection by environment.
+    check("ORE_PROVIDER defaults to codex", AgentProviders.kind([:]) == .codex)
+    check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)
+    check("ORE_PROVIDER is case-insensitive and unknown values fall back to codex",
+          AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .codex)
+    check("the factory builds the Codex app-server by default",
+          AgentProviders.make(environment: [:]) is CodexAppServer)
+    check("the factory builds the opencode provider on request",
+          AgentProviders.make(environment: ["ORE_PROVIDER": "opencode"]) is OpenCodeProvider)
+    check("opencode model defaults to deepseek-v4.1-flash-free and qualifies bare names",
+          OpenCodeConfig.fromEnvironment([:]).qualifiedModel == "opencode/deepseek-v4.1-flash-free"
+          && OpenCodeConfig.fromEnvironment(["ORE_OPENCODE_MODEL": "hy4-flash-free"]).qualifiedModel == "opencode/hy4-flash-free"
+          && OpenCodeConfig.fromEnvironment(["ORE_OPENCODE_MODEL": "opencode/x"]).qualifiedModel == "opencode/x")
+    check("opencode arguments use run --format json -m and the message last",
+          OpenCodeProvider.arguments(model: "opencode/m", message: "hi") == ["run", "--format", "json", "-m", "opencode/m", "hi"])
+    let env = OpenCodeProvider.environment(from: ["PATH": "/bin", "HOME": "/h", "ELEVENLABS_API_KEY": "secret", "OPENAI_API_KEY": "secret"])
+    check("opencode child gets only PATH and HOME", env == ["PATH": "/bin", "HOME": "/h"])
+
+    // opencode JSON events.
+    let sample = """
+    {"type":"step_start","timestamp":1,"part":{"type":"step-start"}}
+    not json at all
+    {"type":"text","timestamp":2,"part":{"type":"text","text":"{\\"say\\":\\"Hello.\\",\\"marks\\":[]}\\n"}}
+    {"type":"step_finish","timestamp":3,"part":{"type":"step-finish"}}
+    """
+    let parsed = OpenCodeEvents.parse(sample)
+    check("opencode events: the text event is extracted, junk lines skipped",
+          parsed.text == "{\"say\":\"Hello.\",\"marks\":[]}\n" && parsed.events == 3 && parsed.error == nil)
+    check("opencode events: an error event is reported",
+          OpenCodeEvents.parse(#"{"type":"error","error":{"name":"APIError","data":{"message":"quota"}}}"#).error == "quota")
+    check("opencode events: top-level text field is accepted",
+          OpenCodeEvents.parse(#"{"type":"text","text":"abc"}"#).text == "abc")
+    check("opencode events: empty output has no text", OpenCodeEvents.parse("").text.isEmpty)
+
+    // A fake provider drives CodexAgent end to end, with no network and no memory file.
+    let line = #"{"say":"A lever turns about a pivot.","marks":[{"do":"text","at":[100,100],"text":"pivot"}]}"# + "\n"
+    let fake = FakeProvider(chunks: [String(line.prefix(30)), String(line.dropFirst(30))])
+    let agent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: fake)
+    var events: [BeatStreamEvent] = []
+    let ok: Bool? = runBlocking {
+        do {
+            try await agent.answer("how does a lever work", canvas: CGSize(width: 800, height: 600), screenshots: [], onEvent: { events.append($0) })
+            return true
+        } catch { return false }
+    }
+    check("CodexAgent streams a fake provider's chunks through the parser",
+          ok == true && fake.asked == 1 && events.contains { if case .beatDone = $0 { return true }; return false })
+    let failing = FakeProvider(chunks: [], failure: CodexServerError.timeout("test"))
+    let failAgent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: failing)
+    let threw: Bool? = runBlocking {
+        do { try await failAgent.answer("x", canvas: CGSize(width: 800, height: 600), onEvent: { _ in }); return false } catch { return true }
+    }
+    check("a failing provider surfaces its error", threw == true)
+
+    bakeoffTests()
+}
+
+@MainActor
+func bakeoffTests() {
+    let jet = BakeoffPrompt(id: "jet", text: "jet engine in 3D")
+    let talk = BakeoffPrompt(id: "talk", text: "why is the sky blue", talkOnly: true)
+    let stage = #"{"say":"Here is a small engine.","marks":[{"do":"card","rect":[300,90,840,620],"text":"engine","board":"dot"},{"do":"stage3d","stageID":"e","rect":[320,130,800,540],"camera":{"orbit":0},"parts":[{"kind":"cyl","id":"shaft","axis":"x","pos":[0,0,0],"r":0.2,"h":3,"mat":"chrome"},{"kind":"box","id":"block","pos":[0,0,0],"size":[1,1,1],"bevel":0.03,"mat":"iron"}]}]}"#
+        + "\n" + #"{"say":"The shaft carries the spin.","marks":[{"do":"label3d","stageID":"e","partName":"shaft","text":"shaft"}]}"# + "\n"
+    let good = Bakeoff.analyze(raw: .init(text: stage, error: nil, wall: 12, firstText: 12), prompt: jet, render: false)
+    check("bakeoff: beats, parts, labels, kinds and stage are computed from canned output",
+          good.error == nil && good.beats == 2 && good.stageParts == 2 && good.labels == 1 && good.hasStage
+          && good.jsonLines == 2 && good.nonEmptyLines == 2 && good.kinds == ["card", "label3d", "stage3d"])
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ore-bakeoff-test-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let png = dir.appendingPathComponent("a.png")
+    let rendered = Bakeoff.analyze(raw: .init(text: stage, error: nil, wall: 1, firstText: nil), prompt: jet, render: true, pngPath: png)
+    check("bakeoff: the canned 3D answer renders a non-blank PNG (or reports why not)",
+          rendered.renderedNonBlank && FileManager.default.fileExists(atPath: png.path))
+    let spoken = #"{"say":"Because air scatters blue light most.","marks":[]}"# + "\n"
+    let talkOK = Bakeoff.analyze(raw: .init(text: spoken, error: nil, wall: 2, firstText: 2), prompt: talk, render: false)
+    check("bakeoff: a talk answer with no marks is clean", talkOK.talkClean == true && talkOK.beats == 1 && talkOK.marks == 0)
+    let talkBad = Bakeoff.analyze(raw: .init(text: stage, error: nil, wall: 2, firstText: 2), prompt: talk, render: false)
+    check("bakeoff: a talk answer with marks is flagged", talkBad.talkClean == false)
+    let broken = Bakeoff.analyze(raw: .init(text: "I think a jet engine is...\n{oops", error: nil, wall: 3, firstText: 3), prompt: jet, render: false)
+    check("bakeoff: prose and broken JSON give zero beats and no crash", broken.beats == 0 && broken.jsonLines == 0 && !broken.hasStage)
+    let failed = Bakeoff.analyze(raw: .init(text: nil, error: "usage limit", wall: 0.5, firstText: nil), prompt: jet, render: true)
+    check("bakeoff: a provider error is recorded", failed.error == "usage limit" && failed.beats == 0)
+    check("bakeoff: the built-in set has 7 3D/card prompts and 2 talk prompts",
+          Bakeoff.builtinPrompts.count == 9 && Bakeoff.builtinPrompts.filter(\.talkOnly).count == 2)
+
+    // Whole run with a canned collector: report and contact sheet are written, a failing model is recorded.
+    let rows: [Bakeoff.Row]?? = runBlocking {
+        try? await Bakeoff.run(models: ["fake/good", "fake/down"], prompts: [jet, talk], runs: 1, out: dir) { model, prompt in
+            if model == "fake/down" { return Bakeoff.Raw(text: nil, error: "usage limit reached", wall: 0.2, firstText: nil) }
+            return Bakeoff.Raw(text: prompt.talkOnly ? spoken : stage, error: nil, wall: 5, firstText: 5)
+        }
+    }
+    let report = (try? String(contentsOf: dir.appendingPathComponent("report.md"), encoding: .utf8)) ?? ""
+    let sheet = (try? Data(contentsOf: dir.appendingPathComponent("contact-sheet.png"))).flatMap { NSBitmapImageRep(data: $0) }
+    check("bakeoff: report.md has a table row per run and the error text",
+          (rows ?? nil)?.count == 4 && report.contains("| fake/good | jet |") && report.contains("usage limit reached") && report.contains("## Per model"))
+    check("bakeoff: contact-sheet.png is written and has size", (sheet?.pixelsWide ?? 0) > 400 && (sheet?.pixelsHigh ?? 0) > 400)
+    try? FileManager.default.removeItem(at: dir)
+}

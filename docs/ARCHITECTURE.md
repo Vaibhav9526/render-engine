@@ -25,3 +25,17 @@ reading it, and only with a test or a render that shows it works.
 - Cursor: branch `feat/guiding-cursor` (ORECursor)
 - Voice, scene and timeline: OREScene + OREVoice
 - Render (ink, paper, 3D): ORERender, from the REA specs by the judge session
+
+## 3D stage: part bounds, framing and the cutaway sway
+- **Bounds come from the real meshes.** Parts are generated at their final size (`StageGenerators`), so nothing may assume a unit mesh times `scale`.
+  `MeshIndex` (ORERender) keeps each generated mesh's bounds, outline points, surface samples and a chunked triangle index. Label occlusion
+  (`LabelAnchors`) is a ray test against those triangles, so hollow shells, rings, lathe profiles, blade rows and copies are what they really are.
+  The silhouette used for label columns (`LabelSilhouette`) uses the same outline points.
+- **Sheet sizing.** `StageRepair.approximateBounds` (OREScene, no Metal) predicts the generators' bounds; `StageBuilder.extents` uses it, and
+  the self-tests check it against the real meshes. `sheetRect` adds `labelRoom` (30 percent) to a wide model's width for its label columns.
+- **Camera fit.** `StageFraming` fits the visible extents at the current yaw (not the bounding cylinder of a whole turn), centred, so a long thin
+  model fills its sheet. The fit is tabulated over every yaw the camera reaches and eased: offsets are blurred, distance is max-filtered then blurred,
+  so it never drops below what a yaw needs (nothing clips) and does not pump.
+- **Cutaways.** When any part has `cut` and the model gives no `camera.orbit`, the turntable is replaced by a slow sway of plus or minus 35 degrees
+  (24 s period) around the cut side (found from the mesh: opposite the surviving material). `camera.orbit` of 0 holds that cut-facing view; a nonzero
+  orbit turns the full way as asked. Models with no `cut` still turn the whole way round by default.
