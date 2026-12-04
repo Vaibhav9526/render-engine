@@ -41,6 +41,12 @@ public final class StageRenderer {
 
     var projectedAspect: CGFloat { stage.projectedAspect }
 
+    /// The posed frame for label anchoring (see LabelAnchors.swift).
+    func labelFrame(at time: Double, canvas: CGSize) -> StudioFrame? {
+        guard time.isFinite, Float(time).isFinite, (1...8192).contains(canvas.width), (1...8192).contains(canvas.height) else { return nil }
+        return stage.frame(at: max(0, Float(time)), viewport: StudioViewport(width: Int(canvas.width), height: Int(canvas.height)))
+    }
+
     /// Screen anchors in top-left canvas points, omitting parts that have yet
     /// to appear. IDs are one-based indices in the source stage.
     public func projectedParts(at time: Double, canvas: CGSize) -> [Int: CGPoint] {
