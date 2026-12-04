@@ -26,7 +26,7 @@ enum CompanionArtwork {
             let envelope = 1 - 0.18 * CGFloat(abs(index))
             let pulse = 0.8 + 0.2 * sin(frame.time * 18 + Double(index) * 1.35)
             let height = 3.5 + envelope * frame.level * pulse * 12
-            let rect = CGRect(x: tip.x + CGFloat(index) * 4 - 1.1, y: tip.y - height / 2, width: 2.2, height: height)
+            let rect = CGRect(x: tip.x + 3 + CGFloat(index) * 4 - 1.1, y: tip.y - height / 2, width: 2.2, height: height)
             context.addPath(CGPath(roundedRect: rect, cornerWidth: 1.1, cornerHeight: 1.1, transform: nil))
             context.fillPath()
         }

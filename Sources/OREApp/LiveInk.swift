@@ -18,6 +18,7 @@ final class LiveInk {
     private let companion: CompanionCursor
     private var lines: [DrawingLine] = []
     private var drawingID: Int?
+    private var releasePen = false
     private var flightRequestedAt: Double?
     private var finishedID = -1
     private var landedAt: Double?
@@ -210,11 +211,19 @@ final class LiveInk {
     }
 
     private func advanceDrawing(now: Double) -> Bool {
+        if releasePen {
+            releasePen = false
+            companion.setTarget(nil)
+            return false
+        }
         let nextSpoken = starts.keys.filter { $0 > finishedID }.min()
         let nextSilentCue = ordered.first { id, beat in
             id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
         }?.id
-        guard let id = nextSilentCue ?? nextSpoken, let beat = beats[id], lines.indices.contains(id) else { return false }
+        guard let id = nextSilentCue ?? nextSpoken, let beat = beats[id], lines.indices.contains(id) else {
+            companion.setTarget(nil)
+            return false
+        }
         let line = lines[id]
         if drawingID != id {
             drawingID = id
@@ -225,6 +234,7 @@ final class LiveInk {
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             finishedID = id
             drawingID = nil
+            companion.setTarget(nil)
             return false
         }
         let point = screenPoint(entry)
@@ -248,7 +258,7 @@ final class LiveInk {
         if elapsed >= line.endOfInk {
             finishedID = id
             drawingID = nil
-            companion.setTarget(nil)
+            releasePen = true
             // Preserve the final pose, without allowing a later beat to appear before its own flight.
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
         }

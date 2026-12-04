@@ -42,6 +42,11 @@ func penCursorTests() {
     check("a scene with no marks has no pen path", PenPath(scene: silent).isEmpty && PenPath(scene: silent).position(at: 1) == nil)
     let unknown = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [mark("point"), mark("screen")])], lineDurations: [2])
     check("marks of kinds without geometry give no pen position", PenPath(scene: unknown).position(at: 1) == nil)
+    let cue = mark("point") { $0.at = CGPoint(x: 220, y: 80) }
+    let marquee = mark("marquee") { $0.rect = CGRect(x: 300, y: 140, width: 60, height: 80) }
+    let cues = PenPath(scene: InkScene(width: 800, height: 600, beats: [Beat(say: "", marks: [cue, marquee])]))
+    check("the guide settles inside a point cue and at the corner of a marquee",
+          near(cues.entry, 220, 80) && near(cues.position(at: 1.2), 300, 140))
     let broken = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [card])], lineDurations: [-1])
     check("an invalid timeline gives no pen path instead of a crash", PenPath(scene: broken).isEmpty)
     let circle = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [mark("circle") { $0.at = CGPoint(x: 300, y: 300); $0.radius = 50 }])], lineDurations: [1])

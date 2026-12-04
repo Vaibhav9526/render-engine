@@ -138,7 +138,11 @@ public struct CompanionMotion {
                 ghost.y += (next.1.y - ghost.y) * fraction
             }
         }
-        return Frame(position: position, ghost: CGPoint(x: ghost.x - 10, y: ghost.y + 4),
+        let ghostDX = ghost.x - 7 - position.x
+        let ghostDY = ghost.y - 5 - position.y
+        let ghostScale = min(1, 23 / max(1, hypot(ghostDX, ghostDY)))
+        let trailingGhost = CGPoint(x: position.x + ghostDX * ghostScale, y: position.y + ghostDY * ghostScale)
+        return Frame(position: position, ghost: trailingGhost,
                      scale: scale, opacity: min(1, max(0, (Self.linger - quiet) / 0.24)),
                      listening: listening.position.x, thinking: thinking.position.x, level: level, time: now)
     }

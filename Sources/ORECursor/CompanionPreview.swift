@@ -10,7 +10,7 @@ public enum CompanionPreview {
             50: "thinking-first", 60: "thinking-later", 77: "speaking-follow",
             90: "flight-start", 98: "flight-rise", 108: "flight-apex", 119: "flight-fall", 127: "land",
             139: "drawing", 154: "drawing-end", 164: "return-rise", 177: "return-fall",
-            203: "idle-linger", 291: "idle-fade", 305: "hidden",
+            203: "idle-linger", 299: "idle-fade", 305: "hidden",
         ]
         var motion = CompanionMotion()
         let entry = CGPoint(x: 205, y: 58)
