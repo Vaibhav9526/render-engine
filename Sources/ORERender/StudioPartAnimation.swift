@@ -3,6 +3,16 @@ import simd
 
 /// Resolves authored actions once so sampling only has to look up the current movement and cycles.
 struct StudioPartAnimation {
+    /// Pose keyframes have an authored viewpoint by default, so a return to the same pose
+    /// returns to the same screen positions. The turntable still applies to unkeyed models.
+    static func defaultOrbit(for parts: [StagePart]) -> Float {
+        let hasChangingPose = parts.contains { part in
+            guard let keys = part.pose, let first = keys.first else { return false }
+            return keys.dropFirst().contains { $0.rotation != first.rotation }
+        }
+        return hasChangingPose ? 0 : StageFraming.radiansPerSecond
+    }
+
     private struct Cycle {
         let start: Float
         let axis: SIMD3<Float>

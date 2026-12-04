@@ -27,7 +27,7 @@ final class StudioStage {
 
     init(scene: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
-        let orbit = scene.orbit ?? StageFraming.radiansPerSecond
+        let orbit = scene.orbit ?? StudioPartAnimation.defaultOrbit(for: scene.parts)
         guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
             throw StageError("3D orbit rate must be between −2π and 2π radians per second")
         }
