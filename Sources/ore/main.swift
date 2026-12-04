@@ -430,6 +430,15 @@ func notchTests() {
           MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
+func effortTests() {
+    check("a short plain question gets the fast setting", AgentEffort.choose(question: "What is a good first guitar?", hasSpatialContext: false) == "low")
+    check("a question about the screen gets more thought", AgentEffort.choose(question: "What does this button do?", hasSpatialContext: false) == "medium")
+    check("a request for a picture or 3D model gets more thought", AgentEffort.choose(question: "Show me a piston engine in 3D", hasSpatialContext: false) == "medium")
+    check("a pointed-at spot gets more thought", AgentEffort.choose(question: "Thanks", hasSpatialContext: true) == "medium")
+    check("a long question gets more thought", AgentEffort.choose(question: "I have been trying to understand how compound interest works when the rate changes every year and the deposits differ", hasSpatialContext: false) == "medium")
+    check("an explicit setting always wins", AgentEffort.choose(question: "Show me 3D", hasSpatialContext: true, explicit: "high") == "high")
+}
+
 func memoryTests() {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("ore-memory-test-\(UUID().uuidString)/conversation.json")
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -460,7 +469,9 @@ func modePromptTests() {
     check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
     check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
-    check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size"))
+    check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size")
+          && prompt.contains("\"do\":\"ring\"") && prompt.contains("\"do\":\"marquee\"") && prompt.contains("\"do\":\"tag\""))
+    check("the prompt teaches tilting poses and handwritten labels", prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("handwritten"))
     check("the prompt asks for understanding: the direct answer first, concrete names, use of context",
           prompt.contains("Understand before you answer") && prompt.contains("FIRST sentence") && prompt.contains("name the exact button"))
 }
@@ -582,6 +593,7 @@ case "selftest":
     cropPromptTests()
     modePromptTests()
     memoryTests()
+    effortTests()
     hotKeyTests()
     stageBuilderTests()
     sketchSoundTests()

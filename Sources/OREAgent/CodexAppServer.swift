@@ -74,7 +74,7 @@ public final class CodexAppServer {
         disconnect()
     }
 
-    public func ask(instructions: String, prompt: String, attachments: [URL] = [],
+    public func ask(instructions: String, prompt: String, attachments: [URL] = [], effort: String? = nil,
                     onText: @escaping (String) -> Void) async throws {
         guard !busy else { throw CodexServerError.busy }
         busy = true
@@ -93,7 +93,7 @@ public final class CodexAppServer {
             activeTurn = turn
             var messages = [["type": "text", "text": prompt]]
             messages += attachments.map { ["type": "localImage", "path": $0.path] }
-            _ = try await request("turn/start", ["threadId": threadID, "input": messages, "effort": config.reasoningEffort])
+            _ = try await request("turn/start", ["threadId": threadID, "input": messages, "effort": effort ?? config.reasoningEffort])
             try await wait(for: turn)
         } catch {
             if error is CancellationError { stop() }

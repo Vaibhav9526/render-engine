@@ -94,7 +94,9 @@ public final class CodexAgent {
             try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
                                  prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                                           cropImages: extraImages.count, history: history),
-                                 attachments: screenshots.map(\.url) + extraImages) { delta in
+                                 attachments: screenshots.map(\.url) + extraImages,
+                                 effort: AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
+                                                            explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"])) { delta in
                 queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
                 if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
                     // Debugging aid: append the model's raw output to the given file.
