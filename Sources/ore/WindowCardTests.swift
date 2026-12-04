@@ -109,6 +109,84 @@ func windowCardTests() {
     }
 }
 
+/// The captured lever's geometry and pose keys, through the snapshot-agent JSON Lines path.
+func animatedLeverRegressionTests() {
+    let figure = """
+    {"do":"stage3d","stageID":"lever","rect":[410,270,650,435],"parts":[
+      {"kind":"roundedbox","id":1,"pos":[0,0,0],"scale":[6.4,0.24,0.72],"mat":"paint:blue","pose":[
+        {"time":0,"rotation":[0,0,0]},{"time":1.2,"rotation":[0,0,17]},{"time":2.5,"rotation":[0,0,0]},
+        {"time":3.8,"rotation":[0,0,-17]},{"time":5.1,"rotation":[0,0,0]},{"time":6.2,"rotation":[0,0,10]},
+        {"time":7.3,"rotation":[0,0,0]}]},
+      {"kind":"roundedbox","id":2,"parent":1,"pos":[-2.45,0.36,0],"scale":[0.72,0.48,0.62],"mat":"paint:leaf"},
+      {"kind":"roundedbox","id":3,"parent":1,"pos":[2.45,0.36,0],"scale":[0.72,0.48,0.62],"mat":"paint:leaf"},
+      {"kind":"roundedbox","id":4,"pos":[0,-1.36,0],"scale":[1.95,0.24,1.45],"mat":"wood"},
+      {"kind":"frustum","id":5,"pos":[0,-0.68,0],"scale":[1.12,1.18,1.02],"mat":"wood"},
+      {"kind":"cyl","id":6,"pos":[0,0,0],"scale":[0.42,1.04,0.42],"rot":[90,0,0],"mat":"brass"}
+    ]}
+    """.replacingOccurrences(of: "\n", with: "")
+    let input = """
+    {"say":"The lever rocks around its pivot.","marks":[]}
+    {"say":"Watch both ends.","marks":[]}
+    {"say":"The weights stay attached.","marks":[{"do":"card","style":"window","rect":[390,220,690,510],"text":"The balancing lever"},\(figure)]}
+    {"say":"The pin is the fulcrum.","marks":[{"do":"label3d","stageID":"lever","partID":6,"text":"Fulcrum"}]}
+    {"say":"The two weights match.","marks":[{"do":"label3d","stageID":"lever","partID":2,"text":"Equal weight"}]}
+    {"say":"The turning effects cancel.","marks":[{"do":"label3d","stageID":"lever","partID":3,"text":"Equal weight"}]}
+    """
+    var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
+    let beats = parser.feed(input + "\n").compactMap { event -> Beat? in
+        if case .beatDone(_, let beat) = event { return beat }
+        return nil
+    }
+    let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: beats, lineDurations: Array(repeating: 3, count: beats.count))
+    guard var stage = scene.stage, let start = scene.stageStart, let rect = scene.stageRect, stage.parts.count == 6 else {
+        check("captured lever parses into its six-part stage", false)
+        return
+    }
+    do {
+        let ink = try InkRenderer(scene: scene)
+        let before = try windowPixels(ink, at: 0)
+        let rocking = try windowPixels(ink, at: 9)
+        let late = try windowPixels(ink, at: 12)
+        let centerX = Int(rect.midX), centerY = Int(rect.midY)
+        check("captured lever renders at 0, 9 and 12 seconds on the reply clock",
+              start == 6 && before.alpha(centerX, centerY) == 0
+                  && rocking.alpha(centerX, centerY) == 255 && late.alpha(centerX, centerY) == 255)
+
+        let renderer = try StageRenderer(scene: stage)
+        func anchorPositions(_ time: Double) -> [Int: CGPoint] {
+            renderer.projectedParts(at: time - start, canvas: rect.size)
+        }
+        // Let every part grow in before sampling the opening pose. Delaying the same keys keeps
+        // the camera's extent calculation identical to the captured reply.
+        var delayed = stage
+        delayed.parts[0].pose = delayed.parts[0].pose?.map { StagePose(time: $0.time + 2, rotation: $0.rotation) }
+        let still = try StageRenderer(scene: delayed)
+        let level = still.projectedParts(at: 1.5, canvas: rect.size)
+        let tilted = anchorPositions(9)
+        let nearEnd = anchorPositions(12)
+        let settled = anchorPositions(start + 7.3)
+        func span(_ anchors: [Int: CGPoint]) -> CGFloat {
+            guard let pivot = anchors[1], let left = anchors[2], let right = anchors[3],
+                  left.x < pivot.x, pivot.x < right.x else { return 0 }
+            return right.x - left.x
+        }
+        check("captured lever weights stay at opposite ends at 9 and 12 seconds",
+              min(span(tilted), span(nearEnd)) > rect.width * 0.2 && span(level) > rect.width * 0.2)
+        check("both weight projections return to their pre-motion positions after the final pose",
+              [2, 3].allSatisfy { id in
+                  guard let a = level[id], let b = settled[id] else { return false }
+                  return hypot(a.x - b.x, a.y - b.y) < 0.01
+              })
+        stage.orbit = 0.09
+        let orbiting = try StageRenderer(scene: stage)
+        let movingView = orbiting.projectedParts(at: 7.3, canvas: rect.size)
+        check("a model-authored orbit still changes the camera of a pose-keyframed stage",
+              abs((movingView[2]?.x ?? 0) - (settled[2]?.x ?? 0)) > 10)
+    } catch {
+        check("captured lever regression: \(error.localizedDescription)", false)
+    }
+}
+
 private struct WindowPixels {
     let bitmap: NSBitmapImageRep
 
