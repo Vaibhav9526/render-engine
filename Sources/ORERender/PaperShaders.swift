@@ -67,7 +67,16 @@ enum PaperShaders {
         float3 rgb = style.base.rgb;
         float alpha;
 
-        if (style.kind == 0u) {
+        if (style.kind == 4u) {
+            float radius = p.y < style.size.y * 0.5 ? style.radius : 0.0;
+            float windowEdge = paper_rounded_rect(p, style.size, radius);
+            float inside = saturate(0.5 - windowEdge / aa);
+            float header = saturate((style.header - p.y) / aa);
+            rgb = mix(rgb, style.accent.rgb, header);
+            float under = paper_rounded_rect(p - float2(0, 4), style.size, radius);
+            float shadow = 0.24 * (1 - smoothstep(-2.0, 10.0, under));
+            return float4(rgb * inside, inside + shadow * (1 - inside));
+        } else if (style.kind == 0u) {
             float inside = saturate(0.5 - distance / aa);
             float header = saturate((style.header - p.y) / aa);
             rgb = mix(rgb, style.accent.rgb, style.accent.a * header);

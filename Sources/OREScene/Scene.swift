@@ -17,7 +17,12 @@ public struct Mark: Codable, Equatable {
     public var color: String?
     public var tint: String?
     public var board: String?
+    public var style: String?
+    public var cardID: String?
     public var tool: String?
+    public var dash: Bool?
+    /// Move the dash pattern after the stroke appears. Rings and marquees animate by default.
+    public var animate: Bool?
     public var font: String?
     public var alpha: Double?
     public var halo: Bool?
@@ -26,6 +31,8 @@ public struct Mark: Codable, Equatable {
     public var anchor: CGPoint?
     public var stageID: String?
     public var partID: Int?
+    /// When the model names a part ("rod") instead of numbering it, the name; resolved to a part number when the scene is built.
+    public var partName: String?
     public var parts: [StagePartMotion]?
     public var camera: StageCamera?
     public var motion: StageMotion?
@@ -45,14 +52,43 @@ public struct Mark: Codable, Equatable {
 public struct StagePartMotion: Codable, Equatable {
     public var kind: String
     public var id: Int?
+    /// The model's name for the part when it used a string id.
+    public var name: String?
     public var pos: [Double]?
     public var scale: [Double]?
     public var rot: [Double]?
     public var mat: String?
     public var color: String?
+    public var pose: [StagePose]?
+    public var parent: Int?
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
+    /// Physical parameters (r, h, size, profile, around, copies, cut ...), read from the same flat JSON object.
+    public var shape: StageShape?
+
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        // Models number parts or name them; accept both.
+        if let number = try? c.decodeIfPresent(Int.self, forKey: .id) { id = number }
+        else if let text = try? c.decodeIfPresent(String.self, forKey: .id) { id = Int(text); name = Int(text) == nil ? text : nil }
+        if name == nil { name = try? c.decodeIfPresent(String.self, forKey: .name) }
+        pos = try? c.decodeIfPresent([Double].self, forKey: .pos)
+        scale = try? c.decodeIfPresent([Double].self, forKey: .scale)
+        rot = try? c.decodeIfPresent([Double].self, forKey: .rot)
+        mat = try? c.decodeIfPresent(String.self, forKey: .mat)
+        color = try? c.decodeIfPresent(String.self, forKey: .color)
+        pose = try? c.decodeIfPresent([StagePose].self, forKey: .pose)
+        parent = try? c.decodeIfPresent(Int.self, forKey: .parent)
+        spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
+        delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
+        bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
+        let flat = try? StageShape(from: decoder)
+        shape = ((try? c.decodeIfPresent(StageShape.self, forKey: .shape)) ?? nil) ?? (flat.flatMap { $0.isEmpty ? nil : $0 })
+    }
 }
 
 public struct StageCamera: Codable, Equatable {
