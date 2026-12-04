@@ -18,7 +18,7 @@ struct CompUniforms {
     var dashLength: Float = 0
     var dashPhase: Float = 0
     var dashRadius: Float = 0
-    var pad1: Float = 0
+    var dashKeyline: Float = 0
 }
 
 private struct InkLeaderUniforms {
@@ -297,7 +297,7 @@ public final class InkRenderer {
                 let color = accent ? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue) : (explicit ?? ink)
                 let elapsed = max(0, time - timing.start)
                 let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
-                draw(map, color: color, progress: progress, dash: SIMD3(length, phase, radius),
+                draw(map, color: color, progress: progress, dash: SIMD4(length, phase, radius, accent ? 1 : 0),
                      surface: surface, on: encoder)
             case .tag(let map, let at):
                 drawTag(map, at: at, elapsed: Float(time - timing.start), surface: surface, on: encoder)
@@ -347,12 +347,13 @@ public final class InkRenderer {
     }
 
     private func draw(_ map: InkMap, at origin: InkPoint? = nil, color: SIMD4<Float>, progress: Float,
-                      style: PaperInk = .plain, zoom: Float = 1, dash: SIMD3<Float> = .zero, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
+                      style: PaperInk = .plain, zoom: Float = 1, dash: SIMD4<Float> = .zero, surface: InkSurface, on encoder: MTLRenderCommandEncoder) {
         let at = origin ?? InkPoint(map.rect.x, map.rect.y)
         var quad = surface.quad(SIMD4(at.x, at.y, map.rect.z * zoom, map.rect.w * zoom), color: color, progress: progress)
         quad.dashLength = dash.x
         quad.dashPhase = dash.y
         quad.dashRadius = dash.z
+        quad.dashKeyline = dash.w
         if style == .plain {
             encoder.setRenderPipelineState(inkPipeline)
             encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)

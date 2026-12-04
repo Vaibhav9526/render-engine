@@ -92,7 +92,7 @@ struct InkDismissal {
         // The Core Image diagonal starts on the lower-left. Mirror the filter inputs and output
         // so the drawn sheet lifts from its right-hand side and still reads correctly on the front.
         let mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: extent.maxX, ty: 0)
-        let eased = progress * progress * (3 - 2 * progress)
+        let eased = 0.55 * progress + 0.45 * progress * progress * (3 - 2 * progress)
         let radius = min(68, max(13, min(sheet.width, sheet.height) * 0.11))
         let crop = sheet.applying(mirror).insetBy(dx: -2, dy: -2).intersection(extent)
         filter.setValue(source.transformed(by: mirror).cropped(to: crop), forKey: kCIInputImageKey)
@@ -100,14 +100,14 @@ struct InkDismissal {
         filter.setValue(back.transformed(by: mirror).cropped(to: crop), forKey: "inputBacksideImage")
         filter.setValue(CIVector(cgRect: crop), forKey: kCIInputExtentKey)
         filter.setValue(eased, forKey: kCIInputTimeKey)
-        filter.setValue(0.56, forKey: kCIInputAngleKey)
+        filter.setValue(0.38, forKey: kCIInputAngleKey)
         filter.setValue(radius, forKey: kCIInputRadiusKey)
         filter.setValue(0.29, forKey: "inputShadowSize")
-        filter.setValue(0.45, forKey: "inputShadowAmount")
+        filter.setValue(0.08, forKey: "inputShadowAmount")
         filter.setValue(CIVector(cgRect: crop), forKey: "inputShadowExtent")
         guard let curled = filter.outputImage?.transformed(by: mirror).cropped(to: extent) else { return empty }
         // The filter's cast shadow needs a receiver. Add a soft alpha shadow that also works over transparency.
-        let opacity = sin(.pi * progress) * 0.25
+        let opacity = sin(.pi * progress) * 0.30
         let shadow = curled.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
             "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
