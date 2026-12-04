@@ -123,4 +123,47 @@ public enum AskRunner {
             return cleaned.isEmpty ? 1 : 0
         } catch { print("failed: \(error)"); return 1 }
     }
+
+    /// `ore dictate-live-check`: speaks a sentence through the realtime transcriber at real-time pace (as a microphone would
+    /// deliver it) and reports the connection time and the time from the last word to the final text.
+    @MainActor
+    public static func checkRealtimeDictation() async -> Int32 {
+        guard let config = CredentialCache.shared.config() else { print("No ElevenLabs key: set ELEVENLABS_API_KEY."); return 2 }
+        let sentence = "Please email Priya at 4:30 pm on Tuesday the 14th, and tell her the budget is 2,500 dollars, not 25,000."
+        do {
+            let audio = try await ElevenLabsClient.synthesize(sentence, config: config)
+            let source = audio.pcm
+            let count = source.count * 2 / 3
+            var pcm = Data(capacity: count * 2)
+            for i in 0..<count {
+                let position = Double(i) * 1.5
+                let a = Int(position), b = min(a + 1, source.count - 1)
+                var v = Int16(Double(source[a]) * (1 - (position - Double(a))) + Double(source[b]) * (position - Double(a))).littleEndian
+                pcm.append(Data(bytes: &v, count: 2))
+            }
+            let transcriber = RealtimeTranscriber(config: .init(apiKey: config.apiKey))
+            var partials = 0
+            transcriber.onPartial = { _ in partials += 1 }
+            let opened = CACurrentMediaTime()
+            transcriber.connect()
+            // Real-time pace: 100 ms of audio every 100 ms, like a microphone.
+            var offset = 0
+            while offset < pcm.count {
+                let end = min(offset + 3_200, pcm.count)
+                transcriber.send(pcm: pcm.subdata(in: offset..<end))
+                offset = end
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let lastWord = CACurrentMediaTime()
+            let text = await transcriber.finish()
+            let waited = CACurrentMediaTime() - lastWord
+            let connected = transcriber.connectedAt.map { $0.timeIntervalSince(transcriber.openedAt ?? $0) } ?? -1
+            print(String(format: "stream ready %.0f ms after opening; %d partial updates", connected * 1000, partials))
+            print(String(format: "final text %.0f ms after the last word", waited * 1000))
+            _ = opened
+            print("said:  \(sentence)")
+            print("typed: \(text ?? "(stream failed)")")
+            return text == nil ? 1 : 0
+        } catch { print("failed: \(error)"); return 1 }
+    }
 }

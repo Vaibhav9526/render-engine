@@ -2,12 +2,13 @@ import CoreGraphics
 import Foundation
 
 public enum NotchActivity: String, CaseIterable {
-    case idle = "Idle", listening = "Listening", thinking = "Thinking", speaking = "Speaking"
+    case idle = "Idle", listening = "Listening", thinking = "Thinking", speaking = "Speaking", dictating = "Dictating"
 
     public var glowRGB: UInt32? {
         switch self {
         case .idle: return nil
         case .listening: return 0x2ce8bc
+        case .dictating: return 0x2ce8bc
         case .thinking: return 0xde58ee
         case .speaking: return 0xff953e
         }

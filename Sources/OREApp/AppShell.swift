@@ -86,8 +86,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let escapeKey = GlobalHotKey(keyCode: kVK_Escape, modifiers: 0)
     /// Control+Option+D: hold to dictate, works with no permission (Control+Fn needs Input Monitoring).
     private let dictateKey = GlobalHotKey(keyCode: kVK_ANSI_D, modifiers: controlKey | optionKey)
-    private var dictating = false
+    private var dictationSession = DictationSession()
     private var dictationTask: Task<Void, Never>?
+    private let liveMic = LiveMicrophone()
+    private var transcriber: RealtimeTranscriber?
+    private var dictationTarget: DictationTarget?
     private var permissionPoll: Timer?
     private var screen: NSScreen?
     private var capture: Task<CapturedDisplay?, Never>?
@@ -133,11 +136,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         talkKey.onPressed = { [weak self] in self?.beginListening(shortcut: true) }
         talkKey.onReleased = { [weak self] in if self?.holdingShortcut == true { self?.endListening() } }
         talkKey.register()
-        hotkey.onDictation = { [weak self] event in
-            switch event { case .pressed: self?.beginDictation(); case .released: self?.endDictation() }
-        }
-        dictateKey.onPressed = { [weak self] in self?.beginDictation() }
-        dictateKey.onReleased = { [weak self] in self?.endDictation() }
+        hotkey.onDictation = { [weak self] event in self?.dictationEvent(event == .pressed ? .press : .release) }
+        dictateKey.onPressed = { [weak self] in self?.dictationEvent(.press) }
+        dictateKey.onReleased = { [weak self] in self?.dictationEvent(.release) }
         dictateKey.register()
         escapeKey.onPressed = { [weak self] in self?.dismissResponse() }
         // The bare Control+Option chord needs Input Monitoring. Check again every few seconds so it starts working as soon
@@ -332,7 +333,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
         switch activity {
-        case .listening: companion.setActivity(.listening)
+        case .listening, .dictating: companion.setActivity(.listening)
         case .thinking: companion.setActivity(.thinking)
         case .speaking: companion.setActivity(.speaking)
         case .idle: companion.setActivity(.idle)
@@ -345,55 +346,80 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Dictation
 
-    /// Control+Fn (or Control+Option+D) held: record. On release the speech is transcribed and typed into the focused field.
-    private func beginDictation() {
-        guard !dictating, activity != .listening else { return }
+    private func dictationEvent(_ event: DictationSession.Event) {
+        for action in dictationSession.handle(event, at: CACurrentMediaTime()) {
+            switch action {
+            case .start: startDictation()
+            case .finish:
+                // Keep recording for a moment: letting go just after the last word must not clip it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.completeDictation() }
+            case .discard: discardDictation()
+            }
+        }
+    }
+
+    /// Keys down: remember the focused field, open the stream, and start recording.
+    private func startDictation() {
         refreshPermissions()
-        guard permissionState.microphone else { openOnboarding(); return }
-        guard CredentialCache.shared.config() != nil else { openSettings(); return }
+        guard permissionState.microphone else { dictationSession = DictationSession(); openOnboarding(); return }
+        guard let config = CredentialCache.shared.config() else { dictationSession = DictationSession(); openSettings(); return }
         clearDrawing(.rub)
         cancelTurn()
         caption.hide()
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        dictationTarget = TextInserter.captureTarget()
+        let transcriber = RealtimeTranscriber(config: .init(apiKey: config.apiKey))
+        transcriber.connect()
+        self.transcriber = transcriber
+        liveMic.onChunk = { [weak transcriber] data in transcriber?.send(pcm: data) }
+        liveMic.onLevel = { [weak self] level in
+            DispatchQueue.main.async { if self?.activity == .dictating { self?.updateNotch(level: level) } }
+        }
         do {
-            try microphone.start()
-            dictating = true
-            changeActivity(.listening)
+            try liveMic.start()
+            changeActivity(.dictating)
             sounds.play(.listenStart)
         } catch {
+            transcriber.cancel(); self.transcriber = nil
+            dictationSession = DictationSession()
             showNotice("The microphone could not start.")
         }
     }
 
-    private func endDictation() {
-        guard dictating else { return }
-        dictating = false
-        // Keep recording for a moment: releasing the keys just after the last word must not clip it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.finishDictation() }
+    private func discardDictation() {
+        liveMic.stop()
+        transcriber?.cancel(); transcriber = nil
+        dictationTarget = nil
+        if activity == .dictating { changeActivity(.idle) }
     }
 
-    private func finishDictation() {
-        guard activity == .listening else { return }
-        let audio: Data?
-        do { audio = try microphone.finish() } catch { showNotice("The recording could not be read."); return }
+    /// Keys up (or the second press of hands-free): finish the utterance and type it.
+    private func completeDictation() {
+        guard activity == .dictating, let transcriber, let config = CredentialCache.shared.config() else { return }
+        let pcm = liveMic.stop()
+        let target = dictationTarget
+        self.transcriber = nil
+        dictationTarget = nil
         sounds.play(.listenEnd)
-        guard let audio, let config = CredentialCache.shared.config() else { changeActivity(.idle); return }
         changeActivity(.thinking)
         let id = turnID
         dictationTask = Task { [weak self] in
-            do {
-                let raw = try await ElevenLabsClient.transcribe(audio, config: config)
-                try Task.checkCancellation()
-                guard let self, self.turnID == id else { return }
-                guard let text = DictationText.prepare(raw) else { self.changeActivity(.idle); return }
-                switch TextInserter.insert(text) {
-                case .typed: self.sounds.play(.done); self.changeActivity(.idle)
-                case .copied: self.showNotice("Copied. Press ⌘V to paste. Allow Accessibility so ORE can type for you.")
-                case .refusedSecureField: self.showNotice("That is a password field, so nothing was typed.")
-                }
-            } catch is CancellationError {
-            } catch {
-                if self?.turnID == id { self?.showNotice("Dictation failed. Try again.") }
+            // The stream has already heard almost everything: only the tail is left. If the stream failed, upload the recording.
+            var text = await transcriber.finish()
+            if (text ?? "").isEmpty, pcm.count > 16_000 {
+                text = try? await ElevenLabsClient.transcribe(LiveMicrophone.wav(fromPCM: pcm), config: config)
+            }
+            guard !Task.isCancelled, let self, self.turnID == id else { return }
+            guard let prepared = DictationText.prepare(text ?? ""), let target else { self.changeActivity(.idle); return }
+            switch TextInserter.insert(prepared, into: target) {
+            case .typed(let verified):
+                self.sounds.play(.done)
+                self.changeActivity(.idle)
+                if verified == false { self.showNotice("Typed, but it may not have landed. It is on your clipboard too.", sound: false) }
+            case .copied(let reason):
+                self.showNotice("Copied to your clipboard. Press ⌘V to paste (\(reason)).", sound: false)
+            case .refusedSecureField:
+                self.showNotice("That is a password field, so nothing was typed.")
             }
         }
     }
@@ -416,7 +442,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func dismissResponse() {
         microphone.cancel()
         holdingShortcut = false
-        dictating = false
+        dictationEvent(.escape)
         dictationTask?.cancel()
         clearDrawing(.peel)
         cancelTurn()
@@ -436,10 +462,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                      screen: screen)
     }
 
-    private func showNotice(_ text: String) {
+    private func showNotice(_ text: String, sound: Bool = true) {
         cancelTurn()
         changeActivity(.idle)
-        sounds.play(.error)
+        if sound { sounds.play(.error) }
         updateCaption(text, word: nil)
     }
 }

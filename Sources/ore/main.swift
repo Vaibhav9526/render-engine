@@ -431,6 +431,32 @@ func notchTests() {
           MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
+func dictationSessionTests() {
+    var s = DictationSession()
+    check("holding then releasing starts, then finishes", s.handle(.press, at: 0) == [.start] && s.handle(.release, at: 1.2) == [.finish] && s.state == .idle)
+    var tap = DictationSession()
+    check("a quick tap discards what it recorded", tap.handle(.press, at: 0) == [.start] && tap.handle(.release, at: 0.12) == [.discard])
+    var dbl = DictationSession()
+    _ = dbl.handle(.press, at: 0); _ = dbl.handle(.release, at: 0.1)
+    check("a second press soon after a tap starts hands-free and stays on after release",
+          dbl.handle(.press, at: 0.3) == [.start] && dbl.handle(.release, at: 0.4) == [] && dbl.state == .handsFree && dbl.isHandsFree)
+    check("pressing again ends hands-free dictation", dbl.handle(.press, at: 5) == [.finish] && dbl.state == .idle && !dbl.isHandsFree)
+    var slow = DictationSession()
+    _ = slow.handle(.press, at: 0); _ = slow.handle(.release, at: 0.1)
+    check("a second tap that comes too late is just another tap", slow.handle(.press, at: 1.0) == [.start] && slow.handle(.release, at: 1.1) == [.discard] && !slow.isHandsFree)
+    var esc = DictationSession()
+    _ = esc.handle(.press, at: 0)
+    check("Escape while holding throws the recording away", esc.handle(.escape, at: 0.5) == [.discard] && esc.state == .idle)
+    var hf = DictationSession()
+    _ = hf.handle(.press, at: 0); _ = hf.handle(.release, at: 0.1); _ = hf.handle(.press, at: 0.3); _ = hf.handle(.release, at: 0.4)
+    check("Escape ends hands-free dictation without typing", hf.handle(.escape, at: 3) == [.discard] && !hf.isHandsFree)
+    var bounce = DictationSession()
+    _ = bounce.handle(.press, at: 0)
+    check("switch bounce right after a press is ignored", bounce.handle(.press, at: 0.01) == [] && bounce.handle(.release, at: 0.015) == [])
+    var idle = DictationSession()
+    check("Escape with nothing recording does nothing", idle.handle(.escape, at: 0) == [])
+}
+
 func dictationTests() {
     var chord = DictationChord()
     check("Control + Fn starts dictation and releasing either key ends it",
@@ -442,6 +468,7 @@ func dictationTests() {
     check("sound-effect tags are removed from a transcript", DictationText.prepare("Hello (laughs) there [music] friend.") == "Hello there friend.")
     check("ordinary parentheses in a sentence are kept", DictationText.prepare("Call me (after lunch) please.") == "Call me (after lunch) please.")
     check("extra spaces are collapsed and the ends trimmed", DictationText.prepare("  one   two \t three  ") == "one two three")
+    check("em dashes are replaced by commas", DictationText.prepare("I went — then left") == "I went, then left")
     check("a transcript with nothing left yields nothing to type", DictationText.prepare("  (silence)  ") == nil && DictationText.prepare("") == nil)
     let hold = GlobalHotKey(keyCode: 2, modifiers: 4096 | 2048)
     check("Control + Option + D registers with no permission", hold.register() && hold.isRegistered)
@@ -614,6 +641,7 @@ case "selftest":
     memoryTests()
     effortTests()
     dictationTests()
+    dictationSessionTests()
     hotKeyTests()
     stageBuilderTests()
     sketchSoundTests()
@@ -841,6 +869,22 @@ case "snapshot-agent":
         let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
         try png.write(to: URL(fileURLWithPath: arguments[3]))
     } catch { print("snapshot-agent failed:", error); exit(1) }
+case "dictate-live-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkRealtimeDictation()) }
+    NSApp.run()
+case "mic-check":
+    // Records 1.5 s from the real microphone as 16 kHz mono PCM and reports what arrived (the format conversion works).
+    let mic = LiveMicrophone()
+    var chunks = 0, peak: Float = 0
+    mic.onChunk = { _ in chunks += 1 }
+    mic.onLevel = { peak = max(peak, $0) }
+    do { try mic.start() } catch { print("microphone failed:", error); exit(1) }
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    let pcm = mic.stop()
+    print("received \(chunks) chunks, \(pcm.count) bytes (expected about 48000), peak level \(String(format: "%.2f", peak))")
+    exit(pcm.count > 30_000 ? 0 : 1)
 case "dictate-check":
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)

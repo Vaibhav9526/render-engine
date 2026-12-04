@@ -12,8 +12,9 @@ final class NotchArtwork {
     private var dashes: [CALayer] = []
     private var dots: [CALayer] = []
     private var bars: [CALayer] = []
+    private var typingDashes: [CALayer] = []
     private var activity = NotchActivity.idle
-    private static let states: [NotchActivity] = [.listening, .thinking, .speaking]
+    private static let states: [NotchActivity] = [.listening, .thinking, .speaking, .dictating]
 
     init(geometry: NotchGeometry, contentsScale: CGFloat) {
         self.geometry = geometry
@@ -67,6 +68,11 @@ final class NotchArtwork {
                 bars = (0..<5).map { index in
                     pill(in: group, color: glyphColor, center: center + CGFloat(index - 2) * 4.1, width: 2.4, height: 12)
                 }
+            case .dictating:
+                // Typing dashes: like the listening dashes, a little longer, rising and falling with the voice.
+                typingDashes = (0..<4).map { index in
+                    pill(in: group, color: glyphColor, center: center + CGFloat(index - 2) * 6 + 3, width: 4.6, height: 2.2)
+                }
             case .idle: break
             }
         }
@@ -99,12 +105,12 @@ final class NotchArtwork {
 
     func setLevel(_ level: Float, animated: Bool) {
         let values = Self.meterValues(activity: activity, level: level)
-        let glyph = activity == .listening ? dashes : activity == .speaking ? bars : []
+        let glyph = activity == .listening ? dashes : activity == .dictating ? typingDashes : activity == .speaking ? bars : []
         for (layer, value) in zip(glyph, values) {
             let initial = layer.presentation()?.transform.m22 ?? layer.transform.m22
             withoutActions {
                 layer.transform = CATransform3DMakeScale(1, value, 1)
-                layer.opacity = activity == .listening ? Float(min(1, 0.4 + value * 0.32)) : 0.96
+                layer.opacity = (activity == .listening || activity == .dictating) ? Float(min(1, 0.4 + value * 0.32)) : 0.96
             }
             layer.removeAnimation(forKey: "meter")
             if animated { animate(layer, key: "meter", property: "transform.scale.y", from: initial, to: value, duration: 0.075) }
@@ -176,6 +182,7 @@ final class NotchArtwork {
         let normalized = level.isFinite ? CGFloat(min(max(level, 0), 1)) : 0
         switch activity {
         case .listening: return [0.48, 0.76, 1, 0.78, 0.52].map { 0.45 + $0 * normalized * 1.12 }
+        case .dictating: return [0.55, 1, 0.8, 0.6].map { 0.45 + $0 * normalized * 1.1 }
         case .speaking: return [0.40, 0.72, 1, 0.76, 0.50].map { 0.20 + $0 * normalized * 0.80 }
         case .thinking, .idle: return []
         }
