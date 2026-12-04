@@ -55,6 +55,7 @@ public struct PenPath {
 
     /// True when the scene has anything for the pen to do.
     public var isEmpty: Bool { items.isEmpty }
+    public var entry: CGPoint? { items.first?.route.first }
 
     public func position(at time: Double) -> CGPoint? {
         guard time.isFinite, let firstItem = items.first, time >= firstItem.start else { return nil }
@@ -98,10 +99,10 @@ public struct PenPath {
         case "card", "fill", "wash":
             guard let r = rect(mark) else { return nil }
             return Polyline([CGPoint(x: r.midX, y: r.midY)])
-        case "marquee":
-            return rect(mark).flatMap { Polyline([CGPoint(x: $0.minX, y: $0.minY)]) }
-        case "dot", "ring", "tag":
-            return mark.at.flatMap { Polyline([$0]) }
+        case "dot", "point", "ring", "tag":
+            return (mark.at ?? mark.anchor).flatMap { Polyline([$0]) }
+        case "marquee", "region":
+            return (rect(mark)?.origin ?? mark.at).flatMap { Polyline([$0]) }
         case "label3d", "chip":
             return (mark.at ?? mark.anchor).flatMap { Polyline([$0]) }
         case "text":

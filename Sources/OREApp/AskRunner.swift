@@ -1,5 +1,6 @@
 import AppKit
 import OREAgent
+import ORECursor
 import OREVoice
 
 /// Runs one typed question through the whole chain without a microphone: the model, the voice and the live drawing.
@@ -9,18 +10,21 @@ public enum AskRunner {
     public static func run(question: String) async -> Int32 {
         guard let config = CredentialCache.shared.config() else { print("No ElevenLabs key: set ELEVENLABS_API_KEY."); return 2 }
         let screen = NSScreen.main ?? NSScreen.screens[0]
-        let ink = LiveInk(screen: screen)
+        let companion = CompanionCursor()
+        let ink = LiveInk(screen: screen, companion: companion)
         let reply = ReplyPlayback(config: config)
         let agent = CodexAgent()
         // ORE_PREWARM=1 starts the model connection before the question, as the app does at launch (the clock starts after).
         if ProcessInfo.processInfo.environment["ORE_PREWARM"] == "1" { try? await agent.start() }
         let started = CACurrentMediaTime()
+        companion.setActivity(.thinking)
         var firstSound: Double?
         var beats = 0
         var firstBeatAt: Double?
         var failure: String?
 
         reply.onLineStarted = { index, at in
+            companion.setActivity(.speaking)
             if firstSound == nil { firstSound = at - started }
             ink.lineStarted(index, at: at)
         }
@@ -54,6 +58,8 @@ public enum AskRunner {
             DispatchQueue.main.asyncAfter(deadline: .now() + 120) { failure = failure ?? "timed out after 120 s"; finish() }
         }
         _ = finished
+        ink.speechEnded()
+        companion.setActivity(.idle)
         ink.finish(linger: 2.0)
         try? await Task.sleep(nanoseconds: 2_300_000_000)
         func ms(_ v: Double?) -> String { v.map { String(format: "%.0f ms", $0 * 1000) } ?? "never" }
