@@ -32,11 +32,23 @@ public enum StageBuilder {
             var rot = vector(p.rot)
             if radians, let r = rot { rot = r * (180 / .pi) }
             let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
-            parts.append(StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
-                                   mat: p.mat, color: p.color, pose: p.pose, parent: parent))
+            // A glowing ring is a torus that glows unless the model chose another material.
+            let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
+            let part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
+                                 mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
+            parts.append(StageRepair.apply(part).part)
             keys.append((p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased())
         }
         return (parts, keys)
+    }
+
+    /// What the engine-style repairs changed in the model's parts, worded for the model (for example "turned the same way by axis and rot").
+    public static func warnings(from mark: Mark) -> [String] {
+        (mark.parts ?? []).prefix(40).enumerated().flatMap { index, p -> [String] in
+            let part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: vector(p.rot), shape: p.shape)
+            let name = p.name ?? p.id.map(String.init) ?? String(index + 1)
+            return StageRepair.apply(part).warnings.map { "part \(name): \($0)" }
+        }
     }
 
     /// Half-sizes of the parts along x (width), y (height) and z (depth), from positions and scales.
@@ -45,7 +57,9 @@ public enum StageBuilder {
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude), hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for part in parts {
             let center = part.pos ?? .zero
-            let scale = part.scale ?? SIMD3(repeating: 1)
+            var scale = part.scale ?? SIMD3(repeating: 1)
+            // A part built from physical parameters reports its real size instead of its scale.
+            if let size = StageRepair.approximateSize(of: part) { scale = size }
             // An unrotated part keeps its shape; a rotated one can reach up to its largest half-size in any direction.
             let rotated = (part.rot ?? .zero) != .zero
             let reach = rotated ? SIMD3<Float>(repeating: max(abs(scale.x), abs(scale.y), abs(scale.z)) * 0.5)

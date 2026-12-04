@@ -40,23 +40,11 @@ final class StudioStage {
         var points: [(position: SIMD3<Float>, margin: Float)] = []
         var partIndices: [Int: Int] = [:]
         var angleBounds: [Float] = []
-        for (index, source) in scene.parts.enumerated() {
-            let kind = source.kind.lowercased()
-            let geometry: MeshData
-            let mesh: GPUMesh
-            if let saved = meshes[kind] {
-                (geometry, mesh) = saved
-            } else {
-                guard let data = MeshFactory.make(kind) ?? MeshFactory.make("box") else {
-                    throw StageError("Could not build the default 3D mesh")
-                }
-                guard let uploaded = GPUMesh(data, device: device) else { throw StageError("Could not upload 3D mesh") }
-                geometry = data
-                mesh = uploaded
-                meshes[kind] = (data, uploaded)
-            }
+        for (index, raw) in scene.parts.enumerated() {
+            // Engine-style repairs first (double rotation, stretch remap, from/to, arrow and pipe re-centring).
+            let source = StageRepair.apply(raw).part
             let pos = source.pos ?? .zero
-            let scale = source.scale ?? SIMD3(repeating: 1)
+            var scale = source.scale ?? SIMD3(repeating: 1)
             let degrees = source.rot ?? .zero
             guard [pos, scale, degrees].allSatisfy({ v in
                 [v.x, v.y, v.z].allSatisfy { $0.isFinite && abs($0) <= 10_000 }
@@ -77,6 +65,21 @@ final class StudioStage {
             }
             let material = try StageMaterial(part: source)
             guard material.color.w > 0 else { continue }
+            // The mesh is built at its final size; only a uniform scale is left to apply.
+            let cacheKey = StageGenerators.key(source)
+            let geometry: MeshData
+            let mesh: GPUMesh
+            if let saved = meshes[cacheKey] {
+                (geometry, mesh) = saved
+            } else {
+                let built = StageGenerators.build(source)
+                guard built.mesh.vertexCount >= 3, !built.mesh.indices.isEmpty,
+                      let uploaded = GPUMesh(built.mesh, device: device) else { throw StageError("Could not build 3D part \(index + 1)") }
+                geometry = built.mesh
+                mesh = uploaded
+                meshes[cacheKey] = (built.mesh, uploaded)
+            }
+            scale = StageGenerators.uniform(source)
             let rotation = Mat.rotation(degrees * (.pi / 180))
             let angle = pose.map { abs($0.rotation.x) + abs($0.rotation.y) + abs($0.rotation.z) }.max() ?? 0
             let animation = StudioPartAnimation(rest: pos, actions: source.actions ?? [])
