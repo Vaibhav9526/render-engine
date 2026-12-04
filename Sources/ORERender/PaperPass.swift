@@ -55,7 +55,7 @@ struct PaperPass {
                                       size: InkPoint(shape.rect.z, shape.rect.w), radius: shape.radius, elapsed: elapsed,
                                       kind: shape.kind.rawValue, board: shape.board,
                                       wash: shape.wash ? 1 : 0,
-                                      header: shape.title.isEmpty ? 0 : PaperShape.headerHeight)
+                                      header: shape.headerHeight)
         quad.soft = 1 / scale
         encoder.setRenderPipelineState(shapePipeline)
         encoder.setVertexBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)

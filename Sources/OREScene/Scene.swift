@@ -17,6 +17,10 @@ public struct Mark: Codable, Equatable {
     public var color: String?
     public var tint: String?
     public var board: String?
+    /// "window" for a window card or "handwritten" for a 3D label.
+    public var style: String?
+    /// Names a window card or associates a mark with that card.
+    public var cardID: String?
     public var tool: String?
     public var font: String?
     public var alpha: Double?
@@ -50,6 +54,9 @@ public struct StagePartMotion: Codable, Equatable {
     public var rot: [Double]?
     public var mat: String?
     public var color: String?
+    public var pose: [StagePose]?
+    /// ID of an earlier stage part, using its explicit ID or its one-based source index.
+    public var parent: Int?
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
