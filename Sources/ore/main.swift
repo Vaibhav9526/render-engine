@@ -480,6 +480,12 @@ func dictationTests() {
     hold.unregister()
 }
 
+func catalogPromptTests() {
+    let prompt = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900))
+    check("the live prompt lists the authored objects by name", ["turbofan", "piston_engine", "human_heart", "solar_system", "gear_train"].allSatisfy { prompt.contains($0) })
+    check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 24_000)
+}
+
 func effortTests() {
     check("a short plain question gets the fast setting", AgentEffort.choose(question: "What is a good first guitar?", hasSpatialContext: false) == "low")
     check("a question about the screen gets more thought", AgentEffort.choose(question: "What does this button do?", hasSpatialContext: false) == "medium")
@@ -648,13 +654,14 @@ case "selftest":
     modePromptTests()
     memoryTests()
     effortTests()
+    catalogPromptTests()
     dictationTests()
     liveMicrophoneTests()
     pillTests()
     dictionaryTests()
     dictationSessionTests()
     hotKeyTests()
-    stageBuilderTests(); generatorTests(); promptTeachingTests()
+    stageBuilderTests(); generatorTests(); promptTeachingTests(); assemblyMechanicalTests()
     assemblyScienceTests()
     sketchSoundTests()
     realModelStageTests()
@@ -913,7 +920,7 @@ case "mic-check":
     exit(pcm.count > 30_000 ? 0 : 1)
 case "prompt":
     // Prints the model instructions (for testing other models): ore prompt
-    print(AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)))
+    print(AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900)))
     exit(0)
 case "dictate-check":
     _ = NSApplication.shared

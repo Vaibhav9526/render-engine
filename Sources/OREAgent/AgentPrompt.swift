@@ -3,6 +3,15 @@ import Foundation
 import OREScene
 
 /// One authored assembly as the prompt describes it. The integrator maps the scene library's catalogue into these.
+public extension AgentPrompt {
+    /// The instructions the live app and the bake-off use: the base prompt plus the library of authored real-world objects.
+    static func instructionsWithCatalog(canvas: CGSize) -> String {
+        instructions(canvas: canvas, assemblies: AssemblyCatalog.all.map {
+            AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
+        })
+    }
+}
+
 public struct AssemblyPromptEntry: Equatable {
     public var name: String
     public var summary: String

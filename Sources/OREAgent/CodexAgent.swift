@@ -93,7 +93,7 @@ public final class CodexAgent {
             }
         }
         do {
-            try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
+            try await server.ask(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas),
                                  prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                                           cropImages: extraImages.count, history: history),
                                  attachments: screenshots.map(\.url) + extraImages,

@@ -144,7 +144,7 @@ enum Bakeoff {
         let start = ProcessInfo.processInfo.systemUptime
         var text = "", first: Double?
         do {
-            try await provider.ask(instructions: AgentPrompt.instructions(canvas: canvas),
+            try await provider.ask(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas),
                                    prompt: AgentPrompt.user(question: prompt.text, displays: []),
                                    attachments: [], effort: nil) { delta in
                 if first == nil { first = ProcessInfo.processInfo.systemUptime - start }

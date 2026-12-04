@@ -21,19 +21,28 @@ public enum StageBuilder {
     /// The renderer's parts plus, parallel to them, the key the model used to refer to each (its name, its number, or its
     /// position). The renderer numbers parts 1...N in this order, which is what a label's `partID` must be.
     public static func resolved(from mark: Mark) -> (parts: [StagePart], keys: [String]) {
-        let ownMotions = Array((mark.parts ?? []).prefix(40))
-        // A library assembly comes first; its angles are always degrees, so only the model's own parts take part in the radian guess.
-        let assembled = mark.assembly.flatMap { AssemblyCatalog.parts(name: $0, params: mark.assemblyParams ?? [:]) } ?? []
-        let motions = assembled + ownMotions
+        var own = Array((mark.parts ?? []).prefix(40))
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
-        // more likely to be integers, so a small, fractional set of angles is read as radians.
-        let angles = ownMotions.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
+        // more likely to be integers, so a small, fractional set of angles is read as radians. Assembly parts are always degrees.
+        let angles = own.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
         let radians = !angles.isEmpty && angles.allSatisfy({ abs($0) <= 6.4 }) && angles.contains { abs($0 - $0.rounded()) >= 0.05 }
+        // A named assembly expands first; the mark's own parts then add to it, and a part with the same name replaces it.
+        var motions: [(part: StagePartMotion, own: Bool)] = []
+        if let name = mark.assembly, let built = AssemblyCatalog.parts(name: name, params: mark.assemblyParams ?? [:]) {
+            motions = built.map { ($0, false) }
+            for (i, p) in own.enumerated().reversed() {
+                guard let n = p.name?.lowercased(), let at = motions.firstIndex(where: { !$0.own && $0.part.name?.lowercased() == n }) else { continue }
+                motions[at] = (p, true)
+                own.remove(at: i)
+            }
+        }
+        motions += own.map { ($0, true) }
         var parts: [StagePart] = []
         var keys: [String] = []
-        for (index, p) in motions.enumerated() {
+        for (index, entry) in motions.enumerated() {
+            let p = entry.part
             var rot = vector(p.rot)
-            if radians, index >= assembled.count, let r = rot { rot = r * (180 / .pi) }
+            if radians, entry.own, let r = rot { rot = r * (180 / .pi) }
             let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
             // A glowing ring is a torus that glows unless the model chose another material.
             let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
@@ -130,7 +139,9 @@ public enum StageBuilder {
                     beats[b].marks = beats[b].marks.compactMap { m in
                         guard m.kind == "label3d", m.stageID == nil || stageID == nil || m.stageID == stageID else { return m }
                         let key = (m.partName ?? m.partID.map(String.init))?.lowercased()
-                        guard let key, let position = keys.firstIndex(of: key) else { return nil }   // a label for a missing part is dropped
+                        // First exact match wins; failing that, the first part whose name starts with or contains the word ("valve" finds "intake_valve").
+                        guard let key, let position = keys.firstIndex(of: key) ?? keys.firstIndex(where: { $0.hasPrefix(key) })
+                            ?? keys.firstIndex(where: { $0.contains(key) }) else { return nil }   // a label for a missing part is dropped
                         var fixed = m
                         fixed.partID = position + 1
                         fixed.partName = nil

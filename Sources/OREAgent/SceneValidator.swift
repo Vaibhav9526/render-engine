@@ -37,6 +37,8 @@ struct SceneValidator {
             if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
         }
+        let assembly = wire.assembly?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let knownAssembly = assembly.map { AssemblyCatalog.parts(name: $0, params: [:]) != nil } ?? false
         if Self.paths.contains(kind) {
             guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
         } else if Self.anchored.contains(kind) {
@@ -44,7 +46,7 @@ struct SceneValidator {
             if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
         } else if ["card", "fill", "stage3d", "marquee", "capsule"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
-            if kind == "stage3d" { if parts?.isEmpty != false, wire.assembly.flatMap({ AssemblyCatalog.parts(name: $0, params: [:]) }) == nil { return nil } }
+            if kind == "stage3d" { if parts?.isEmpty != false && !knownAssembly { return nil } }
             else { guard rect != nil else { return nil } }
         } else if !Self.stageActions.contains(kind) {
             return nil
@@ -76,8 +78,10 @@ struct SceneValidator {
         mark.partID = wire.partID?.number
         mark.partName = wire.partID?.name
         mark.parts = parts
-        mark.assembly = wire.assembly
-        mark.assemblyParams = wire.params
+        if knownAssembly {
+            mark.assembly = assembly
+            mark.assemblyParams = wire.params?.values
+        }
         mark.camera = wire.camera
         mark.motion = wire.motion
         mark.side = wire.side
@@ -259,7 +263,7 @@ private struct WireMark: Decodable {
     let partID: FlexibleID?
     let parts: [StagePartMotion]?
     let assembly: String?
-    let params: [String: Double]?
+    let params: LenientNumbers?
     let camera: StageCamera?
     let motion: StageMotion?
     let side: String?
@@ -279,5 +283,26 @@ private struct FlexibleID: Decodable {
         if let n = try? c.decode(Int.self) { number = n; name = nil }
         else if let t = try? c.decode(String.self) { number = Int(t); name = Int(t) == nil ? t : nil }
         else { number = nil; name = nil }
+    }
+}
+
+/// A JSON object of numbers; anything that is not a finite number (or a numeric string) is dropped instead of failing the mark.
+private struct LenientNumbers: Decodable {
+    let values: [String: Double]
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+    init(from decoder: Decoder) throws {
+        var out: [String: Double] = [:]
+        if let c = try? decoder.container(keyedBy: Key.self) {
+            for key in c.allKeys.prefix(16) {
+                if let n = try? c.decode(Double.self, forKey: key), n.isFinite { out[key.stringValue.lowercased()] = n }
+                else if let t = try? c.decode(String.self, forKey: key), let n = Double(t), n.isFinite { out[key.stringValue.lowercased()] = n }
+            }
+        }
+        values = out
     }
 }
