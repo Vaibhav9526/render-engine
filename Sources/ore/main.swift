@@ -427,11 +427,39 @@ func notchTests() {
           MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
+func memoryTests() {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("ore-memory-test-\(UUID().uuidString)/conversation.json")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let memory = ConversationMemory(fileURL: url, maxTurns: 3)
+    check("a new memory is empty and has nothing to say to the model", memory.turns.isEmpty && memory.promptBlock() == nil)
+    memory.record(asked: "How does a lever work?", beats: [Beat(say: "A lever turns around a pivot.", marks: []), Beat(say: "A longer arm needs less force.", marks: [])])
+    check("a question with its answer is remembered", memory.turns.count == 1 && memory.promptBlock()?.contains("How does a lever work?") == true
+          && memory.promptBlock()?.contains("A longer arm needs less force.") == true)
+    memory.record(asked: "Show it in 3D", beats: [Beat(say: "Here is the model.", marks: [Mark(kind: "stage3d", duration: 1, advance: 1)])])
+    check("what was shown is noted", memory.promptBlock()?.contains("a 3D model") == true)
+    let reopened = ConversationMemory(fileURL: url, maxTurns: 3)
+    check("it survives a restart", reopened.turns.count == 2 && reopened.turns[0].asked == "How does a lever work?")
+    let perms = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue
+    check("the file is readable only by the user", perms == 0o600)
+    for i in 0..<4 { memory.record(asked: "q\(i)", beats: [Beat(say: "a\(i)", marks: [])]) }
+    check("only the last few turns are kept, oldest dropped first", memory.turns.count == 3 && memory.turns.first?.asked == "q1")
+    memory.record(asked: "", beats: [Beat(say: "x", marks: [])]); memory.record(asked: "q", beats: [Beat(say: "", marks: [])])
+    check("empty questions and silent answers are not kept", memory.turns.count == 3)
+    let prompt = AgentPrompt.user(question: "and the other one?", displays: [], history: memory.promptBlock())
+    check("the model sees earlier calls and is told to use them for follow-ups", prompt.contains("Earlier in this conversation") && prompt.contains("q3")
+          && prompt.contains("Now they ask: and the other one?") && prompt.contains("do not repeat"))
+    memory.clear()
+    check("forgetting clears memory and the file", memory.turns.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+}
+
 func modePromptTests() {
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
     check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
     check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
+    check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size"))
+    check("the prompt asks for understanding: the direct answer first, concrete names, use of context",
+          prompt.contains("Understand before you answer") && prompt.contains("FIRST sentence") && prompt.contains("name the exact button"))
 }
 
 func cropPromptTests() {
@@ -550,6 +578,7 @@ case "selftest":
     penCursorTests()
     cropPromptTests()
     modePromptTests()
+    memoryTests()
     hotKeyTests()
     stageBuilderTests()
     sketchSoundTests()

@@ -106,6 +106,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         talk.target = self
         menu.addItem(talk)
         talkItem = talk
+        let forget = menu.addItem(withTitle: "Forget our chat", action: #selector(forgetConversation), keyEquivalent: "")
+        forget.target = self
         let preferences = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         preferences.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(openOnboarding), keyEquivalent: "")
@@ -153,6 +155,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         cancelTurn()
         microphone.cancel()
     }
+
+    /// Clears the assistant's memory of earlier calls (it is kept on disk so follow-ups work across restarts).
+    @objc private func forgetConversation() { agent.memory.clear() }
 
     @objc private func openSettings() {
         settings.open()

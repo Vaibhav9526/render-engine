@@ -8,7 +8,7 @@ public struct CodexConfig {
     public var reasoningEffort: String
     public var timeout: TimeInterval
 
-    public init(executable: String = "codex", model: String = "gpt-6.2-sol", reasoningEffort: String = "low",
+    public init(executable: String = "codex", model: String = "gpt-6.2-sol", reasoningEffort: String = "medium",
                 timeout: TimeInterval = 120) {
         self.executable = executable
         self.model = model
@@ -19,7 +19,7 @@ public struct CodexConfig {
     public static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> CodexConfig {
         CodexConfig(executable: environment["ORE_CODEX_EXECUTABLE"] ?? "codex",
                     model: environment["ORE_CODEX_MODEL"] ?? "gpt-6.2-sol",
-                    reasoningEffort: environment["ORE_CODEX_EFFORT"] ?? "low")
+                    reasoningEffort: environment["ORE_CODEX_EFFORT"] ?? "medium")
     }
 
     var executableURL: URL? {
@@ -49,9 +49,12 @@ public struct AgentScreenshot {
 @MainActor
 public final class CodexAgent {
     private let server: CodexAppServer
+    /// Earlier calls, kept on disk; every answer sees them and adds itself.
+    public let memory: ConversationMemory
 
-    public init(config: CodexConfig = .fromEnvironment()) {
+    public init(config: CodexConfig = .fromEnvironment(), memory: ConversationMemory = ConversationMemory()) {
         server = CodexAppServer(config: config)
+        self.memory = memory
     }
 
     public func start() async throws { try await server.start() }
@@ -67,10 +70,13 @@ public final class CodexAgent {
         let queue = queue ?? SayQueue()
         let start = ProcessInfo.processInfo.systemUptime
         var completedBeat = false
+        var finished: [Beat] = []
+        let history = memory.promptBlock()
+        defer { memory.record(asked: question, beats: finished) }
         func emit(_ events: [BeatStreamEvent]) {
             queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
             for event in events {
-                if case .beatDone = event { completedBeat = true }
+                if case let .beatDone(_, beat) = event { completedBeat = true; finished.append(beat) }
                 onEvent(event)
             }
         }
@@ -87,7 +93,7 @@ public final class CodexAgent {
         do {
             try await server.ask(instructions: AgentPrompt.instructions(canvas: canvas),
                                  prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
-                                                          cropImages: extraImages.count),
+                                                          cropImages: extraImages.count, history: history),
                                  attachments: screenshots.map(\.url) + extraImages) { delta in
                 queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
                 if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
