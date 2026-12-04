@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import OREScene
+import ORECursor
 import ORERender
 import ORESpatial
 import OREAgent
@@ -68,6 +69,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let notch = NotchSurface()
     private let caption = FloatingSurface()
     private var ink: LiveInk?
+    private let companion = CompanionCursor()
     private let filler = FillerVoice()
     private lazy var spatial = SpatialSession()
     private var spatialHeld = false
@@ -259,7 +261,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             if self?.turnID == id { self?.showNotice("The voice response could not play.") }
         }
         let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
-        let ink = LiveInk(screen: liveScreen)
+        let ink = LiveInk(screen: liveScreen, companion: companion)
         self.ink = ink
         ink.onActivity = { [weak self] kind in
             self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
@@ -319,6 +321,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         guard activity != self.activity else { return }
         if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
+        switch activity {
+        case .listening: companion.setActivity(.listening)
+        case .thinking: companion.setActivity(.thinking)
+        case .speaking: companion.setActivity(.speaking)
+        case .idle: companion.setActivity(.idle)
+        }
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
         // Escape stays claimed while a drawing is on screen (it stays until Escape), not only while a response runs.
         if activity == .idle { notch.hide(); if ink?.isVisible != true { escapeKey.unregister() } }
@@ -350,6 +358,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateNotch(level: Float) {
+        if activity == .listening { companion.setMicrophone(level) }
         guard let screen = screen ?? NSScreen.main else { return }
         notch.show(activity, level: level, on: screen)
     }

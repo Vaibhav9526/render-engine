@@ -576,6 +576,7 @@ case "selftest":
     sayQueueTests()
     spatialTests()
     penCursorTests()
+    companionCursorTests()
     cropPromptTests()
     modePromptTests()
     memoryTests()
@@ -607,6 +608,16 @@ case "notch-preview", "notch-frames":
         }
     } catch {
         print("Preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "cursor-frames":
+    guard arguments.count == 2 else { print("usage: ore cursor-frames <directory>"); exit(2) }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try CompanionPreview.write(to: directory) }
+        print("Wrote 18 companion cursor frames on dark and light backdrops.")
+    } catch {
+        print("Cursor preview failed: \(error.localizedDescription)")
         exit(1)
     }
 case "pen-preview":
@@ -845,7 +856,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, notch-preview, notch-frames, cursor-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

@@ -36,7 +36,7 @@ public final class InkLiveCompositor {
         guard time.isFinite, let buffer = ink.commandQueue.makeCommandBuffer() else { return }
         var projections: [Int: CGPoint]?
         var stageTexture: MTLTexture?
-        if let stage, let stageEvent {
+        if let stage, let stageEvent, time >= stageStart {
             let localTime = max(0, time - stageStart)
             // Two stage textures alternate, so the next frame's 3D pass never overwrites one the ink pass is still reading.
             let sheetW = Int(sheet.width) * 2, sheetH = Int(sheet.height) * 2
