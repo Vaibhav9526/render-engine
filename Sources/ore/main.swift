@@ -643,7 +643,7 @@ case "selftest":
     dictationTests()
     dictationSessionTests()
     hotKeyTests()
-    stageBuilderTests()
+    stageBuilderTests(); generatorTests()
     sketchSoundTests()
     realModelStageTests()
     parserTests()

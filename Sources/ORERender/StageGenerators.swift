@@ -692,3 +692,39 @@ enum StageGenerators {
         return m
     }
 }
+
+// MARK: - Probe (used by the generator self-tests)
+
+/// Measurements of a built part, so tests outside this module can check size, normals and winding without touching meshes.
+public struct StageMeshStats {
+    public var vertexCount: Int
+    public var triangleCount: Int
+    public var low: SIMD3<Float>
+    public var high: SIMD3<Float>
+    public var uniform: Float
+    public var minNormalLength: Float
+    public var maxNormalLength: Float
+    public var allFinite: Bool
+    public var indicesInRange: Bool
+    /// Positions and normals, for tests that need a closer look.
+    public var positions: [SIMD3<Float>]
+    public var normals: [SIMD3<Float>]
+}
+
+public enum StageMeshProbe {
+    public static func stats(for part: StagePart) -> StageMeshStats {
+        let built = StageGenerators.build(part)
+        let m = built.mesh
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        for i in stride(from: 0, to: m.vertices.count, by: 6) {
+            positions.append(SIMD3(m.vertices[i], m.vertices[i + 1], m.vertices[i + 2]))
+            normals.append(SIMD3(m.vertices[i + 3], m.vertices[i + 4], m.vertices[i + 5]))
+        }
+        let lengths = normals.map { simd_length($0) }
+        let b = m.bounds
+        return StageMeshStats(vertexCount: m.vertexCount, triangleCount: m.indices.count / 3, low: b.low, high: b.high,
+                              uniform: built.uniform, minNormalLength: lengths.min() ?? 0, maxNormalLength: lengths.max() ?? 0,
+                              allFinite: m.vertices.allSatisfy(\.isFinite), indicesInRange: m.indices.allSatisfy { Int($0) < m.vertexCount },
+                              positions: positions, normals: normals)
+    }
+}
