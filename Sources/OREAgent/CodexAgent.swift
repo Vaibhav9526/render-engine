@@ -48,12 +48,14 @@ public struct AgentScreenshot {
 /// Owns a warm Codex connection and a new parser for each narrated answer.
 @MainActor
 public final class CodexAgent {
-    private let server: CodexAppServer
+    private let server: any AgentProvider
     /// Earlier calls, kept on disk; every answer sees them and adds itself.
     public let memory: ConversationMemory
 
-    public init(config: CodexConfig = .fromEnvironment(), memory: ConversationMemory = ConversationMemory()) {
-        server = CodexAppServer(config: config)
+    /// The provider is chosen by ORE_PROVIDER (codex by default, or opencode) unless one is passed in.
+    public init(config: CodexConfig = .fromEnvironment(), memory: ConversationMemory = ConversationMemory(),
+                provider: (any AgentProvider)? = nil) {
+        server = provider ?? AgentProviders.make(codex: config)
         self.memory = memory
     }
 

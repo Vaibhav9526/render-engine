@@ -1,0 +1,38 @@
+import Foundation
+
+/// A model backend. It receives the full instructions and the user prompt and delivers the model's raw text (say-first
+/// JSON Lines) through `onText`, in as many chunks as the backend can manage. The text then goes to `BeatStreamParser`.
+@MainActor
+public protocol AgentProvider: AnyObject {
+    /// Warm up (open a connection). Backends with nothing to warm up do nothing.
+    func start() async throws
+    func stop()
+    func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
+             onText: @escaping (String) -> Void) async throws
+}
+
+extension AgentProvider {
+    public func start() async throws {}
+    public func stop() {}
+}
+
+/// The Codex path, unchanged: the app-server streams text deltas as the model writes them.
+extension CodexAppServer: AgentProvider {}
+
+public enum AgentProviders {
+    public enum Kind: String, Equatable { case codex, opencode }
+
+    /// ORE_PROVIDER = codex (default) | opencode. Unknown values fall back to codex.
+    public static func kind(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Kind {
+        Kind(rawValue: (environment["ORE_PROVIDER"] ?? "").lowercased()) ?? .codex
+    }
+
+    @MainActor
+    public static func make(codex: CodexConfig = .fromEnvironment(),
+                            environment: [String: String] = ProcessInfo.processInfo.environment) -> any AgentProvider {
+        switch kind(environment) {
+        case .codex: return CodexAppServer(config: codex)
+        case .opencode: return OpenCodeProvider(config: .fromEnvironment(environment))
+        }
+    }
+}
