@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import Metal
 import QuartzCore
 import OREScene
@@ -7,87 +8,36 @@ import OREScene
 /// background. The scene is fixed per compositor; build a new one when beats are added.
 public final class InkLiveCompositor {
     private let ink: InkRenderer
-    private let stage: StageRenderer?
-    private let stageStart: Double
-    private let sheet: CGRect
-    private let whiteSheet: Bool
-    private var stageTextures: [MTLTexture] = []
-    private var stageFrame = 0
-    private let stageEvent: MTLSharedEvent?
-    private var eventValue: UInt64 = 0
     private let backdrop: InkBackdrop
 
     public init(scene: InkScene, scale: Float = 2, backdropLuminance: Float = 0.9) throws {
-        let renderer = try InkRenderer(scene: scene, scale: scale)
-        ink = renderer
-        stageStart = scene.stageStart ?? 0
-        whiteSheet = scene.stageRect != nil
-        sheet = scene.stageRect ?? CGRect(x: 0, y: 0, width: scene.width, height: scene.height)
-        stage = try scene.stage.map { try StageRenderer(scene: $0, device: renderer.deviceForLive) }
+        ink = try InkRenderer(scene: scene, scale: scale)
         backdrop = InkBackdrop(luminance: backdropLuminance)
-        stageEvent = scene.stage == nil ? nil : renderer.deviceForLive.makeSharedEvent()
     }
 
-    public var device: MTLDevice { ink.deviceForLive }
-    public var canvas: CGSize { CGSize(width: Double(ink.canvasForLive.x), height: Double(ink.canvasForLive.y)) }
+    public var device: MTLDevice { ink.device }
+    public var canvas: CGSize { CGSize(width: Double(ink.canvas.x), height: Double(ink.canvas.y)) }
 
     /// Encodes the frame into `target` (BGRA8) and presents `drawable` if given. Does not wait for the ink pass.
     public func draw(at time: Double, into target: MTLTexture, presenting drawable: CAMetalDrawable? = nil) throws {
         guard time.isFinite, let buffer = ink.commandQueue.makeCommandBuffer() else { return }
-        var projections: [Int: CGPoint]?
-        var stageTexture: MTLTexture?
-        if let stage, let stageEvent {
-            let localTime = max(0, time - stageStart)
-            // Two stage textures alternate, so the next frame's 3D pass never overwrites one the ink pass is still reading.
-            let sheetW = Int(sheet.width) * 2, sheetH = Int(sheet.height) * 2
-            if stageTextures.first?.width != sheetW || stageTextures.first?.height != sheetH {
-                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: sheetW, height: sheetH, mipmapped: false)
-                d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private
-                stageTextures = (0..<2).compactMap { _ in ink.deviceForLive.makeTexture(descriptor: d) }
-            }
-            if stageTextures.count == 2, let stageBuffer = stage.commandQueue.makeCommandBuffer() {
-                let texture = stageTextures[stageFrame % 2]
-                stageFrame += 1
-                try stage.encode(at: localTime, into: texture, on: stageBuffer,
-                                 background: whiteSheet ? MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1) : nil)
-                // The ink pass waits for the 3D pass on the GPU, so the main thread never blocks on it.
-                eventValue += 1
-                stageBuffer.encodeSignalEvent(stageEvent, value: eventValue)
-                stageBuffer.commit()
-                buffer.encodeWaitForEvent(stageEvent, value: eventValue)
-                stageTexture = texture
-                projections = stage.projectedParts(at: localTime, canvas: sheet.size)
-                    .mapValues { CGPoint(x: $0.x + sheet.minX, y: $0.y + sheet.minY) }
-            }
-        }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor()
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        if let stageTexture {
-            ink.drawLayersForLive(.cards, at: time, on: encoder, backdrop: backdrop, projectedParts: nil)
-            ink.drawImageForLive(stageTexture, in: sheet, on: encoder)
-            ink.drawLayersForLive(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections)
-        } else {
-            ink.encode(at: time, on: encoder, backdrop: backdrop)
-        }
-        encoder.endEncoding()
+        try ink.encodeFrame(at: time, into: target, on: buffer, backdrop: backdrop)
         if let drawable { buffer.present(drawable) }
         buffer.commit()
     }
-}
+    var commandQueue: MTLCommandQueue { ink.commandQueue }
 
-extension InkRenderer {
-    var deviceForLive: MTLDevice { device }
-    var canvasForLive: InkPoint { canvas }
-    func drawLayersForLive(_ layers: InkLayers, at time: Double, on encoder: MTLRenderCommandEncoder, backdrop: InkBackdrop,
-                           projectedParts: [Int: CGPoint]?) {
-        drawLayers(layers, at: time, on: encoder, backdrop: backdrop, projectedParts: projectedParts)
+    func capture(at time: Double, scale: Int) throws -> (MTLCommandBuffer, InkFrameReadback) {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: Int(canvas.width) * scale, height: Int(canvas.height) * scale, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let buffer = commandQueue.makeCommandBuffer() else { throw InkError("Could not snapshot the overlay") }
+        try ink.encodeFrame(at: time, into: texture, on: buffer, backdrop: backdrop)
+        return (buffer, try InkFrameReadback(copying: texture, on: buffer))
     }
-    func drawImageForLive(_ texture: MTLTexture, in rect: CGRect, on encoder: MTLRenderCommandEncoder) { drawImage(texture, in: rect, on: encoder) }
-    func drawBackdropForLive(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) { drawBackdrop(texture, on: encoder) }
+
 }
 
 /// A transparent, click-through window over one display that shows a live ink scene. The caller supplies the scene clock
@@ -99,6 +49,10 @@ public final class InkOverlayWindow {
     private var link: CADisplayLink?
     private var view: NSView?
     private var clock: () -> Double = { 0 }
+    private var presentedTime: Double?
+    private var pendingDismissal: UUID?
+    private var dismissalCompletions: [() -> Void] = []
+    private var animation: (effect: InkDismissal, style: DismissStyle, start: CFTimeInterval)?
     public private(set) var lastError: String?
     public var frameCount = 0
 
@@ -124,9 +78,30 @@ public final class InkOverlayWindow {
     }
 
     @objc private func tick() {
-        guard let compositor, let drawable = layer.nextDrawable() else { return }
-        do { try compositor.draw(at: clock(), into: drawable.texture, presenting: drawable); frameCount += 1 }
-        catch { lastError = "\(error)" }
+        if let animation {
+            let duration = animation.style == .peel ? 0.70 : 0.32
+            let progress = (CACurrentMediaTime() - animation.start) / duration
+            if progress >= 1 { hide(); return }
+            guard let drawable = layer.nextDrawable(), let buffer = compositor?.commandQueue.makeCommandBuffer()
+            else { return }
+            let texture = drawable.texture
+            let image = animation.effect.frame(progress, style: animation.style).transformed(by: CGAffineTransform(
+                scaleX: Double(texture.width) / animation.effect.extent.width,
+                y: Double(texture.height) / animation.effect.extent.height))
+            animation.effect.context.render(image, to: texture, commandBuffer: buffer,
+                bounds: CGRect(x: 0, y: 0, width: texture.width, height: texture.height),
+                colorSpace: InkFrameReadback.colors)
+            buffer.present(drawable)
+            buffer.commit()
+            return
+        }
+        guard pendingDismissal == nil, let compositor, let drawable = layer.nextDrawable() else { return }
+        do {
+            let time = clock()
+            try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
+            presentedTime = time
+            frameCount += 1
+        } catch { lastError = "\(error)" }
     }
 
     /// Show the window and start drawing; `clock` returns the current time on the scene's time axis.
@@ -144,17 +119,59 @@ public final class InkOverlayWindow {
 
     /// Replace the scene (new beats arrived). Keeps drawing the old one until the new one is built.
     public func setScene(_ scene: InkScene) throws {
-        let next = try InkLiveCompositor(scene: scene, scale: 2)
+        let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: dark ? 0.15 : 0.9)
         layer.device = next.device
         compositor = next
     }
 
     deinit { link?.invalidate() }
 
+    public enum DismissStyle { case peel, rub }
+
+    /// Freezes the current drawing and drives the peel or wipe in this same click-through window.
+    public func dismiss(_ style: DismissStyle, completion: @escaping () -> Void) {
+        dismissalCompletions.append(completion)
+        guard pendingDismissal == nil else { return }
+        guard let compositor, window.isVisible, let time = presentedTime else { hide(); return }
+        let token = UUID()
+        pendingDismissal = token
+        do {
+            let (buffer, frame) = try compositor.capture(at: time, scale: 2)
+            let device = compositor.device
+            buffer.addCompletedHandler { [weak self] buffer in
+                let result = Result { () throws -> InkDismissal in
+                    if let error = buffer.error { throw error }
+                    return try InkDismissal(readback: frame, device: device)
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.pendingDismissal == token else { return }
+                    switch result {
+                    case .success(let effect):
+                        self.animation = (effect, style, CACurrentMediaTime())
+                    case .failure(let error):
+                        self.lastError = error.localizedDescription
+                        self.hide()
+                    }
+                }
+            }
+            buffer.commit()
+        } catch {
+            lastError = error.localizedDescription
+            hide()
+        }
+    }
+
     public func hide() {
         link?.invalidate()
         link = nil
         window.orderOut(nil)
         compositor = nil
+        presentedTime = nil
+        pendingDismissal = nil
+        animation = nil
+        let completions = dismissalCompletions
+        dismissalCompletions.removeAll()
+        completions.forEach { $0() }
     }
 }

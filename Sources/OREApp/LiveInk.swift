@@ -23,6 +23,11 @@ final class LiveInk {
     private var starts: [Int: Double] = [:]
     private var pace = PaceEstimator()
     private var shown = false
+    private var sketch = SketchActivity(scene: InkScene(width: 1, height: 1, beats: []))
+    private var currentKind: SketchKind?
+    /// Called when the writing sound should change: .pen while a 2D mark is drawn, .marker while the 3D model is sketched in.
+    var onActivity: ((SketchKind?) -> Void)?
+    var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
 
@@ -64,8 +69,28 @@ final class LiveInk {
         DispatchQueue.main.asyncAfter(deadline: .now() + linger) { [weak self] in self?.stop() }
     }
 
+    /// The answer finished speaking. The drawing STAYS on screen until Escape (or the next question); only the pen cursor
+    /// and the writing sound stop.
+    func speechEnded() {
+        penCursor.hide()
+        if currentKind != nil { currentKind = nil; onActivity?(nil) }
+    }
+
+    /// Clear the drawing with an animation (peel for Escape, rub for a new question).
+    func dismiss(_ style: InkOverlayWindow.DismissStyle) {
+        guard !stopped, let target = window else { stop(); return }
+        stopped = true
+        penCursor.hide()
+        if currentKind != nil { currentKind = nil; onActivity?(nil) }
+        target.dismiss(style) { [self] in
+            // `self` is held until the animation ends so the window is not released mid-peel.
+            window = nil
+        }
+    }
+
     func stop() {
         stopped = true
+        if currentKind != nil { currentKind = nil; onActivity?(nil) }
         window?.hide()
         window = nil
         penCursor.hide()
@@ -96,6 +121,7 @@ final class LiveInk {
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
                 try target.setScene(scene)
                 penPath = PenPath(scene: scene)
+                sketch = SketchActivity(scene: scene)
                 lastError = nil
                 if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }) }
                 return
@@ -129,6 +155,8 @@ final class LiveInk {
     /// once the first sentence has started and hides with the overlay.
     private func tick() -> Double {
         let time = sceneTime()
+        let kind = starts.isEmpty ? nil : sketch.kind(at: time)
+        if kind != currentKind { currentKind = kind; onActivity?(kind) }
         guard !stopped, !starts.isEmpty, let pen = penPath.position(at: time) else { return time }
         penCursor.move(to: PenCursor.displayPoint(pen, canvas: canvas, display: screenSize))
         return time

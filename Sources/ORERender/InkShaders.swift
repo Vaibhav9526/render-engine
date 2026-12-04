@@ -41,12 +41,23 @@ enum InkShaders {
         return float2(mix(s.ta, s.tb, t), 1.0 - cov);
     }
 
-    struct CompU { float4 rect; float2 viewSize; float2 pad0; float4 color; float progress; float soft; float2 pad1; };
+    struct DashMapOut { float2 map [[color(0)]]; float distance [[depth(any)]]; };
+
+    fragment DashMapOut dash_map(MapOut in [[stage_in]], constant Seg* segs [[buffer(1)]]) {
+        Seg s = segs[in.seg];
+        float2 ab = s.b - s.a;
+        float t = saturate(dot(in.pt - s.a, ab) / max(dot(ab, ab), 1e-8));
+        float d = distance(in.pt, mix(s.a, s.b, t));
+        if (d >= max(s.wa, s.wb) + 1.5) discard_fragment();
+        return {float2(mix(s.ta, s.tb, t), d), d / 6.0};
+    }
+
+    struct CompU { float4 rect; float2 viewSize; float2 offset; float4 color; float progress; float soft; float dashLength; float dashPhase; float dashRadius; float dashKeyline; };
     struct CompOut { float4 position [[position]]; float2 uv; };
 
     vertex CompOut comp_vertex(uint vid [[vertex_id]], constant CompU& u [[buffer(0)]]) {
         float2 c = float2(vid & 1u, (vid >> 1u) & 1u);
-        float2 p = u.rect.xy + c * u.rect.zw;
+        float2 p = u.rect.xy + c * u.rect.zw - u.offset;
         CompOut o;
         o.position = float4(p.x / u.viewSize.x * 2.0 - 1.0, 1.0 - p.y / u.viewSize.y * 2.0, 0.0, 1.0);
         o.uv = c;
@@ -57,11 +68,24 @@ enum InkShaders {
                                   texture2d<float> map [[texture(0)]]) {
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
-        float cov = 1.0 - map.sample(linear, in.uv).g;
+        float field = map.sample(linear, in.uv).g;
         float onset = map.sample(nearest, in.uv).r;
+        float cov = 1.0 - field;
+        float halo = 0;
+        if (u.dashLength > 0.0) {
+            float s = onset * u.dashLength - u.dashPhase;
+            float local = abs(fract((s + 2.5) / 12.0) * 12.0 - 6.0);
+            float cap = max(0.0, local - (3.5 - u.dashRadius));
+            float edge = length(float2(field, cap)) - u.dashRadius;
+            float aa = max(fwidth(in.uv.x) * u.rect.z, 0.25);
+            cov = saturate(0.5 - edge / aa);
+            halo = u.dashKeyline * 0.42 * saturate(0.5 - (edge - 0.65) / aa);
+        }
         float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
         float alpha = cov * shown * u.color.a;
-        return float4(u.color.rgb * alpha, alpha);
+        halo *= shown * (1.0 - alpha);
+        float tone = u.color.b > u.color.r ? 1.0 : 0.02;
+        return float4(u.color.rgb * alpha + tone * halo, alpha + halo);
     }
 
     struct InkLeader { float2 start; float2 end; float4 color; };
@@ -78,9 +102,10 @@ enum InkShaders {
         return float4(alpha * runner.color.rgb + (1 - alpha) * halo, alpha + halo * (1 - alpha));
     }
 
-    fragment float4 ink_backdrop(CompOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
+    fragment float4 ink_backdrop(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]],
+                                 texture2d<float> image [[texture(0)]]) {
         constexpr sampler linear(filter::linear, address::clamp_to_edge);
-        return image.sample(linear, in.uv);
+        return image.sample(linear, in.uv) * u.progress;
     }
 
     """
