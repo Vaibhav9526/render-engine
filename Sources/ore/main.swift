@@ -338,6 +338,7 @@ func spatialTests() {
 
 func renderTests() {
     for (name, passed) in stageSelfTests() + inkSelfTests() { check(name, passed) }
+    windowCardTests()
 }
 
 @MainActor

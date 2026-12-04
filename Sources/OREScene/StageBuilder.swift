@@ -31,7 +31,9 @@ public enum StageBuilder {
         for (index, p) in motions.enumerated() {
             var rot = vector(p.rot)
             if radians, let r = rot { rot = r * (180 / .pi) }
-            parts.append(StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot, mat: p.mat, color: p.color))
+            let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
+            parts.append(StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
+                                   mat: p.mat, color: p.color, pose: p.pose, parent: parent))
             keys.append((p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased())
         }
         return (parts, keys)
@@ -99,27 +101,36 @@ public enum StageBuilder {
                     }
                 }
                 let canvas = CGSize(width: width, height: height)
+                var hostID: String?
                 var sheet = sheetRect(parts: parts, requested: mark.rect, canvas: canvas)
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
                 // around), so a white square never floats inside a much larger card.
                 let header: CGFloat = 30, pad: CGFloat = 8
                 for b in beats.indices {
                     guard let ci = beats[b].marks.firstIndex(where: { m in
-                        m.kind == "card" && (m.rect.map { $0.intersects(mark.rect ?? sheet) || $0.intersects(sheet) } ?? false)
+                        m.kind == "card" && (mark.cardID.map { m.cardID == $0 } ??
+                            (m.rect.map { $0.intersects(mark.rect ?? sheet) || $0.intersects(sheet) } ?? false))
                     }) else { continue }
-                    let titled = !(beats[b].marks[ci].text ?? "").isEmpty
-                    let top = titled ? header : 0
+                    let top = header
                     var card = CGRect(x: sheet.minX - pad, y: sheet.minY - top - pad, width: sheet.width + 2 * pad, height: sheet.height + top + 2 * pad)
                     // Keep the whole card on the canvas, moving the sheet with it.
                     let dx = max(0, -card.minX) - max(0, card.maxX - canvas.width)
                     let dy = max(0, -card.minY) - max(0, card.maxY - canvas.height)
                     card = card.offsetBy(dx: dx, dy: dy)
                     sheet = sheet.offsetBy(dx: dx, dy: dy)
-                    beats[b].marks[ci].rect = card
+                    var host = beats[b].marks[ci]
+                    host.rect = card
+                    host.style = "window"
+                    if host.cardID == nil { host.cardID = mark.cardID ?? "stage-sheet" }
+                    hostID = host.cardID
+                    beats[b].marks[ci] = host
                     break
                 }
                 scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
-                scene.stage = StageScene(parts: parts)
+                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) ? Float($0) : nil }
+                let hasHost = hostID != nil
+                scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: hasHost ? nil : true,
+                                         title: mark.text, parts: parts)
                 scene.stageStart = start
                 scene.stageRect = sheet
                 break
@@ -127,5 +138,25 @@ public enum StageBuilder {
             start += index < lineDurations.count ? lineDurations[index] : 0
         }
         return scene
+    }
+}
+
+extension InkScene {
+    public func withAgentStage() throws -> InkScene {
+        if var stage {
+            guard stage.rect == nil, let stageRect else { return self }
+            var adapted = self
+            stage.rect = stageRect
+            stage.fitSheet = true
+            adapted.stage = stage
+            return adapted
+        }
+        guard beats.contains(where: { $0.marks.contains { $0.kind == "stage3d" } }) else { return self }
+        let durations = lineDurations ?? beats.map { beat in
+            beat.marks.dropLast().reduce(0) { $0 + $1.advance } + (beat.marks.last?.duration ?? 0)
+        }
+        var adapted = StageBuilder.inkScene(width: width, height: height, beats: beats, lineDurations: durations)
+        adapted.answerEnd = answerEnd
+        return adapted
     }
 }

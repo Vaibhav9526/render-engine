@@ -17,6 +17,8 @@ public struct Mark: Codable, Equatable {
     public var color: String?
     public var tint: String?
     public var board: String?
+    public var style: String?
+    public var cardID: String?
     public var tool: String?
     public var font: String?
     public var alpha: Double?
@@ -54,11 +56,13 @@ public struct StagePartMotion: Codable, Equatable {
     public var rot: [Double]?
     public var mat: String?
     public var color: String?
+    public var pose: [StagePose]?
+    public var parent: Int?
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, spin, delay, bob }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -72,6 +76,8 @@ public struct StagePartMotion: Codable, Equatable {
         rot = try? c.decodeIfPresent([Double].self, forKey: .rot)
         mat = try? c.decodeIfPresent(String.self, forKey: .mat)
         color = try? c.decodeIfPresent(String.self, forKey: .color)
+        pose = try? c.decodeIfPresent([StagePose].self, forKey: .pose)
+        parent = try? c.decodeIfPresent(Int.self, forKey: .parent)
         spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
