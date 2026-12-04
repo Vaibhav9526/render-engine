@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import OREScene
+import ORERender
 import ORESpatial
 import OREAgent
 import OREVoice
@@ -189,6 +190,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         guard permissionState.canContinue else { openOnboarding(); return }
         guard CredentialCache.shared.config() != nil else { openSettings(); return }
+        clearDrawing(.rub)   // a new question wipes the previous drawing, like rubbing the board
         cancelTurn()
         caption.hide()
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -235,7 +237,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onFinish = { [weak self] in
             guard let self, self.turnID == id else { return }
             self.sounds.play(.done)
-            self.ink?.finish()
+            self.ink?.speechEnded()   // the drawing stays until Escape or the next question
             self.caption.hide()
             self.playback = nil
             self.changeActivity(.idle)
@@ -246,6 +248,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
         let ink = LiveInk(screen: liveScreen)
         self.ink = ink
+        ink.onActivity = { [weak self] kind in
+            self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
+        }
         reply.onLineStarted = { index, at in ink.lineStarted(index, at: at) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
@@ -300,14 +305,30 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
         talkItem?.title = activity == .listening ? "Stop listening" : "Start listening"
-        if activity == .idle { notch.hide(); escapeKey.unregister() }
+        // Escape stays claimed while a drawing is on screen (it stays until Escape), not only while a response runs.
+        if activity == .idle { notch.hide(); if ink?.isVisible != true { escapeKey.unregister() } }
         else { escapeKey.register(); updateNotch(level: 0) }
     }
 
-    /// Escape: stop listening or speaking, clear the drawing, cursor, captions and notch.
+    /// Clears the drawing with an animation: peel (Escape, like a sticky note) or rub (a new question, like wiping the board).
+    private func clearDrawing(_ style: InkOverlayWindow.DismissStyle) {
+        guard let ink else { return }
+        self.ink = nil
+        if ink.isVisible {
+            ink.dismiss(style)
+            sounds.play(style == .peel ? .stickyPeel : .boardRub)
+        } else {
+            ink.stop()
+        }
+        sounds.setLoop(nil)
+        if activity == .idle { escapeKey.unregister() }
+    }
+
+    /// Escape: stop listening or speaking, peel the drawing off, and clear the cursor, captions and notch.
     private func dismissResponse() {
         microphone.cancel()
         holdingShortcut = false
+        clearDrawing(.peel)
         cancelTurn()
         caption.hide()
         changeActivity(.idle)

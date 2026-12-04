@@ -491,6 +491,23 @@ func stageBuilderTests() {
     check("a reply without a stage3d mark has no stage", StageBuilder.inkScene(width: 800, height: 600, beats: [Beat(say: "a", marks: [])], lineDurations: [1]).stage == nil)
 }
 
+func sketchSoundTests() {
+    func stroke(_ d: Double, _ a: Double) -> Mark { Mark(kind: "line", duration: d, advance: a) }
+    let scene = InkScene(width: 800, height: 600, beats: [Beat(say: "a", marks: [stroke(1, 1.5), stroke(1, 1)]), Beat(say: "b", marks: [])],
+                         lineDurations: [3, 2])
+    let activity = SketchActivity(scene: scene)
+    check("the pen sound plays while a stroke is being drawn", activity.kind(at: 0.5) == .pen)
+    check("it is silent while nothing is being drawn", activity.kind(at: 4.5) == nil)
+    var withStage = scene
+    withStage.stage = StageScene(parts: [StagePart(kind: "box"), StagePart(kind: "cyl")])
+    withStage.stageStart = 3
+    let staged = SketchActivity(scene: withStage)
+    check("the marker-on-blackboard sound plays while the 3D model grows in", staged.kind(at: 3.5) == .marker && staged.kind(at: 3 + 0.35 + 0.65 + 0.12 + 0.5) == nil)
+    check("the four writing and clearing sounds are bundled and non-empty", MainActor.assumeIsolated {
+        let player = SoundPlayer()
+        return [SoundCue.penPaperLoop, .markerBoardLoop, .boardRub, .stickyPeel].allSatisfy { (player.duration(of: $0) ?? 0) > 0.3 } })
+}
+
 func denseIndexTests() {
     var dense = DenseLineIndex()
     // Beats 0, 2 and 5 have narration; 1, 3 and 4 are silent (cue-only).
@@ -535,6 +552,7 @@ case "selftest":
     modePromptTests()
     hotKeyTests()
     stageBuilderTests()
+    sketchSoundTests()
     realModelStageTests()
     parserTests()
     renderTests()
