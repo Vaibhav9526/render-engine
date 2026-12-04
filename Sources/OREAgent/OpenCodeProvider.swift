@@ -102,11 +102,11 @@ public final class OpenCodeProvider: AgentProvider {
     }
 
     /// Arguments are built here so tests can check them without running anything.
-    nonisolated static func arguments(model: String, message: String) -> [String] {
+    public nonisolated static func arguments(model: String, message: String) -> [String] {
         ["run", "--format", "json", "-m", model, message]
     }
 
-    nonisolated static func environment(from parent: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+    public nonisolated static func environment(from parent: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         var env: [String: String] = [:]
         for key in ["PATH", "HOME"] { if let value = parent[key] { env[key] = value } }
         return env

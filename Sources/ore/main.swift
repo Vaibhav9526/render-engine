@@ -659,9 +659,16 @@ case "selftest":
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }
+    MainActor.assumeIsolated { providerTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "bakeoff":
+    // ore bakeoff --models codex,opencode/<model> --prompts builtin|<file> --runs N --out <dir> [--limit K]
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await Bakeoff.main(Array(arguments.dropFirst()))) }
+    NSApp.run()
 case "assistant":
     MainActor.assumeIsolated { AppShell.run() }
 case "pills-preview":
