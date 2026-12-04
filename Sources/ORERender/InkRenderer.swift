@@ -159,6 +159,7 @@ public final class InkRenderer {
             let isLabel = source.kind == "label3d" || source.kind == "chip"
             let window = windowCard?.index ?? source.cardID.flatMap { layout.ids[$0] }
                 ?? (isLabel && source.partID != nil ? layout.host : nil)
+                ?? layout.window(for: source, at: timing.start)
             if !isWindow, source.kind != "stage3d", let id = source.cardID, layout.ids[id] == nil {
                 throw InkError("Unknown window card ID '\(id)'")
             }
@@ -351,5 +352,3 @@ public final class InkRenderer {
         }
     }
 }
-
-

@@ -59,9 +59,17 @@ final class LiveInk {
         scheduleRebuild()
     }
 
-    /// Speech is over: the drawing stays a moment, then clears (nothing stays on the screen).
-    func finish(linger: Double = 1.5) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + linger) { [weak self] in self?.stop() }
+    /// Clear all answer cards when narration ends. Legacy drawings keep their brief hold.
+    func finish(linger: Double? = nil) {
+        let hasCards = beats.values.contains { beat in
+            beat.marks.contains { ($0.kind == "card" && $0.style == "window") || $0.kind == "stage3d" }
+        }
+        let delay = linger ?? (hasCards ? 0 : 1.5)
+        if delay <= 0 {
+            stop()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.stop() }
+        }
     }
 
     func stop() {
@@ -91,7 +99,7 @@ final class LiveInk {
         guard beats.values.contains(where: { !$0.marks.isEmpty }), let last = ordered.last else { return }
         for attempt in 0..<2 {
             do {
-                let scene = try makeScene(through: last.id).withAgentStage()
+                let scene = try makeScene(through: last.id)
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
                 try target.setScene(scene)
@@ -108,7 +116,7 @@ final class LiveInk {
         }
     }
 
-    private func makeScene(through lastID: Int) -> InkScene {
+    private func makeScene(through lastID: Int) throws -> InkScene {
         // Beats are indexed by id; fill any gap with an empty beat so ids and positions agree.
         var lined: [Beat] = []
         var lengths: [Double] = []
@@ -122,7 +130,7 @@ final class LiveInk {
             }
         }
         // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
-        return StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
+        return try StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
     }
 
     /// One display-link frame: the scene time, with the pen cursor moved to where the pen is at that time. The cursor shows

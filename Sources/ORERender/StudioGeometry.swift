@@ -31,6 +31,8 @@ final class StudioStage {
         guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
             throw StageError("3D orbit rate must be between −2π and 2π radians per second")
         }
+        let elevation = scene.elevation ?? StageFraming.defaultElevation
+        guard (0...45).contains(elevation) else { throw StageError("3D elevation must be between 0 and 45 degrees") }
         var meshes: [String: (MeshData, GPUMesh)] = [:]
         var parts: [StudioPart] = []
         var low = SIMD3<Float>(repeating: .infinity)
@@ -120,7 +122,8 @@ final class StudioStage {
                 abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
             }
         }
-        let framing = StageFraming(points: extent, orbit: orbit, occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79)
+        let framing = StageFraming(points: extent, orbit: orbit, elevation: elevation,
+                                   occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79)
         self.framing = framing
         projectedAspect = framing.projectedAspect(of: (low - center) / radius, through: (high - center) / radius)
         shadow = StudioShadowFrame(ground: floor)
@@ -185,7 +188,7 @@ final class StudioStage {
 }
 
 struct StageFraming {
-    static let tilt: Float = 15 * .pi / 180
+    static let defaultElevation: Float = 15
     static let fov: Float = 35 * .pi / 180
     // Reference speed units, calibrated from 0.3 units ≈ 80 seconds per turn.
     static let spin: Float = 0.7
@@ -196,10 +199,13 @@ struct StageFraming {
     let top: Float
 
     let orbit: Float
+    let tilt: Float
     let occupancy: Float
 
-    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond, occupancy: Float = 0.79) {
+    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond,
+         elevation: Float = Self.defaultElevation, occupancy: Float = 0.79) {
         self.orbit = orbit
+        self.tilt = elevation * .pi / 180
         self.occupancy = occupancy
         radial = points.map { simd_length(SIMD2($0.0.x, $0.0.z)) + $0.1 }.max() ?? 0
         bottom = points.map { $0.0.y - $0.1 }.min() ?? 0
@@ -209,7 +215,7 @@ struct StageFraming {
     func camera(at time: Float, aspect: Float) -> (viewProjection: float4x4, eye: SIMD3<Float>, forward: SIMD3<Float>, yaw: Float) {
         let phase = orbit == 0 ? 0 : time.truncatingRemainder(dividingBy: 2 * .pi / abs(orbit)) * orbit
         let yaw = 0.57 + phase
-        let cosTilt = cos(Self.tilt), sinTilt = sin(Self.tilt)
+        let cosTilt = cos(tilt), sinTilt = sin(tilt)
         let vertical = tan(Self.fov / 2) * occupancy
         let horizontal = vertical * aspect
         // Fit the entire turntable sweep. These support distances cover the

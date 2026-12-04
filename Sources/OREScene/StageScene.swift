@@ -10,18 +10,21 @@ public struct StageScene: Codable, Equatable {
     public var cardID: String?
     /// Optional orbit rate in radians per second. Zero holds the opening view.
     public var orbit: Float?
+    /// Camera elevation in degrees. The renderer derives distance and clip planes from model bounds.
+    public var elevation: Float?
     /// A model-authored sheet uses the rect as a placement hint and fits the mesh to the canvas.
     public var fitSheet: Bool?
     public var title: String?
     public var parts: [StagePart]
 
-    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, orbit: Float? = nil,
+    public init(width: Int? = nil, height: Int? = nil, rect: CGRect? = nil, cardID: String? = nil, orbit: Float? = nil, elevation: Float? = nil,
                 fitSheet: Bool? = nil, title: String? = nil, parts: [StagePart]) {
         self.width = width
         self.height = height
         self.rect = rect
         self.cardID = cardID
         self.orbit = orbit
+        self.elevation = elevation
         self.fitSheet = fitSheet
         self.title = title
         self.parts = parts

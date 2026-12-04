@@ -12,7 +12,7 @@ func windowCardTests() {
         {"say":"","marks":[
           {"kind":"card","style":"window","cardID":"one","at":[20,20],"width":130,"height":150,
            "text":"A window","duration":0.45,"advance":0.1},
-          {"kind":"line","cardID":"one","points":[[30,36],[172,36],[172,155],[26,155]],"size":7,"color":"#FF0000",
+          {"kind":"line","points":[[30,36],[172,36],[172,155],[26,155]],"size":7,"color":"#FF0000",
            "halo":false,"duration":0.5,"advance":0.1}
         ]},
         {"say":"","marks":[
@@ -32,7 +32,7 @@ func windowCardTests() {
         check("window cards fade and scale to their bounds on the line clock",
               early.near(35, 80, [238, 241, 246]) == false && ready.near(35, 80, [238, 241, 246])
                   && !early.near(21, 80, [238, 241, 246]) && ready.near(21, 80, [238, 241, 246]))
-        check("window title bar has its specified color and grouped ink clips to the body",
+        check("window title bar keeps its color and spatially associated ink clips to its body",
               both.near(46, 36, [201, 208, 220]) && both.near(20, 155, [238, 241, 246])
                   && both.redPixels(x: 45..<133, y: 150..<161) > 40
                   && both.redPixels(x: 150..<182, y: 20..<170) == 0)
@@ -165,6 +165,7 @@ func agentStageTests() {
         }
         check("agent stage keeps timed IDs, pose inputs and handwritten labels",
               stage.fitSheet == true && stage.cardID == "model-card" && stage.orbit == 0
+                  && (13...15).contains(stage.elevation ?? 0)
                   && stage.parts[0].rot == SIMD3(0, 0, 5) && label.partID == 1 && label.style == "handwritten"
                   && (scene.stageStart ?? 0) > 0)
         check("agent unknown shape, material and zero scale fall back safely",

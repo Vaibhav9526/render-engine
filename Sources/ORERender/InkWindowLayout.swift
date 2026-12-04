@@ -86,7 +86,10 @@ struct InkWindowLayout {
             var mark = source
             mark.style = "window"
             if fits && index == host {
-                mark.rect = Self.sheet(around: old ?? requested, proposed: requested, aspect: aspect ?? 1, canvas: canvas)
+                mark.rect = StageBuilder.sheetRect(projectedAspect: aspect ?? 1, proposed: requested,
+                                                   anchor: old ?? requested,
+                                                   canvas: CGSize(width: Double(canvas.x), height: Double(canvas.y)),
+                                                   titleBarHeight: Double(PaperShape.windowHeaderHeight))
             }
             guard let shape = PaperShape(mark, whiteBody: index == host),
                   shape.rect.z <= canvas.x, shape.rect.w > PaperShape.windowHeaderHeight,
@@ -125,19 +128,19 @@ struct InkWindowLayout {
         stageRect = fits ? body : rect
     }
 
+    /// Older streamed marks have no card ID. Starting inside a visible window associates them with its body.
+    func window(for mark: Mark, at time: Double) -> Int? {
+        guard mark.kind != "card", mark.kind != "stage3d",
+              let point = mark.at ?? mark.points?.first ?? mark.rect.map({ CGPoint(x: $0.midX, y: $0.midY) })
+        else { return nil }
+        return windows.last { window in
+            time >= window.start && (window.originalBounds ?? window.bounds).contains(point)
+        }?.index
+    }
+
     private static func rect(_ mark: Mark) -> CGRect? {
         guard let (p, w, h) = Geometry.rectangle(mark) else { return nil }
         return CGRect(x: Double(p.x), y: Double(p.y), width: Double(w), height: Double(h))
     }
 
-    private static func sheet(around anchor: CGRect, proposed: CGRect, aspect: CGFloat, canvas: InkPoint) -> CGRect {
-        let w = Double(canvas.x), h = Double(canvas.y)
-        let maxW = w * 0.70, maxH = h * 0.70
-        let header = Double(PaperShape.windowHeaderHeight)
-        let longest = max(420, proposed.width, proposed.height) * 1.12
-        let width = min(maxW, max(420, longest * min(1, aspect)))
-        let height = min(maxH, max(320, longest * min(1, 1 / aspect) + header))
-        return CGRect(x: min(max(0, anchor.midX - width / 2), w - width),
-                      y: min(max(0, anchor.midY - height / 2), h - height), width: width, height: height)
-    }
 }
