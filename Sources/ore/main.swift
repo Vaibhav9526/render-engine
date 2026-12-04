@@ -902,6 +902,10 @@ case "mic-check":
     let pcm = mic.stop()
     print("received \(chunks) chunks, \(pcm.count) bytes (expected about 48000), peak level \(String(format: "%.2f", peak))")
     exit(pcm.count > 30_000 ? 0 : 1)
+case "prompt":
+    // Prints the model instructions (for testing other models): ore prompt
+    print(AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)))
+    exit(0)
 case "dictate-check":
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
