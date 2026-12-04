@@ -767,6 +767,11 @@ case "snapshot-agent":
         let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
         try png.write(to: URL(fileURLWithPath: arguments[3]))
     } catch { print("snapshot-agent failed:", error); exit(1) }
+case "filler-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkFiller()) }
+    NSApp.run()
 case "bench-live":
     // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
     guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }

@@ -68,6 +68,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let notch = NotchSurface()
     private let caption = FloatingSurface()
     private var ink: LiveInk?
+    private let filler = FillerVoice()
     private lazy var spatial = SpatialSession()
     private var spatialHeld = false
     private let settingsWindow = PreferenceWindow(title: "ORE Settings")
@@ -137,6 +138,13 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
         refreshPermissions()
         if !permissionState.canContinue { openOnboarding() }
+        warmUpModel()
+        if let config = CredentialCache.shared.config() { filler.prepare(config: config) }
+    }
+
+    /// Starts the model connection now, so the first question does not pay for process start and handshake.
+    private func warmUpModel() {
+        Task { [agent] in try? await agent.start() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
@@ -251,7 +259,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         ink.onActivity = { [weak self] kind in
             self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
         }
-        reply.onLineStarted = { index, at in ink.lineStarted(index, at: at) }
+        reply.onLineStarted = { [weak self] index, at in self?.filler.stop(); ink.lineStarted(index, at: at) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
         answer = Task { [weak self, reply] in
@@ -260,6 +268,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 try Task.checkCancellation()
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
+                self.filler.play()   // an immediate acknowledgement while the model starts
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
                 let spatialQuestion = await spatialTask?.value
@@ -290,9 +299,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         if let answer {
             answer.cancel()
             // A successful answer leaves its warm connection available to the next question.
-            if activity == .thinking || activity == .speaking { agent.stop() }
+            if activity == .thinking || activity == .speaking { agent.stop(); warmUpModel() }
         }
         answer = nil
+        filler.stop()
         playback?.stop()
         playback = nil
         ink?.stop()
