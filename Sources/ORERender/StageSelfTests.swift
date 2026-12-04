@@ -43,7 +43,7 @@ public func stageSelfTests() -> [(String, Bool)] {
     let corners: [SIMD3<Float>] = [SIMD3(-1.4, -0.15, -0.25), SIMD3(1.4, 0.15, 0.25)]
     let fit = StageFraming(points: corners.map { ($0, 0) })
     let camera = fit.camera(at: 0, aspect: 0.55)
-    let tilt = requireTilt(camera.eye)
+    let tilt = requireTilt(-camera.forward)   // the view direction; the eye sits on it, off-centre targets included
     let inside = stride(from: Float(0), through: 36, by: 1).allSatisfy { time in
         let camera = fit.camera(at: time, aspect: 0.55)
         return corners.allSatisfy { p in
