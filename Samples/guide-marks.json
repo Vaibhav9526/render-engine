@@ -1,0 +1,28 @@
+{
+  "width": 860,
+  "height": 580,
+  "lineDurations": [2, 1.8, 2.4],
+  "beats": [
+    {
+      "say": "Start with the first kick step in this sequence.",
+      "marks": [
+        {"kind":"ring","at":[215,190],"duration":0.42,"advance":0.24},
+        {"kind":"tag","at":[215,190],"text":"kick step one","duration":0.24,"advance":0.24}
+      ]
+    },
+    {
+      "say": "This area holds the rest of the steps.",
+      "marks": [
+        {"kind":"marquee","rect":[[394,163],[270,136]],"duration":0.5,"advance":0.35},
+        {"kind":"tag","at":[530,160],"text":"DL Breaker loop","duration":0.22,"advance":0.22}
+      ]
+    },
+    {
+      "say": "Follow this arrow, then check the next beat.",
+      "marks": [
+        {"kind":"arrow","points":[[220,357],[418,407],[600,358]],"dash":true,"color":"#E8A33A","size":3,"duration":0.75,"advance":0.48},
+        {"kind":"underline","points":[[493,473],[688,473]],"tool":"dashed","size":3,"duration":0.52,"advance":0.52}
+      ]
+    }
+  ]
+}

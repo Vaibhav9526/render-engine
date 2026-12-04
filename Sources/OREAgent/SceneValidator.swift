@@ -8,14 +8,26 @@ struct SceneValidator {
     static let maxBeats = 12
 
     private static let paths: Set<String> = ["line", "underline", "curve", "arrow"]
-    private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot"]
+    private static let anchored: Set<String> = ["text", "circle", "ellipse", "rect", "highlight", "point", "dot", "ring", "tag"]
     private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
     private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
-                                                 "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase"]
+                                                 "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase", "wedge",
+                                                 "lathe", "arrow", "glowring", "ring"]
+
+    /// Next-step pills: at most this many per answer, and this many characters each.
+    static let maxSuggestions = 3
+    static let maxSuggestionLength = 40
 
     func decodeMark(_ data: Data) -> Mark? {
         guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
         let kind = wire.kind
+        if kind == "suggest" {
+            // Not drawn: a follow-up the person can tap. Kept as a mark so it travels with its beat.
+            let words = (wire.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !words.isEmpty else { return nil }
+            let text = String(words.prefix(Self.maxSuggestionLength)).trimmingCharacters(in: .whitespaces)
+            return Mark(kind: "suggest", text: text, duration: 0, advance: 0)
+        }
         let text = wire.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let at = wire.at.flatMap(clampedPoint)
         let path = wire.points?.compactMap(clampedPoint)
@@ -25,14 +37,16 @@ struct SceneValidator {
             if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
         }
+        let assembly = wire.assembly?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let knownAssembly = assembly.map { AssemblyCatalog.parts(name: $0, params: [:]) != nil } ?? false
         if Self.paths.contains(kind) {
             guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
         } else if Self.anchored.contains(kind) {
             guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
-            if kind == "text", text?.isEmpty != false { return nil }
-        } else if ["card", "fill", "stage3d"].contains(kind) {
+            if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
+        } else if ["card", "fill", "stage3d", "marquee", "capsule"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
-            if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
+            if kind == "stage3d" { if parts?.isEmpty != false && !knownAssembly { return nil } }
             else { guard rect != nil else { return nil } }
         } else if !Self.stageActions.contains(kind) {
             return nil
@@ -47,6 +61,7 @@ struct SceneValidator {
             mark.width = wire.width.map { min(max($0, 0), max(0, Double(canvas.width - at.x))) }
             mark.height = wire.height.map { min(max($0, 0), max(0, Double(canvas.height - at.y))) }
         }
+        mark.pad = wire.pad.map { min(max($0, 0), 40) }
         mark.radius = wire.radius.map { max($0, 0) }
         mark.radiusX = wire.radiusX.map { max($0, 0) }
         mark.radiusY = wire.radiusY.map { max($0, 0) }
@@ -54,9 +69,19 @@ struct SceneValidator {
         mark.color = wire.color
         mark.tint = wire.tint
         mark.board = wire.board
+        mark.style = wire.style
+        mark.tool = wire.tool
+        mark.dash = wire.dash
+        mark.animate = wire.animate
+        mark.cardID = wire.cardID
         mark.stageID = wire.stageID
-        mark.partID = wire.partID
+        mark.partID = wire.partID?.number
+        mark.partName = wire.partID?.name
         mark.parts = parts
+        if knownAssembly {
+            mark.assembly = assembly
+            mark.assemblyParams = wire.params?.values
+        }
         mark.camera = wire.camera
         mark.motion = wire.motion
         mark.side = wire.side
@@ -84,6 +109,8 @@ struct SceneValidator {
         case "text": return (0.4 + 0.015 * letters, 0.7 * (0.35 + 0.012 * letters))
         case "point", "dot": return (0.25, 0.06)
         case "card": return (0.45, 0.3)
+        case "ring", "marquee", "capsule": return (0.38, 0.24)
+        case "tag": return (0.22, 0.15)
         case "stage3d": return (0.35, 0.12)
         case "fill", "highlight": return (0.35, 0.245)
         default:
@@ -226,15 +253,56 @@ private struct WireMark: Decodable {
     let color: String?
     let tint: String?
     let board: String?
+    let style: String?
+    let tool: String?
+    let dash: Bool?
+    let pad: Double?
+    let animate: Bool?
+    let cardID: String?
     let stageID: String?
-    let partID: Int?
+    let partID: FlexibleID?
     let parts: [StagePartMotion]?
+    let assembly: String?
+    let params: LenientNumbers?
     let camera: StageCamera?
     let motion: StageMotion?
     let side: String?
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, stageID, partID, parts, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, side
+    }
+}
+
+/// A part reference the model wrote as a number (3) or a name ("rod").
+private struct FlexibleID: Decodable {
+    let number: Int?
+    let name: String?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let n = try? c.decode(Int.self) { number = n; name = nil }
+        else if let t = try? c.decode(String.self) { number = Int(t); name = Int(t) == nil ? t : nil }
+        else { number = nil; name = nil }
+    }
+}
+
+/// A JSON object of numbers; anything that is not a finite number (or a numeric string) is dropped instead of failing the mark.
+private struct LenientNumbers: Decodable {
+    let values: [String: Double]
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+    init(from decoder: Decoder) throws {
+        var out: [String: Double] = [:]
+        if let c = try? decoder.container(keyedBy: Key.self) {
+            for key in c.allKeys.prefix(16) {
+                if let n = try? c.decode(Double.self, forKey: key), n.isFinite { out[key.stringValue.lowercased()] = n }
+                else if let t = try? c.decode(String.self, forKey: key), let n = Double(t), n.isFinite { out[key.stringValue.lowercased()] = n }
+            }
+        }
+        values = out
     }
 }

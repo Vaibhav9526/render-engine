@@ -10,7 +10,7 @@ public enum AppShellPreview {
 
     public static func write(to directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for activity in [NotchActivity.listening, .thinking, .speaking] {
+        for activity in [NotchActivity.listening, .thinking, .speaking, .dictating] {
             try exportNotch(name: "notch-\(activity.rawValue.lowercased())", to: directory,
                             opening: 1, opacity: 1, from: activity, to: activity, mix: 1, level: 0.84, dotTime: 0.22)
         }
@@ -18,13 +18,23 @@ public enum AppShellPreview {
         let permissions = PermissionState(microphone: true, screenRecording: false, inputMonitoring: false)
         try export(OnboardingView(permissions: permissions, request: { _ in }, openSettings: { _ in },
                                   refresh: {}, proceed: {}), name: "onboarding", to: directory)
-        let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}))
+        // Previews never read the person's real dictionary.
+        let noWords = DictationDictionary(url: FileManager.default.temporaryDirectory.appendingPathComponent("ore-none-\(UUID().uuidString).json"))
+        let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}), dictionary: noWords)
         try export(SettingsView(model: model, preview: true), name: "settings", to: directory)
         model.voice = .rachel
         try export(SettingsView(model: model, preview: true), name: "settings-rachel", to: directory)
         model.voice = .custom
         model.customID = "voice_example_01"
         try export(SettingsView(model: model, preview: true), name: "settings-custom", to: directory)
+        let sample = FileManager.default.temporaryDirectory.appendingPathComponent("ore-dictionary-preview-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: sample) }
+        let words = DictationDictionary(url: sample)
+        for (heard, word) in [("klaud", "Claude"), ("cooper nettys", "Kubernetes"), (nil, "Vaibhav"), ("or e", "ORE")] as [(String?, String)] {
+            words.add(original: heard, replacement: word)
+        }
+        let dictionaryModel = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}), dictionary: words)
+        try export(SettingsView(model: dictionaryModel, preview: true), name: "settings-dictionary", to: directory)
         if let icon = ReferenceStyle.menuIcon {
             try export(Image(nsImage: icon).resizable().scaledToFit().frame(width: 20, height: 20).padding(8)
                 .background(ReferenceStyle.matte), name: "menu-icon", to: directory)
