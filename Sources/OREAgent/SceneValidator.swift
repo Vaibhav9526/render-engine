@@ -44,7 +44,7 @@ struct SceneValidator {
             if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
         } else if ["card", "fill", "stage3d", "marquee", "capsule"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
-            if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
+            if kind == "stage3d" { if parts?.isEmpty != false, wire.assembly.flatMap({ AssemblyCatalog.parts(name: $0, params: [:]) }) == nil { return nil } }
             else { guard rect != nil else { return nil } }
         } else if !Self.stageActions.contains(kind) {
             return nil
@@ -76,6 +76,8 @@ struct SceneValidator {
         mark.partID = wire.partID?.number
         mark.partName = wire.partID?.name
         mark.parts = parts
+        mark.assembly = wire.assembly
+        mark.assemblyParams = wire.params
         mark.camera = wire.camera
         mark.motion = wire.motion
         mark.side = wire.side
@@ -256,13 +258,15 @@ private struct WireMark: Decodable {
     let stageID: String?
     let partID: FlexibleID?
     let parts: [StagePartMotion]?
+    let assembly: String?
+    let params: [String: Double]?
     let camera: StageCamera?
     let motion: StageMotion?
     let side: String?
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, side
     }
 }
 

@@ -36,6 +36,9 @@ public struct Mark: Codable, Equatable {
     /// When the model names a part ("rod") instead of numbering it, the name; resolved to a part number when the scene is built.
     public var partName: String?
     public var parts: [StagePartMotion]?
+    /// A named library assembly (AssemblyCatalog) whose parts are added before `parts`, and its tuning numbers.
+    public var assembly: String?
+    public var assemblyParams: [String: Double]?
     public var camera: StageCamera?
     public var motion: StageMotion?
     public var side: String?
