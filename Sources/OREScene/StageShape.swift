@@ -201,56 +201,97 @@ public enum StageRepair {
         return (p, warnings)
     }
 
-    /// Approximate full size of a part along x, y, z before its own rotation. Used for sheet layout only; the renderer frames the
-    /// real mesh.
-    public static func approximateSize(of part: StagePart) -> SIMD3<Float>? {
+    /// Approximate axis-aligned bounds of a parametric part about its own origin, before its own `rot`, as the generators build it
+    /// (a lathe sits where its profile puts it, an arrow where its points put it, copies and rings extend from their start). Used for
+    /// sheet layout and checked against the real meshes in the self-tests; the renderer frames and tests occlusion on the real mesh.
+    /// A cut (partial revolve) keeps the full bounds, so this may be larger than the mesh but never smaller.
+    public static func approximateBounds(of part: StagePart) -> (low: SIMD3<Float>, high: SIMD3<Float>)? {
         guard let s = part.shape, !s.isEmpty else { return nil }
         let kind = part.kind.lowercased()
-        var size: SIMD3<Float>
+        var lo: SIMD3<Float>, hi: SIMD3<Float>
         let r = s.r ?? 0.5
+        func centred(_ size: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>) { (-size / 2, size / 2) }
         switch kind {
         case "box", "roundedbox", "rbox":
-            if let v = vec(s.size) { size = v } else { size = SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1) }
+            let size = vec(s.size) ?? SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1)
+            (lo, hi) = centred(simd_abs(size))
         case "cyl", "cylinder", "cone", "frustum", "tube":
-            size = SIMD3(2 * max(r, s.top ?? 0), s.h ?? 1, 2 * max(r, s.top ?? 0))
-        case "sphere": size = SIMD3(2 * r, (s.dome == true ? 1 : 2) * r, 2 * r)
+            let wide = max(r, kind == "cone" ? 0 : (kind == "frustum" ? (s.top ?? r * 0.5) : (s.top ?? r)))
+            (lo, hi) = centred(SIMD3(2 * wide, s.h ?? 1, 2 * wide))
+        case "sphere":
+            (lo, hi) = s.dome == true ? (SIMD3(-r, 0, -r), SIMD3(r, r, r)) : centred(SIMD3(repeating: 2 * r))
         case "torus", "ring", "glowring":
             let big = s.r ?? 1, t = s.tube ?? min(0.2, 0.4 * big)
-            size = SIMD3(2 * (big + t), 2 * t, 2 * (big + t))
-        case "capsule": let cr = s.r ?? 0.3; size = SIMD3(2 * cr, (s.h ?? 1) + 2 * cr, 2 * cr)
-        case "gear": let gr = s.r ?? 1; size = SIMD3(2 * gr, s.w ?? 0.3, 2 * gr)
-        case "spring": let sr = (s.r ?? 0.5) + (s.wire ?? 0.06); size = SIMD3(2 * sr, s.h ?? 2, 2 * sr)
+            (lo, hi) = centred(SIMD3(2 * (big + t), 2 * t, 2 * (big + t)))
+        case "capsule":
+            let cr = s.r ?? 0.3
+            (lo, hi) = centred(SIMD3(2 * cr, (s.h ?? 1) + 2 * cr, 2 * cr))
+        case "gear":
+            let gr = s.r ?? 1
+            (lo, hi) = centred(SIMD3(2 * gr, s.w ?? 0.3, 2 * gr))
+        case "spring":
+            let sr = max(s.r ?? 0.5, s.wire ?? 0.06) + (s.wire ?? 0.06)
+            (lo, hi) = centred(SIMD3(2 * sr, s.h ?? 2, 2 * sr))
         case "lathe":
-            let pts = (s.profile ?? []).filter { $0.count >= 2 }
+            let pts = (s.profile ?? []).filter { $0.count >= 2 && $0[0].isFinite && $0[1].isFinite }
             guard !pts.isEmpty else { return nil }
-            let mr = pts.map { abs($0[0]) }.max() ?? 0.5
-            size = SIMD3(2 * mr, (pts.map { $0[1] }.max() ?? 0) - (pts.map { $0[1] }.min() ?? 0), 2 * mr)
+            let mr = pts.map { max($0[0], 0) }.max() ?? 0.5
+            lo = SIMD3(-mr, pts.map { $0[1] }.min() ?? 0, -mr)
+            hi = SIMD3(mr, pts.map { $0[1] }.max() ?? 0, mr)
         case "arrow", "pipe":
             let pts = (s.points ?? []).filter { $0.count >= 3 }
             guard pts.count >= 2 else { return nil }
-            var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
+            lo = SIMD3(repeating: .infinity); hi = -lo
             for q in pts { let v = SIMD3(q[0], q[1], q[2]); lo = simd_min(lo, v); hi = simd_max(hi, v) }
-            size = (hi - lo) + SIMD3(repeating: 2 * (s.r ?? 0.1))
+            // The generators stand arrows and pipes on the middle of their points (see `apply`).
+            let c = (lo + hi) / 2
+            lo = lo - c - SIMD3(repeating: s.r ?? 0.1); hi = hi - c + SIMD3(repeating: s.r ?? 0.1)
         default: return nil
         }
-        if let a = vec(s.axis), simd_length(a) > 1e-6 {
-            let n = simd_normalize(a)
-            if abs(n.x) > 0.9 { size = SIMD3(size.y, size.x, size.z) }
-            else if abs(n.z) > 0.9 { size = SIMD3(size.x, size.z, size.y) }
-            else if abs(n.y) < 0.9 { size = SIMD3(repeating: max(size.x, size.y, size.z)) }
+        func transform(_ f: (SIMD3<Float>) -> SIMD3<Float>) {
+            var l = SIMD3<Float>(repeating: .infinity), h = -l
+            for i in 0..<8 {
+                let p = f(SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z))
+                l = simd_min(l, p); h = simd_max(h, p)
+            }
+            lo = l; hi = h
         }
-        if let st = vec(s.stretch) { size *= SIMD3(abs(st.x), abs(st.y), abs(st.z)) }
+        if let a = vec(s.axis), simd_length(a) > 1e-6, abs(simd_normalize(a).y - 1) > 1e-5 {
+            let q = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(a))
+            transform { q.act($0) }
+        }
+        if let st = vec(s.stretch), simd_abs(st).min() > 1e-4 { transform { $0 * st } }
         if let a = s.around, a.n > 1 {
-            let off = vec(a.offset) ?? .zero
-            let reach = simd_length(off) + max(size.x, size.y, size.z) / 2
-            let axis = (vec(a.axis).map { simd_length($0) > 1e-6 ? simd_normalize($0) : nil } ?? nil) ?? SIMD3(0, 1, 0)
-            let ring = SIMD3<Float>(repeating: 2 * reach)
-            size = SIMD3(abs(axis.x) > 0.9 ? size.x : ring.x, abs(axis.y) > 0.9 ? size.y : ring.y, abs(axis.z) > 0.9 ? size.z : ring.z)
+            // Turn one copy (twisted, then offset) through a full revolution: the ring's bounds are those of its swept points.
+            let offset = vec(a.offset) ?? .zero
+            var axis = SIMD3<Float>(0, 1, 0)
+            if let v = vec(a.axis), simd_length(v) > 1e-6 { axis = simd_normalize(v) }
+            var radial = simd_length(offset) > 1e-6 ? simd_normalize(offset) : simd_cross(axis, SIMD3(0, 0, 1))
+            if simd_length(radial) < 1e-6 { radial = SIMD3(1, 0, 0) }
+            let twist = simd_quatf(angle: (a.twist ?? 0) * .pi / 180, axis: simd_normalize(radial))
+            let n = min(max(a.n, 1), 256)
+            var l = SIMD3<Float>(repeating: .infinity), h = -l
+            for k in 0..<n {
+                let turn = simd_quatf(angle: 2 * .pi * Float(k) / Float(n), axis: axis)
+                for i in 0..<8 {
+                    let p = turn.act(twist.act(SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z)) + offset)
+                    l = simd_min(l, p); h = simd_max(h, p)
+                }
+            }
+            lo = l; hi = h
         }
         if let c = s.copies, c.n > 1, let step = vec(c.step) {
-            size += SIMD3(abs(step.x), abs(step.y), abs(step.z)) * Float(min(c.n, 256) - 1)
+            let end = step * Float(min(c.n, 256) - 1)
+            lo = simd_min(lo, lo + end); hi = simd_max(hi, hi + end)
         }
-        let u = max(abs(part.scale?.x ?? 1), abs(part.scale?.y ?? 1), abs(part.scale?.z ?? 1))
-        return size * u
+        // `scale` multiplies each axis; a shaped part with an uneven scale is stretched by the rest after the uniform multiple.
+        let sc = part.scale ?? SIMD3(repeating: 1)
+        let a = lo * sc, b = hi * sc
+        return (simd_min(a, b), simd_max(a, b))
+    }
+
+    /// Approximate full size of a part along x, y, z before its own rotation (see `approximateBounds`).
+    public static func approximateSize(of part: StagePart) -> SIMD3<Float>? {
+        approximateBounds(of: part).map { $0.high - $0.low }
     }
 }

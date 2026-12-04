@@ -57,9 +57,22 @@ public enum StageBuilder {
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude), hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for part in parts {
             let center = part.pos ?? .zero
-            var scale = part.scale ?? SIMD3(repeating: 1)
-            // A part built from physical parameters reports its real size instead of its scale.
-            if let size = StageRepair.approximateSize(of: part) { scale = size }
+            // A part built from physical parameters reports the bounds of its real mesh (an offset lathe, a ring of blades, a row of
+            // copies sit where they are built), not a box around its position.
+            if let box = StageRepair.approximateBounds(of: part) {
+                if (part.rot ?? .zero) == .zero {
+                    lo = simd_min(lo, center + box.low)
+                    hi = simd_max(hi, center + box.high)
+                } else {
+                    // A rotated part can reach as far as its farthest corner in any direction.
+                    let reach = simd_max(simd_abs(box.low), simd_abs(box.high))
+                    let sphere = SIMD3<Float>(repeating: simd_length(reach))
+                    lo = simd_min(lo, center - sphere)
+                    hi = simd_max(hi, center + sphere)
+                }
+                continue
+            }
+            let scale = part.scale ?? SIMD3(repeating: 1)
             // An unrotated part keeps its shape; a rotated one can reach up to its largest half-size in any direction.
             let rotated = (part.rot ?? .zero) != .zero
             let reach = rotated ? SIMD3<Float>(repeating: max(abs(scale.x), abs(scale.y), abs(scale.z)) * 0.5)
@@ -70,12 +83,19 @@ public enum StageBuilder {
         return simd_max(hi - lo, SIMD3(repeating: 0.001))
     }
 
+    /// Extra sheet width for the label columns beside a model.
+    public static let labelRoom = 1.15
+
     /// The sheet: aspect follows the object (a tall object gets a tall sheet), at least 420 x 320 points, at most 70% of
     /// the canvas, centred on the model's requested rectangle (or the right of the screen) and kept on the canvas.
     public static func sheetRect(parts: [StagePart], requested: CGRect?, canvas: CGSize) -> CGRect {
         let size = extents(of: parts)
-        let wide = Double(size.x + 0.5 * size.z)
-        let tall = Double(size.y * 0.9 + 0.35 * size.z)
+        // The size seen from the default view (a few tenths of a radian off the front, tilted 15 degrees): the width is mostly x with a
+        // little of the depth, the height is y with a little of the length and depth tilted into view. Measured against the
+        // renderer's real projection in the self-tests (FramingTests). A wide model gets 15% extra width: its labels stand in columns
+        // beside it, not on it.
+        let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
+        let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
         let aspect = min(max(wide / max(tall, 0.001), 0.55), 2.0)
         let maxW = canvas.width * maximumFraction, maxH = canvas.height * maximumFraction
         var height = min(max(canvas.height * 0.5, minimumSheet.height), maxH)
