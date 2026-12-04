@@ -12,7 +12,7 @@ Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor
 
 </div>
 
-> **Status: working prototype.** The pieces below are built and tested headless (187 checks), and the whole chain was run
+> **Status: working prototype.** The pieces below are built and tested headless (569 checks), and the whole chain was run
 > end to end from a typed question. The microphone and hotkey loop, and how it feels on a real desktop, have **not**
 > been verified by a person yet. See [What is verified](#what-is-verified-and-what-is-not).
 
@@ -24,6 +24,10 @@ Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor
 - ✏️ **Pen-drawn cards.** Felt-pen strokes, paper cards, handwriting, and a contrast halo so ink stays readable on any backdrop.
 - 🔵 **A guiding cursor.** A small blue triangle with a ghost behind it follows the pen from mark to mark.
 - 👆 **Hold and hover.** Keep the keys down and rest on, circle, or scribble across something: a salmon trail follows your pointer and the question carries that spot (a crop of it, plus the real button or field under it if Accessibility is allowed).
+- 🧰 **A library of real-world objects.** The model can pick an authored 3D assembly by name and tune it: turbofan, piston engine, gear train, lever, pulley, wind turbine, electric motor, hydraulic jack, solar system, atom, DNA helix, heart, animal cell, circuit, volcano, Earth's layers. Anything else is built from parts (revolved profiles, radial copies, cutaways) with real proportions.
+- ⌨️ **Dictation.** Hold `Control` + `Fn` (or `Control` + `Option` + `D`), speak, and it is typed into the focused field: streamed, with digits for numbers, safe insertion, and learned corrections. Double-tap for hands-free.
+- 🎯 **Highlights that hug the text.** Underlines, outlines and tags snap onto the real words on screen.
+- 🔌 **Pluggable model.** Codex is the default; an opencode route (for example `deepseek-v4.1-flash-free`) and a bake-off command compare models. See `docs/providers.md`.
 - ⎋ **Escape stops everything.** Speech, drawing, cursor, captions and the notch all clear.
 
 <table>
@@ -95,7 +99,7 @@ Open **Settings…** in the menu bar to save the key in the Keychain and pick a 
 |---|---|
 | `ore assistant` | The menu-bar app |
 | `ore ask "…"` | Question → model → voice → live drawing, no microphone |
-| `ore selftest` · `selftest-audio` | Headless checks (187 + 11) |
+| `ore selftest` · `selftest-audio` | Headless checks (569 + 11) |
 | `ore voice-live [--play]` | Streams four live sentences and measures gaps (spends a few credits) |
 | `ore snapshot2d` · `snapshot3d` · `snapshot-agent` | Offscreen renders to PNG; `snapshot-agent` takes the model's own JSON Lines |
 | `ore bench-live` | Draws live frames headlessly and reports encode time |
@@ -121,7 +125,7 @@ One module per concern; dependencies point down only ([`docs/ARCHITECTURE.md`](d
 
 **Verified** (headless, or measured against the real services on one Mac):
 
-- 187 self-checks plus 11 audio checks pass: timing, parsing, validation, geometry, hotkey registration, spatial gestures, sheet sizing.
+- 569 self-checks plus 11 audio checks pass: timing, parsing, validation, geometry, hotkey registration, spatial gestures, dictation, snapping, labels, generators, assemblies, prompts.
 - Streaming voice with a real key: first sound about 0.3 s after the requests, about 50 ms of silence over four sentences, every word event reported.
 - The whole chain from a typed question: model → speech → live drawing, with the sentence ready before its first mark in every beat. The model's own first output (about 5 s) is the main delay.
 - Live frames encode in well under a millisecond on the main thread; the 3D pass is synchronised on the GPU, not by waiting.
