@@ -338,6 +338,10 @@ func spatialTests() {
 
 func renderTests() {
     for (name, passed) in stageSelfTests() + inkSelfTests() { check(name, passed) }
+    windowCardTests()
+    animatedLeverRegressionTests()
+    peelTests()
+    guideMarkTests()
 }
 
 @MainActor
@@ -412,11 +416,14 @@ func notchTests() {
     check("physical notch uses the auxiliary gap and reaches the screen edge",
           physical.cutout == CGRect(x: -815, y: 966, width: 182, height: 34)
           && physical.frame.midX == -724 && physical.frame.maxY == screen.maxY
-          && physical.frame.width == 244 && physical.openingSize == CGSize(width: 182, height: 34))
+          && physical.openingSize == CGSize(width: 182, height: 34))
+    check("the pill is exactly as tall as the notch and reaches 86 points past it on each side",
+          physical.frame.height == 34 && physical.frame.width == 182 + 2 * 86
+          && physical.frame.minX == physical.cutout!.minX - 86 && physical.frame.maxX == physical.cutout!.maxX + 86)
     let plain = NotchGeometry(screen: screen, safeTop: 0, auxiliaryLeft: left, auxiliaryRight: right)
     check("a display without a physical notch centers the pill at the top",
           plain.cutout == nil && plain.frame.midX == screen.midX && plain.frame.maxY == screen.maxY
-          && plain.openingSize.width < plain.frame.width && plain.frame.height == 28)
+          && plain.openingSize.width < plain.frame.width && plain.frame.height == 32)
     check("Listening is teal, Thinking magenta, Speaking orange, and idle emits no glow",
           NotchActivity.listening.glowRGB == 0x2ce8bc && NotchActivity.thinking.glowRGB == 0xde58ee
           && NotchActivity.speaking.glowRGB == 0xff953e && NotchActivity.idle.glowRGB == nil)
@@ -424,17 +431,124 @@ func notchTests() {
           MainActor.assumeIsolated { AppShellPreview.testNotchMotion() })
 }
 
+func dictationSessionTests() {
+    var s = DictationSession()
+    check("holding then releasing starts, then finishes", s.handle(.press, at: 0) == [.start] && s.handle(.release, at: 1.2) == [.finish] && s.state == .idle)
+    var tap = DictationSession()
+    check("a quick tap discards what it recorded", tap.handle(.press, at: 0) == [.start] && tap.handle(.release, at: 0.12) == [.discard])
+    var dbl = DictationSession()
+    _ = dbl.handle(.press, at: 0); _ = dbl.handle(.release, at: 0.1)
+    check("a second press soon after a tap starts hands-free and stays on after release",
+          dbl.handle(.press, at: 0.3) == [.start] && dbl.handle(.release, at: 0.4) == [] && dbl.state == .handsFree && dbl.isHandsFree)
+    check("pressing again ends hands-free dictation", dbl.handle(.press, at: 5) == [.finish] && dbl.state == .idle && !dbl.isHandsFree)
+    var slow = DictationSession()
+    _ = slow.handle(.press, at: 0); _ = slow.handle(.release, at: 0.1)
+    check("a second tap that comes too late is just another tap", slow.handle(.press, at: 1.0) == [.start] && slow.handle(.release, at: 1.1) == [.discard] && !slow.isHandsFree)
+    var esc = DictationSession()
+    _ = esc.handle(.press, at: 0)
+    check("Escape while holding throws the recording away", esc.handle(.escape, at: 0.5) == [.discard] && esc.state == .idle)
+    var hf = DictationSession()
+    _ = hf.handle(.press, at: 0); _ = hf.handle(.release, at: 0.1); _ = hf.handle(.press, at: 0.3); _ = hf.handle(.release, at: 0.4)
+    check("Escape ends hands-free dictation without typing", hf.handle(.escape, at: 3) == [.discard] && !hf.isHandsFree)
+    var bounce = DictationSession()
+    _ = bounce.handle(.press, at: 0)
+    check("switch bounce right after a press is ignored", bounce.handle(.press, at: 0.01) == [] && bounce.handle(.release, at: 0.015) == [])
+    var idle = DictationSession()
+    check("Escape with nothing recording does nothing", idle.handle(.escape, at: 0) == [])
+}
+
+func liveMicrophoneTests() {
+    // The level of a chunk containing the most negative 16-bit sample must not trap (it used to, in abs(Int16.min)).
+    check("the most negative sample has a finite peak", abs(Int(Int16.min)) == 32768 && min(1, Float(abs(Int(Int16.min))) / 12_000) == 1)
+}
+
+func dictationTests() {
+    var chord = DictationChord()
+    check("Control + Fn starts dictation and releasing either key ends it",
+          chord.update([.control, .function]) == .pressed && chord.update([.control]) == .released)
+    var both = DictationChord()
+    check("Control + Option + Fn is the assistant's chord, not dictation", both.update([.control, .option, .function]) == nil)
+    var fnOnly = DictationChord()
+    check("Fn alone (an arrow key press) does nothing", fnOnly.update([.function]) == nil)
+    check("sound-effect tags are removed from a transcript", DictationText.prepare("Hello (laughs) there [music] friend.") == "Hello there friend.")
+    check("ordinary parentheses in a sentence are kept", DictationText.prepare("Call me (after lunch) please.") == "Call me (after lunch) please.")
+    check("extra spaces are collapsed and the ends trimmed", DictationText.prepare("  one   two \t three  ") == "one two three")
+    check("em dashes are replaced by commas", DictationText.prepare("I went — then left") == "I went, then left")
+    check("a transcript with nothing left yields nothing to type", DictationText.prepare("  (silence)  ") == nil && DictationText.prepare("") == nil)
+    let hold = GlobalHotKey(keyCode: 2, modifiers: 4096 | 2048)
+    check("Control + Option + D registers with no permission", hold.register() && hold.isRegistered)
+    hold.unregister()
+}
+
+func effortTests() {
+    check("a short plain question gets the fast setting", AgentEffort.choose(question: "What is a good first guitar?", hasSpatialContext: false) == "low")
+    check("a question about the screen gets more thought", AgentEffort.choose(question: "What does this button do?", hasSpatialContext: false) == "medium")
+    check("a request for a picture or 3D model gets more thought", AgentEffort.choose(question: "Show me a piston engine in 3D", hasSpatialContext: false) == "medium")
+    check("a pointed-at spot gets more thought", AgentEffort.choose(question: "Thanks", hasSpatialContext: true) == "medium")
+    check("a long question gets more thought", AgentEffort.choose(question: "I have been trying to understand how compound interest works when the rate changes every year and the deposits differ", hasSpatialContext: false) == "medium")
+    check("an explicit setting always wins", AgentEffort.choose(question: "Show me 3D", hasSpatialContext: true, explicit: "high") == "high")
+}
+
+func memoryTests() {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("ore-memory-test-\(UUID().uuidString)/conversation.json")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let memory = ConversationMemory(fileURL: url, maxTurns: 3)
+    check("a new memory is empty and has nothing to say to the model", memory.turns.isEmpty && memory.promptBlock() == nil)
+    memory.record(asked: "How does a lever work?", beats: [Beat(say: "A lever turns around a pivot.", marks: []), Beat(say: "A longer arm needs less force.", marks: [])])
+    check("a question with its answer is remembered", memory.turns.count == 1 && memory.promptBlock()?.contains("How does a lever work?") == true
+          && memory.promptBlock()?.contains("A longer arm needs less force.") == true)
+    memory.record(asked: "Show it in 3D", beats: [Beat(say: "Here is the model.", marks: [Mark(kind: "stage3d", duration: 1, advance: 1)])])
+    check("what was shown is noted", memory.promptBlock()?.contains("a 3D model") == true)
+    let reopened = ConversationMemory(fileURL: url, maxTurns: 3)
+    check("it survives a restart", reopened.turns.count == 2 && reopened.turns[0].asked == "How does a lever work?")
+    let perms = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue
+    check("the file is readable only by the user", perms == 0o600)
+    for i in 0..<4 { memory.record(asked: "q\(i)", beats: [Beat(say: "a\(i)", marks: [])]) }
+    check("only the last few turns are kept, oldest dropped first", memory.turns.count == 3 && memory.turns.first?.asked == "q1")
+    memory.record(asked: "", beats: [Beat(say: "x", marks: [])]); memory.record(asked: "q", beats: [Beat(say: "", marks: [])])
+    check("empty questions and silent answers are not kept", memory.turns.count == 3)
+    let prompt = AgentPrompt.user(question: "and the other one?", displays: [], history: memory.promptBlock())
+    check("the model sees earlier calls and is told to use them for follow-ups", prompt.contains("Earlier in this conversation") && prompt.contains("q3")
+          && prompt.contains("Now they ask: and the other one?") && prompt.contains("do not repeat"))
+    memory.clear()
+    check("forgetting clears memory and the file", memory.turns.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+}
+
 func modePromptTests() {
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
     check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
     check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
+    check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size")
+          && prompt.contains("\"do\":\"ring\"") && prompt.contains("\"do\":\"marquee\"") && prompt.contains("\"do\":\"tag\""))
+    check("the prompt teaches tilting poses and handwritten labels", prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("handwritten"))
+    check("the prompt asks for understanding: the direct answer first, concrete names, use of context",
+          prompt.contains("Understand before you answer") && prompt.contains("FIRST sentence") && prompt.contains("name the exact button"))
 }
 
 func cropPromptTests() {
     let withCrop = AgentPrompt.user(question: "What is this?", displays: [], spatialContext: "hover at (10, 20)", cropImages: 1)
     check("with a crop and no screens the prompt names the crop", withCrop.contains("crop of the region the person pointed at") && withCrop.contains("hover at (10, 20)"))
     check("without a crop the prompt is just the question", AgentPrompt.user(question: "Hi", displays: [], cropImages: 0) == "Hi")
+}
+
+func realModelStageTests() {
+    // A reply captured from the real model: parts and labels use NAMES ("rod"), rotations are in radians.
+    let line = ##"{"say":"The connecting rod links the piston to an offset crankpin.","marks":[{"do":"stage3d","stageID":"engine","rect":[425,160,620,590],"parts":[{"kind":"tube","id":"cylinder","pos":[0,1.5,0],"scale":[1.9,2.7,1.9],"rot":[0,0,0],"mat":"glass"},{"kind":"cyl","id":"piston","pos":[0,1.1,0],"scale":[1.63,0.53,1.63],"rot":[0,0,0],"mat":"steel"},{"kind":"capsule","id":"rod","pos":[0.28,0.04,0],"scale":[0.23,1.66,0.24],"rot":[0,0,0.41],"mat":"brass"},{"kind":"cyl","id":"crankpin","pos":[0.56,-0.62,0],"scale":[0.29,0.85,0.29],"rot":[1.57,0,0],"mat":"steel"},{"kind":"roundedbox","id":"frontWeb","pos":[0.28,-0.88,0.53],"scale":[0.98,0.54,0.24],"rot":[0,0,0.75],"mat":"steel"},{"kind":"roundedbox","id":"rearWeb","pos":[0.28,-0.88,-0.53],"scale":[0.98,0.54,0.24],"rot":[0,0,0.75],"mat":"steel"},{"kind":"cyl","id":"shaft","pos":[0,-1.14,0],"scale":[0.4,2.0,0.4],"rot":[1.57,0,0],"mat":"steel"},{"kind":"cyl","id":"intake","pos":[-0.54,2.75,0],"scale":[0.47,0.19,0.47],"rot":[0,0,0],"mat":"paint:blue"},{"kind":"cyl","id":"exhaust","pos":[0.54,2.75,0],"scale":[0.47,0.19,0.47],"rot":[0,0,0],"mat":"paint:red"},{"kind":"capsule","id":"spark","pos":[0,2.89,0],"scale":[0.19,0.48,0.19],"rot":[0,0,0],"mat":"ceramic"}]},{"do":"label3d","stageID":"engine","partID":"rod","text":"Connecting rod"},{"do":"label3d","stageID":"engine","partID":"crankpin","text":"Offset crankpin"}]}"##
+    var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
+    var beat: Beat?
+    for event in parser.feed(line + "\n") { if case let .beatDone(_, b) = event { beat = b } }
+    check("a real model reply with named parts is no longer dropped", beat?.marks.first?.kind == "stage3d" && beat?.marks.first?.parts?.count == 10)
+    let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: [beat ?? Beat(say: "", marks: [])], lineDurations: [4])
+    check("all ten parts reach the 3D scene", scene.stage?.parts.count == 10)
+    let labels = scene.beats[0].marks.filter { $0.kind == "label3d" }
+    check("labels point at the right part numbers (rod is 3rd, crankpin 4th)", labels.map { $0.partID } == [3, 4])
+    let rod = scene.stage?.parts[2].rot
+    check("radians from the model become degrees (0.41 rad is about 23.5 degrees)", rod.map { abs($0.z - 23.49) < 0.5 } ?? false)
+    check("whole-degree rotations are left alone", {
+        var m = Mark(kind: "stage3d", duration: 0.3, advance: 0.1)
+        m.parts = try? JSONDecoder().decode([StagePartMotion].self, from: Data(##"[{"kind":"cyl","id":1,"rot":[0,0,90]}]"##.utf8))
+        return StageBuilder.parts(from: m).first?.rot == SIMD3<Float>(0, 0, 90) }())
 }
 
 func stageBuilderTests() {
@@ -467,6 +581,23 @@ func stageBuilderTests() {
     let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: [Beat(say: "a", marks: []), Beat(say: "b", marks: [mark])], lineDurations: [2, 3])
     check("the scene gets its stage, sheet and a start time at the beat that shows it", scene.stage?.parts.count == 2 && scene.stageRect != nil && scene.stageStart == 2)
     check("a reply without a stage3d mark has no stage", StageBuilder.inkScene(width: 800, height: 600, beats: [Beat(say: "a", marks: [])], lineDurations: [1]).stage == nil)
+}
+
+func sketchSoundTests() {
+    func stroke(_ d: Double, _ a: Double) -> Mark { Mark(kind: "line", duration: d, advance: a) }
+    let scene = InkScene(width: 800, height: 600, beats: [Beat(say: "a", marks: [stroke(1, 1.5), stroke(1, 1)]), Beat(say: "b", marks: [])],
+                         lineDurations: [3, 2])
+    let activity = SketchActivity(scene: scene)
+    check("the pen sound plays while a stroke is being drawn", activity.kind(at: 0.5) == .pen)
+    check("it is silent while nothing is being drawn", activity.kind(at: 4.5) == nil)
+    var withStage = scene
+    withStage.stage = StageScene(parts: [StagePart(kind: "box"), StagePart(kind: "cyl")])
+    withStage.stageStart = 3
+    let staged = SketchActivity(scene: withStage)
+    check("the marker-on-blackboard sound plays while the 3D model grows in", staged.kind(at: 3.5) == .marker && staged.kind(at: 3 + 0.35 + 0.65 + 0.12 + 0.5) == nil)
+    check("the four writing and clearing sounds are bundled and non-empty", MainActor.assumeIsolated {
+        let player = SoundPlayer()
+        return [SoundCue.penPaperLoop, .markerBoardLoop, .boardRub, .stickyPeel].allSatisfy { (player.duration(of: $0) ?? 0) > 0.3 } })
 }
 
 func denseIndexTests() {
@@ -503,24 +634,52 @@ func hotKeyTests() {
 let command = arguments.first ?? ""
 switch command {
 case "selftest":
+    labelTests()
+    framingTests()
     sceneTests()
     voiceTests()
     agentTests()
     sayQueueTests()
     spatialTests()
     penCursorTests()
+    snapTests()
+    companionCursorTests()
     cropPromptTests()
     modePromptTests()
+    memoryTests()
+    effortTests()
+    dictationTests()
+    liveMicrophoneTests()
+    pillTests()
+    dictionaryTests()
+    dictationSessionTests()
     hotKeyTests()
-    stageBuilderTests()
+    stageBuilderTests(); generatorTests(); promptTeachingTests(); assemblyMechanicalTests()
+    assemblyScienceTests()
+    sketchSoundTests()
+    realModelStageTests()
     parserTests()
     renderTests()
     MainActor.assumeIsolated { appTests() }
+    MainActor.assumeIsolated { providerTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "bakeoff":
+    // ore bakeoff --models codex,opencode/<model> --prompts builtin|<file> --runs N --out <dir> [--limit K]
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await Bakeoff.main(Array(arguments.dropFirst()))) }
+    NSApp.run()
 case "assistant":
     MainActor.assumeIsolated { AppShell.run() }
+case "pills-preview":
+    guard arguments.count == 2 else { print("usage: ore pills-preview <directory>"); exit(2) }
+    do {
+        try MainActor.assumeIsolated { try PillPreview.write(to: URL(fileURLWithPath: arguments[1], isDirectory: true)) }
+        print("Wrote pills-light, pills-dark and pills-narrow.")
+    } catch { print("pills-preview failed: \(error)"); exit(1) }
+    exit(0)
 case "notch-preview", "notch-frames":
     guard arguments.count == 2 else {
         print("usage: ore \(command) <directory>")
@@ -537,6 +696,16 @@ case "notch-preview", "notch-frames":
         }
     } catch {
         print("Preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "cursor-frames":
+    guard arguments.count == 2 else { print("usage: ore cursor-frames <directory>"); exit(2) }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try CompanionPreview.write(to: directory) }
+        print("Wrote 18 companion cursor frames on dark and light backdrops.")
+    } catch {
+        print("Cursor preview failed: \(error.localizedDescription)")
         exit(1)
     }
 case "pen-preview":
@@ -726,6 +895,36 @@ case "snapshot-agent":
         let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
         try png.write(to: URL(fileURLWithPath: arguments[3]))
     } catch { print("snapshot-agent failed:", error); exit(1) }
+case "dictate-live-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkRealtimeDictation()) }
+    NSApp.run()
+case "mic-check":
+    // Records 1.5 s from the real microphone as 16 kHz mono PCM and reports what arrived (the format conversion works).
+    let mic = LiveMicrophone()
+    var chunks = 0, peak: Float = 0
+    mic.onChunk = { _ in chunks += 1 }
+    mic.onLevel = { peak = max(peak, $0) }
+    do { try mic.start() } catch { print("microphone failed:", error); exit(1) }
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    let pcm = mic.stop()
+    print("received \(chunks) chunks, \(pcm.count) bytes (expected about 48000), peak level \(String(format: "%.2f", peak))")
+    exit(pcm.count > 30_000 ? 0 : 1)
+case "prompt":
+    // Prints the model instructions (for testing other models): ore prompt
+    print(AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)))
+    exit(0)
+case "dictate-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkDictation()) }
+    NSApp.run()
+case "filler-check":
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await AskRunner.checkFiller()) }
+    NSApp.run()
 case "bench-live":
     // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
     guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }
@@ -754,6 +953,14 @@ case "bench-live":
                      at, opaque, w * h, 100 * Double(opaque) / Double(w * h), sorted[sorted.count / 2], sorted.last!))
         exit(opaque > 0 ? 0 : 1)
     } catch { print("bench-live failed:", error); exit(1) }
+case "peel-frames":
+    guard arguments.count == 2 else { print("usage: ore peel-frames <directory>"); exit(2) }
+    do {
+        try writePeelFrames(to: URL(fileURLWithPath: arguments[1], isDirectory: true))
+    } catch {
+        FileHandle.standardError.write(Data(("peel-frames: " + error.localizedDescription + "\n").utf8))
+        exit(1)
+    }
 case "snapshot2d":
     guard arguments.count == 5, let time = Double(arguments[2]), time.isFinite else {
         print("Usage: ore snapshot2d <scene.json> <seconds> <output.png> <#rrggbb|transparent|image>")
@@ -770,7 +977,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

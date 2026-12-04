@@ -13,11 +13,33 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var hasSaved = false
     @Published private(set) var message = ""
 
-    init(cache: CredentialCache) {
+    let dictionary: DictationDictionary
+    @Published private(set) var words: [DictionaryEntry] = []
+    @Published var heardDraft = ""
+    @Published var wordDraft = ""
+
+    init(cache: CredentialCache, dictionary: DictationDictionary = .shared) {
         self.cache = cache
+        self.dictionary = dictionary
+        words = dictionary.list()
+    }
+
+    var canAddWord: Bool { !wordDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func addWord() {
+        guard dictionary.add(original: heardDraft, replacement: wordDraft) else { return }
+        heardDraft = ""; wordDraft = ""
+        words = dictionary.list()
+    }
+
+    func removeWord(_ entry: DictionaryEntry) {
+        dictionary.remove(entry)
+        words = dictionary.list()
     }
 
     func open() {
+        dictionary.reload()
+        words = dictionary.list()
         draft = ""
         let stored = cache.saved
         hasSaved = stored.key != nil
@@ -137,6 +159,7 @@ struct SettingsView: View {
             .padding(12)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            dictionarySection
             Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             HStack {
@@ -151,6 +174,56 @@ struct SettingsView: View {
         .frame(width: 466)
         .background(ReferenceStyle.matte)
         .environment(\.colorScheme, .light)
+    }
+
+    private var dictionarySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Dictionary").font(.system(size: 13, weight: .medium))
+            Text("Fix a word within 20 seconds of dictating it and it is learned. Or add one yourself.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            if model.words.isEmpty {
+                Text("No words yet.").font(.system(size: 12)).foregroundStyle(.secondary)
+            } else if preview {
+                VStack(spacing: 4) { ForEach(model.words.prefix(6)) { wordRow($0) } }
+            } else {
+                ScrollView { VStack(spacing: 4) { ForEach(model.words) { wordRow($0) } } }.frame(maxHeight: 132)
+            }
+            HStack(spacing: 8) {
+                if preview {
+                    previewField(model.heardDraft.isEmpty ? "Heard as (optional)" : model.heardDraft)
+                    previewField(model.wordDraft.isEmpty ? "Write as" : model.wordDraft)
+                } else {
+                    TextField("Heard as (optional)", text: $model.heardDraft).textFieldStyle(.roundedBorder)
+                    TextField("Write as", text: $model.wordDraft).textFieldStyle(.roundedBorder)
+                        .onSubmit(model.addWord)
+                }
+                Button("Add", action: model.addWord).disabled(!model.canAddWord)
+            }
+        }
+        .padding(12)
+        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+    }
+
+    private func previewField(_ text: String) -> some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+            .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    private func wordRow(_ entry: DictionaryEntry) -> some View {
+        HStack(spacing: 8) {
+            if let heard = entry.original {
+                Text(heard).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(.secondary)
+            }
+            Text(entry.replacement).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 4)
+            Button { model.removeWord(entry) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.plain).accessibilityLabel("Remove \(entry.replacement)")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func voiceButton(_ choice: VoiceChoice) -> some View {
