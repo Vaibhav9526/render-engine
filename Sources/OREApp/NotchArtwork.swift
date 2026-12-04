@@ -33,7 +33,7 @@ final class NotchArtwork {
         glow.startPoint = CGPoint(x: 0.72, y: 0.43)
         glow.endPoint = CGPoint(x: 1, y: 1)
         glow.locations = [0, 0.35, 1]
-        glow.frame = CGRect(x: size.width - 90, y: -16, width: 103, height: 56)
+        glow.frame = CGRect(x: size.width - 104, y: -12, width: 116, height: size.height + 12)
         glow.colors = Self.gradient(rgb: NotchActivity.idle.glowRGB ?? 0)
         shell.addSublayer(glow)
 
@@ -50,10 +50,10 @@ final class NotchArtwork {
                 .font: font, .foregroundColor: NSColor.white, .kern: -0.12,
             ])
             name.contentsScale = contentsScale
-            name.frame = CGRect(x: 23, y: 6, width: 85, height: 16)
+            name.frame = CGRect(x: 24, y: (size.height - 16) / 2, width: 85, height: 16)
             group.addSublayer(name)
             let glyphColor = Self.color(rgb: state.glowRGB ?? 0xffffff, alpha: 0.96, lightening: 0.44)
-            let center = size.width - 34
+            let center = size.width - 46
             switch state {
             case .listening:
                 dashes = (0..<5).map { index in
@@ -194,7 +194,7 @@ final class NotchArtwork {
         let layer = CALayer()
         layer.backgroundColor = color
         layer.cornerRadius = min(width, height) / 2
-        layer.frame = CGRect(x: center - width / 2, y: 14 - height / 2, width: width, height: height)
+        layer.frame = CGRect(x: center - width / 2, y: geometry.frame.height / 2 - height / 2, width: width, height: height)
         parent.addSublayer(layer)
         return layer
     }

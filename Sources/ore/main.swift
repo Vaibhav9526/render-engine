@@ -412,11 +412,14 @@ func notchTests() {
     check("physical notch uses the auxiliary gap and reaches the screen edge",
           physical.cutout == CGRect(x: -815, y: 966, width: 182, height: 34)
           && physical.frame.midX == -724 && physical.frame.maxY == screen.maxY
-          && physical.frame.width == 244 && physical.openingSize == CGSize(width: 182, height: 34))
+          && physical.openingSize == CGSize(width: 182, height: 34))
+    check("the pill is exactly as tall as the notch and reaches 86 points past it on each side",
+          physical.frame.height == 34 && physical.frame.width == 182 + 2 * 86
+          && physical.frame.minX == physical.cutout!.minX - 86 && physical.frame.maxX == physical.cutout!.maxX + 86)
     let plain = NotchGeometry(screen: screen, safeTop: 0, auxiliaryLeft: left, auxiliaryRight: right)
     check("a display without a physical notch centers the pill at the top",
           plain.cutout == nil && plain.frame.midX == screen.midX && plain.frame.maxY == screen.maxY
-          && plain.openingSize.width < plain.frame.width && plain.frame.height == 28)
+          && plain.openingSize.width < plain.frame.width && plain.frame.height == 32)
     check("Listening is teal, Thinking magenta, Speaking orange, and idle emits no glow",
           NotchActivity.listening.glowRGB == 0x2ce8bc && NotchActivity.thinking.glowRGB == 0xde58ee
           && NotchActivity.speaking.glowRGB == 0xff953e && NotchActivity.idle.glowRGB == nil)
