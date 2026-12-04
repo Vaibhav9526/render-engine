@@ -29,8 +29,8 @@ extension AssemblyCatalog {
         b.add("box", "beam", "wood", at: onBeam(beamCentre, 0.09), rot: [0, 0, tilt]) { $0.size = [Float(length), 0.14, 0.55]; $0.bevel = 0.025 }
         b.add("cyl", "pivot", "chrome", at: onBeam(0, 0.09)) { $0.r = 0.065; $0.h = 0.8; $0.bevel = 0.01; $0.axis = [0, 0, 1] }
         for (side, w, arm, sign) in [("left", lw, la, -1.0), ("right", rw, ra, 1.0)] {
-            let s = 0.22 + 0.095 * pow(w, 1.0 / 3.0) * 1.6          // heavier loads are visibly larger
-            b.add("box", "weight_\(side)", "iron", at: onBeam(sign * arm, 0.16 + s / 2), rot: [0, 0, tilt]) { $0.size = [Float(s), Float(s), Float(s * 0.9)]; $0.bevel = 0.03 }
+            let s = 0.24 * pow(w, 1.0 / 3.0)                      // heavier loads are visibly larger
+            b.add("box", "weight_\(side)", "paint", at: onBeam(sign * arm, 0.16 + s / 2), rot: [0, 0, tilt], color: side == "left" ? "red" : "blue") { $0.size = [Float(s), Float(s), Float(s * 0.9)]; $0.bevel = 0.03 }
         }
         return b.parts
     }
@@ -137,7 +137,7 @@ extension AssemblyCatalog {
             let twist = 26.0 * (1 - (t0 + t1) / 2) + 4
             let name = k == 0 ? "blade" : "blade_\(k + 1)"
             b.add("frustum", name, "gloss", at: [0, hubY, 0.2], rot: [0, 0, startAngle], color: "white") {
-                $0.r = Float(chord(t0)); $0.top = Float(chord(t1)); $0.h = Float(y1 - y0)
+                $0.r = Float(chord(t0)); $0.top = Float(chord(t1)); $0.h = Float(y1 - y0 + 0.05)
                 $0.stretch = [1, 1, 0.3]
                 $0.around = StageAround(n: blades, axis: [0, 0, 1], offset: [0, Float((y0 + y1) / 2), 0], twist: Float(twist))
             }
