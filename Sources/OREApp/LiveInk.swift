@@ -49,6 +49,14 @@ final class LiveInk {
         return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
+    /// Real text found on the screenshot (OCR). Marks snap onto it and tags keep off it; the drawing is rebuilt when it arrives.
+    private var screenText: [ScreenTextBox] = []
+    func setScreenText(_ boxes: [ScreenTextBox]) {
+        guard !stopped, !boxes.isEmpty else { return }
+        screenText = boxes
+        scheduleRebuild()
+    }
+
     /// A beat's marks are complete. `id` is the beat's position in the reply.
     func add(_ id: Int, _ beat: Beat) {
         guard !stopped else { return }
@@ -146,7 +154,8 @@ final class LiveInk {
         var lengths: [Double] = []
         for id in 0...lastID {
             if let beat = beats[id] {
-                lined.append(blanked.contains(id) ? Beat(say: beat.say, marks: []) : beat)
+                let marks = blanked.contains(id) ? [] : ScreenSnap.apply(to: beat.marks, boxes: screenText, display: screen.frame, canvas: canvas)
+                lined.append(Beat(say: beat.say, marks: marks))
                 lengths.append(duration(id, beat))
             } else {
                 lined.append(Beat(say: "", marks: []))
@@ -154,7 +163,9 @@ final class LiveInk {
             }
         }
         // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
-        return StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
+        var scene = StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
+        scene.busyRects = screenText.filter(\.isLine).map(\.rect)
+        return scene
     }
 
     private struct DrawingLine {

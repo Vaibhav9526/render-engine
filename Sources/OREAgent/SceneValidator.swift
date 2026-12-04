@@ -41,7 +41,7 @@ struct SceneValidator {
         } else if Self.anchored.contains(kind) {
             guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
             if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
-        } else if ["card", "fill", "stage3d", "marquee"].contains(kind) {
+        } else if ["card", "fill", "stage3d", "marquee", "capsule"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
             if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
             else { guard rect != nil else { return nil } }
@@ -58,6 +58,7 @@ struct SceneValidator {
             mark.width = wire.width.map { min(max($0, 0), max(0, Double(canvas.width - at.x))) }
             mark.height = wire.height.map { min(max($0, 0), max(0, Double(canvas.height - at.y))) }
         }
+        mark.pad = wire.pad.map { min(max($0, 0), 40) }
         mark.radius = wire.radius.map { max($0, 0) }
         mark.radiusX = wire.radiusX.map { max($0, 0) }
         mark.radiusY = wire.radiusY.map { max($0, 0) }
@@ -101,7 +102,7 @@ struct SceneValidator {
         case "text": return (0.4 + 0.015 * letters, 0.7 * (0.35 + 0.012 * letters))
         case "point", "dot": return (0.25, 0.06)
         case "card": return (0.45, 0.3)
-        case "ring", "marquee": return (0.38, 0.24)
+        case "ring", "marquee", "capsule": return (0.38, 0.24)
         case "tag": return (0.22, 0.15)
         case "stage3d": return (0.35, 0.12)
         case "fill", "highlight": return (0.35, 0.245)
@@ -248,6 +249,7 @@ private struct WireMark: Decodable {
     let style: String?
     let tool: String?
     let dash: Bool?
+    let pad: Double?
     let animate: Bool?
     let cardID: String?
     let stageID: String?
@@ -259,7 +261,7 @@ private struct WireMark: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, tool, dash, animate, cardID, stageID, partID, parts, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, camera, motion, side
     }
 }
 

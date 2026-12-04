@@ -635,6 +635,7 @@ case "selftest":
     sayQueueTests()
     spatialTests()
     penCursorTests()
+    snapTests()
     companionCursorTests()
     cropPromptTests()
     modePromptTests()

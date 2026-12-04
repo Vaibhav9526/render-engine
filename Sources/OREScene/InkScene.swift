@@ -15,6 +15,9 @@ public struct InkScene: Codable, Equatable {
     /// Clears all window cards together at this scene time. Live answers can clear their overlay externally.
     public var answerEnd: Double?
 
+    /// Canvas rectangles that hold real text on the screen (from OCR). Tags and name pills are placed so they do not cover them.
+    public var busyRects: [CGRect]?
+
     public init(width: Int, height: Int, beats: [Beat], lineDurations: [Double]? = nil,
                 stage: StageScene? = nil, stageStart: Double? = nil, stageRect: CGRect? = nil,
                 answerEnd: Double? = nil) {

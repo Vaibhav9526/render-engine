@@ -42,7 +42,7 @@ public final class ConversationMemory {
         let marks = beats.flatMap(\.marks)
         var showed: String?
         if marks.contains(where: { $0.kind == "stage3d" }) { showed = "a 3D model" }
-        else if marks.contains(where: { $0.kind == "point" || $0.kind == "ring" || $0.kind == "marquee" }) { showed = "pointed at things on the screen" }
+        else if marks.contains(where: { ["point", "ring", "marquee", "capsule"].contains($0.kind) }) { showed = "pointed at things on the screen" }
         else if marks.contains(where: { $0.kind == "card" }) { showed = "a card with a drawing" }
         else if !marks.isEmpty { showed = "a drawing" }
         turns.append(MemoryTurn(asked: String(question.prefix(300)), said: said, showed: showed, date: now))

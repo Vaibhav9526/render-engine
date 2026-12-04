@@ -10,7 +10,8 @@ public enum AgentPrompt {
         POINT: the question is about something on the screen. Speak 2–6 beats. When you mention a thing, put
         [POINT:x,y:label:screenN] in that beat's "say" (the guide cursor flies there first), and in the same beat add ONE mark
         that highlights it, drawn after the cursor arrives: {"do":"ring","at":[x,y],"r":34} around a button or object,
-        {"do":"marquee","rect":[x,y,w,h]} around a region, {"do":"underline","pts":[[x1,y],[x2,y]],"tool":"dashed"} under text, or
+        {"do":"marquee","rect":[x,y,w,h]} around a region, {"do":"capsule","rect":[x,y,w,h]} (a thin rounded outline) around a
+        button or list item, {"do":"underline","pts":[[x1,y],[x2,y]]} under a word or short phrase (the app snaps it under the real text), or
         {"do":"arrow","pts":[[x1,y1],[x2,y2]],"dash":true} toward something small, plus {"do":"tag","at":[x,y],"text":"2–4 words"} to
         name it. Marks and tags use the SAME coordinates: the screenshot is exactly the canvas size, so a pixel position in the
         image is the canvas position.

@@ -35,7 +35,7 @@ struct SeededRandom {
 enum Geometry {
     static let spacing: Float = 2.0
 
-    static func isGuide(_ mark: Mark) -> Bool { mark.kind == "ring" || mark.kind == "marquee" }
+    static func isGuide(_ mark: Mark) -> Bool { mark.kind == "ring" || mark.kind == "marquee" || mark.kind == "capsule" }
 
     static func isDashed(_ mark: Mark) -> Bool { isGuide(mark) || mark.dash == true || mark.tool == "dashed" }
 
@@ -74,6 +74,11 @@ enum Geometry {
             guard let (o, w, h) = rectangle(mark) else { return nil }
             let x = Float(o.x), y = Float(o.y), fw = Float(w), fh = Float(h)
             raw = [InkPoint(x, y), InkPoint(x + fw, y), InkPoint(x + fw, y + fh), InkPoint(x, y + fh), InkPoint(x, guide ? y : y - 2)]
+        case "capsule":
+            guard let (o, w, h) = rectangle(mark) else { return nil }
+            if mark.size == nil { size = 2.2 }
+            let pad = Float(min(max(mark.pad ?? 0, 0), 40))
+            raw = capsule(origin: o - InkPoint(pad, pad), width: w + 2 * pad, height: h + 2 * pad)
         case "arrow":
             let pts = (mark.points ?? []).prefix(256).compactMap(point)
             guard pts.count >= 2 else { return nil }
@@ -155,6 +160,22 @@ enum Geometry {
             }
         }
         out.append(p[p.count - 1])
+        return out
+    }
+
+    /// A rounded-rectangle outline with corner radius half the height (a stadium), as one closed loop. It starts at the middle of
+    /// the left end, runs along the top edge first and closes where it began.
+    static func capsule(origin o: InkPoint, width w: Float, height h: Float) -> [InkPoint] {
+        let r = min(h / 2, w / 2)
+        let left = o.x + r, right = o.x + w - r, midY = o.y + h / 2
+        let arc = max(Int(r * 0.6), 8)
+        var out: [InkPoint] = []
+        // left cap, from the left middle up and over to the top-left
+        for i in 0...arc { let a = Float.pi + Float.pi / 2 * Float(i) / Float(arc); out.append(InkPoint(left + cos(a) * r, midY + sin(a) * r)) }
+        // right cap, from the top-right round to the bottom-right
+        for i in 0...arc { let a = -Float.pi / 2 + Float.pi * Float(i) / Float(arc); out.append(InkPoint(right + cos(a) * r, midY + sin(a) * r)) }
+        // left cap, bottom-left back up to the start
+        for i in 0...arc { let a = Float.pi / 2 + Float.pi / 2 * Float(i) / Float(arc); out.append(InkPoint(left + cos(a) * r, midY + sin(a) * r)) }
         return out
     }
 
