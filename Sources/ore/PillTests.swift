@@ -35,7 +35,7 @@ func pillTests() {
     let semaphore = DispatchSemaphore(value: 0)
     Task.detached {
         box.voice = (try? await QuestionSource.voice(Data([1, 2])).resolve { _ in box.transcribed += 1; return "what is this" }) ?? ""
-        box.text = (try? await QuestionSource.text("  Quiz me on the engine ").resolve { _ in box.transcribed += 100; return "wrong" }) ?? ""
+        box.text = (try? await QuestionSource<Data>.text("  Quiz me on the engine ").resolve { _ in box.transcribed += 100; return "wrong" }) ?? ""
         semaphore.signal()
     }
     semaphore.wait()

@@ -642,6 +642,7 @@ case "selftest":
     effortTests()
     dictationTests()
     pillTests()
+    dictionaryTests()
     dictationSessionTests()
     hotKeyTests()
     stageBuilderTests()

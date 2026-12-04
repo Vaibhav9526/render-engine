@@ -22,7 +22,7 @@ public struct DictationChord {
 public enum DictationText {
     /// nil when nothing is left to type. Removes sound-effect tags the recogniser may add ("(laughs)", "[music]"), collapses
     /// runs of spaces, and trims.
-    public static func prepare(_ raw: String) -> String? {
+    public static func prepare(_ raw: String, replacing learned: [DictionaryEntry] = []) -> String? {
         var text = raw
         for pattern in [#"\([^)]{1,30}\)"#, #"\[[^\]]{1,30}\]"#, #"\*[^*]{1,30}\*"#] {
             if let regex = try? NSRegularExpression(pattern: pattern) {
@@ -39,8 +39,10 @@ public enum DictationText {
         }
         // No em dashes in typed text (they read as machine-written): a dash used as punctuation becomes a comma.
         text = text.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: " – ", with: ", ").replacingOccurrences(of: "—", with: ", ")
-        let collapsed = text.split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
+        var collapsed = text.split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Words the person corrected before come out right now (whole words only).
+        if !learned.isEmpty { collapsed = DictationDictionary.apply(learned, to: collapsed) }
         return collapsed.isEmpty ? nil : collapsed
     }
 }
@@ -139,6 +141,9 @@ public enum TextInserter {
         let role = string(now, kAXRoleAttribute as String)
         return role == target.role && role != nil
     }
+
+    /// True while the focus is still on the target's field (the correction watcher stops when it moves).
+    public static func focusIsStill(on target: DictationTarget) -> Bool { stillFocused(target) }
 
     /// Types `text` into the target. Order: refuse password fields and secure input; refuse if the focus moved; type into
     /// single-line fields; paste (hidden from clipboard managers, clipboard restored) into multi-line fields, terminals and

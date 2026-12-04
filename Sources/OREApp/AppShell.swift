@@ -90,6 +90,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var dictationTask: Task<Void, Never>?
     private let liveMic = LiveMicrophone()
     private var transcriber: RealtimeTranscriber?
+    private var questionTranscriber: RealtimeTranscriber?   // non-nil while a question is being streamed
+    private var learner: DictationCorrectionLearner?
+    private var learnedNoticeID = UUID()
     private var dictationTarget: DictationTarget?
     private var permissionPoll: Timer?
     private var screen: NSScreen?
@@ -168,7 +171,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         cancelTurn()
-        microphone.cancel()
+        cancelQuestionCapture()
     }
 
     /// Clears the assistant's memory of earlier calls (it is kept on disk so follow-ups work across restarts).
@@ -223,7 +226,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         caption.hide()
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         do {
-            try microphone.start()
+            try startQuestionCapture()
             holdingShortcut = shortcut
             changeActivity(.listening)
             sounds.play(.listenStart)
@@ -237,8 +240,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func endListening() {
         guard activity == .listening else { return }
         holdingShortcut = false
-        let microphoneAudio: Data?
-        do { microphoneAudio = try microphone.finish() }
+        let microphoneAudio: QuestionInput?
+        do { microphoneAudio = try finishQuestionCapture() }
         catch { showNotice("The recording could not be read."); return }
         sounds.play(.listenEnd)
         guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
@@ -264,7 +267,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Everything after the question source is known: reply playback, live ink, and the answer task.
-    private func runTurn(_ source: QuestionSource, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
+    private func runTurn(_ source: QuestionSource<QuestionInput>, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
                          spatialTask: Task<SpatialQuestion?, Never>?) {
         changeActivity(.thinking)
         let id = turnID
@@ -303,7 +306,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let canvas = ink.canvas
         answer = Task { [weak self, reply] in
             do {
-                let question = try await source.resolve { try await ElevenLabsClient.transcribe($0, config: config) }
+                let question = try await source.resolve { try await $0.transcribe(config: config) }
                 try Task.checkCancellation()
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
@@ -333,6 +336,39 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 if self?.turnID == id { self?.showNotice("The question could not be answered. Try again.") }
             }
         }
+    }
+
+    // MARK: Question capture (streaming, with the recorder as fallback)
+
+    /// Streams the held question through the realtime transcriber; if the live microphone cannot start, records a WAV instead.
+    private func startQuestionCapture() throws {
+        if let config = CredentialCache.shared.config() {
+            let stream = RealtimeTranscriber(config: .init(apiKey: config.apiKey))
+            stream.connect()
+            liveMic.onChunk = { [weak stream] data in stream?.send(pcm: data) }
+            liveMic.onLevel = { [weak self] level in
+                DispatchQueue.main.async { if self?.activity == .listening { self?.updateNotch(level: level) } }
+            }
+            do { try liveMic.start(); questionTranscriber = stream; return }
+            catch { stream.cancel() }
+        }
+        try microphone.start()
+    }
+
+    private func finishQuestionCapture() throws -> QuestionInput? {
+        guard let stream = questionTranscriber else { return try microphone.finish().map { .recorded($0) } }
+        questionTranscriber = nil
+        let pcm = liveMic.stop()
+        guard pcm.count >= QuestionTranscription.minimumPCMBytes else { stream.cancel(); return nil }
+        return .streamed(pcm: pcm, transcriber: stream)
+    }
+
+    private func cancelQuestionCapture() {
+        microphone.cancel()
+        guard let stream = questionTranscriber else { return }
+        questionTranscriber = nil
+        liveMic.stop()
+        stream.cancel()
     }
 
     private func cancelTurn() {
@@ -437,17 +473,37 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 text = try? await ElevenLabsClient.transcribe(LiveMicrophone.wav(fromPCM: pcm), config: config)
             }
             guard !Task.isCancelled, let self, self.turnID == id else { return }
-            guard let prepared = DictationText.prepare(text ?? ""), let target else { self.changeActivity(.idle); return }
+            guard let prepared = DictationText.prepare(text ?? "", replacing: DictationDictionary.shared.entries), let target else { self.changeActivity(.idle); return }
             switch TextInserter.insert(prepared, into: target) {
             case .typed(let verified):
                 self.sounds.play(.done)
                 self.changeActivity(.idle)
+                self.watchForCorrections(prepared, in: target)
                 if verified == false { self.showNotice("Typed, but it may not have landed. It is on your clipboard too.", sound: false) }
             case .copied(let reason):
                 self.showNotice("Copied to your clipboard. Press ⌘V to paste (\(reason)).", sound: false)
             case .refusedSecureField:
                 self.showNotice("That is a password field, so nothing was typed.")
             }
+        }
+    }
+
+    /// Watches the field for about 20 seconds; a single word the person fixes is added to the dictionary.
+    private func watchForCorrections(_ typed: String, in target: DictationTarget) {
+        learner?.stop()
+        learner = DictationCorrectionLearner(dictated: typed, target: target) { [weak self] word in
+            self?.showLearned(word)
+        }
+        learner?.start()
+    }
+
+    private func showLearned(_ word: String) {
+        guard activity == .idle else { return }   // never talk over a question or a dictation in progress
+        let id = UUID()
+        learnedNoticeID = id
+        updateCaption("Learned: \(word)", word: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            if self?.learnedNoticeID == id, self?.activity == .idle { self?.caption.hide() }
         }
     }
 
@@ -467,7 +523,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Escape: stop listening or speaking, peel the drawing off, and clear the cursor, captions and notch.
     private func dismissResponse() {
-        microphone.cancel()
+        cancelQuestionCapture()
         holdingShortcut = false
         dictationEvent(.escape)
         dictationTask?.cancel()

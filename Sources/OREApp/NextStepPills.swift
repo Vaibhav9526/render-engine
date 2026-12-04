@@ -3,11 +3,11 @@ import QuartzCore
 
 /// Where a question comes from: the microphone (transcribed first) or text that is already known (a tapped next-step pill).
 /// Both feed the same answer flow; only the first step differs.
-public enum QuestionSource {
-    case voice(Data)
+public enum QuestionSource<Audio> {
+    case voice(Audio)
     case text(String)
 
-    public func resolve(transcribe: (Data) async throws -> String) async throws -> String {
+    public func resolve(transcribe: (Audio) async throws -> String) async throws -> String {
         switch self {
         case .voice(let audio): return try await transcribe(audio)
         case .text(let question): return question.trimmingCharacters(in: .whitespacesAndNewlines)
