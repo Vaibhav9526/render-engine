@@ -368,6 +368,8 @@ final class GPUMesh {
     let vertexBuffer: MTLBuffer
     let indexBuffer: MTLBuffer
     let indexCount: Int
+    /// The real generated geometry as the CPU sees it (bounds, silhouette points, ray index).
+    let index: MeshIndex
 
     init?(_ data: MeshData, device: MTLDevice) {
         guard
@@ -377,6 +379,7 @@ final class GPUMesh {
         vertexBuffer = v
         indexBuffer = i
         indexCount = data.indices.count
+        index = MeshIndex(data)
     }
 }
 

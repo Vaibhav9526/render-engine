@@ -41,6 +41,9 @@ public final class StageRenderer {
 
     var projectedAspect: CGFloat { stage.projectedAspect }
 
+    /// Offsets in seconds that sample one whole camera cycle (a turntable turn or a cutaway sway); `[0]` when the camera holds still.
+    func stageSweepTimes(count: Int) -> [Float] { stage.framing.sweepTimes(count: count) }
+
     /// The posed frame for label anchoring (see LabelAnchors.swift).
     func labelFrame(at time: Double, canvas: CGSize) -> StudioFrame? {
         guard time.isFinite, Float(time).isFinite, (1...8192).contains(canvas.width), (1...8192).contains(canvas.height) else { return nil }
