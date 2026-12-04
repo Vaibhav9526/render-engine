@@ -110,3 +110,26 @@ public struct Beat: Codable, Equatable {
     public var marks: [Mark]
     public init(say: String, marks: [Mark]) { self.say = say; self.marks = marks }
 }
+
+/// Next-step pills. A `suggest` mark ({"do":"suggest","text":"Show both airflow paths"}) is not drawn: it is a follow-up
+/// question the person can tap once the answer ends. Beats are split into what the renderer draws and what the pills show.
+public enum NextSteps {
+    public static let kind = "suggest"
+    public static let limit = 3
+
+    public static func split(_ beat: Beat) -> (drawn: Beat, suggestions: [String]) {
+        let tips = beat.marks.filter { $0.kind == kind }.compactMap { $0.text }
+        guard !tips.isEmpty else { return (beat, []) }
+        return (Beat(say: beat.say, marks: beat.marks.filter { $0.kind != kind }), tips)
+    }
+
+    /// Adds `new` to `existing` without duplicates (ignoring case) and never beyond `limit`.
+    public static func merged(_ existing: [String], _ new: [String]) -> [String] {
+        var result = existing
+        for tip in new where result.count < limit {
+            let trimmed = tip.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !result.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) { result.append(trimmed) }
+        }
+        return result
+    }
+}

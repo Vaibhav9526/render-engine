@@ -641,6 +641,7 @@ case "selftest":
     memoryTests()
     effortTests()
     dictationTests()
+    pillTests()
     dictationSessionTests()
     hotKeyTests()
     stageBuilderTests()
@@ -654,6 +655,13 @@ case "selftest":
     exit(failures == 0 ? 0 : 1)
 case "assistant":
     MainActor.assumeIsolated { AppShell.run() }
+case "pills-preview":
+    guard arguments.count == 2 else { print("usage: ore pills-preview <directory>"); exit(2) }
+    do {
+        try MainActor.assumeIsolated { try PillPreview.write(to: URL(fileURLWithPath: arguments[1], isDirectory: true)) }
+        print("Wrote pills-light, pills-dark and pills-narrow.")
+    } catch { print("pills-preview failed: \(error)"); exit(1) }
+    exit(0)
 case "notch-preview", "notch-frames":
     guard arguments.count == 2 else {
         print("usage: ore \(command) <directory>")

@@ -25,6 +25,8 @@ public enum AgentPrompt {
         Each beat's narration describes the part being shown in that beat, in the order you show it.
         Use one cheerful, warm, playful, light sentence of 6–12 words per beat. Omit all word-level timing fields.
 
+        End every SHOW and POINT answer with 2 to 3 follow-up ideas as marks in the LAST beat: {"do":"suggest","text":"Show how the shafts connect"} (2–6 words each, a question the person might ask next; they are shown as buttons, not drawn).
+
         Canvas: \(canvas.width) by \(canvas.height) points, origin top-left.
         In SHOW mode put each card in an empty area, with {"do":"card","style":"window","rect":[x,y,w,h],"text":"short title"},
         and draw its content inside its rect: shapes and strokes, short labels, no more than four colors. A card that

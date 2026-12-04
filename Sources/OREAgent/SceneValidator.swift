@@ -13,9 +13,20 @@ struct SceneValidator {
     private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
                                                  "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase", "wedge"]
 
+    /// Next-step pills: at most this many per answer, and this many characters each.
+    static let maxSuggestions = 3
+    static let maxSuggestionLength = 40
+
     func decodeMark(_ data: Data) -> Mark? {
         guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
         let kind = wire.kind
+        if kind == "suggest" {
+            // Not drawn: a follow-up the person can tap. Kept as a mark so it travels with its beat.
+            let words = (wire.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !words.isEmpty else { return nil }
+            let text = String(words.prefix(Self.maxSuggestionLength)).trimmingCharacters(in: .whitespaces)
+            return Mark(kind: "suggest", text: text, duration: 0, advance: 0)
+        }
         let text = wire.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let at = wire.at.flatMap(clampedPoint)
         let path = wire.points?.compactMap(clampedPoint)

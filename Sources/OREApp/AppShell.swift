@@ -97,6 +97,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var answer: Task<Void, Never>?
     private var playback: ReplyPlayback?
     private var turnID = UUID()
+    private let pills = NextStepPills()
+    private var suggestions: [String] = []
     private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -241,14 +243,32 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         sounds.play(.listenEnd)
         guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
 
-        changeActivity(.thinking)
-        let id = turnID
         let screenshot = capture
         capture = nil
         // Keys up: finish the pointer gesture now (so its trail fades), but let the crop and element lookup run while the
         // speech is transcribed.
         let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
         spatialHeld = false
+        runTurn(.voice(microphoneAudio), config: config, screenshot: screenshot, spatialTask: spatialTask)
+    }
+
+    /// Asks a question that is already text (a tapped next-step pill) as if it had been spoken: no microphone, no transcription.
+    private func ask(_ question: String) {
+        guard let config = CredentialCache.shared.config() else { openSettings(); return }
+        clearDrawing(.rub)
+        cancelTurn()
+        caption.hide()
+        screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let capturing = screen.map { screen in Task { try? await CapturedDisplay.capture(screen) } }
+        runTurn(.text(question), config: config, screenshot: capturing, spatialTask: nil)
+    }
+
+    /// Everything after the question source is known: reply playback, live ink, and the answer task.
+    private func runTurn(_ source: QuestionSource, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
+                         spatialTask: Task<SpatialQuestion?, Never>?) {
+        changeActivity(.thinking)
+        let id = turnID
+        suggestions = []
         let reply = ReplyPlayback(config: config)
         playback = reply
         reply.onCaption = { [weak self] text, word in
@@ -264,6 +284,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.turnID == id else { return }
             self.sounds.play(.done)
             self.ink?.speechEnded()   // the drawing stays until Escape or the next question
+            self.showPills()
             self.caption.hide()
             self.playback = nil
             self.changeActivity(.idle)
@@ -282,7 +303,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let canvas = ink.canvas
         answer = Task { [weak self, reply] in
             do {
-                let question = try await ElevenLabsClient.transcribe(microphoneAudio, config: config)
+                let question = try await source.resolve { try await ElevenLabsClient.transcribe($0, config: config) }
                 try Task.checkCancellation()
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
@@ -297,7 +318,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                                             extraImages: turn.attachments,
                                             queue: reply.sentences) { event in
                     if case let .beatDone(beatID, beat) = event {
-                        DispatchQueue.main.async { MainActor.assumeIsolated { ink.add(beatID, beat) } }
+                        let (drawn, tips) = NextSteps.split(beat)   // suggestions are pills, not ink
+                        DispatchQueue.main.async { MainActor.assumeIsolated {
+                            ink.add(beatID, drawn)
+                            if self.turnID == id { self.suggestions = NextSteps.merged(self.suggestions, tips) }
+                        } }
                     }
                 }
                 if self.turnID == id { reply.finishStream() }
@@ -312,6 +337,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func cancelTurn() {
         turnID = UUID()
+        suggestions = []
+        pills.hide()
         capture?.cancel()
         capture = nil
         if let answer {
@@ -448,6 +475,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         cancelTurn()
         caption.hide()
         changeActivity(.idle)
+    }
+
+    /// After the speech ends, while the drawing is still up: three follow-up pills and Clear beside the notch.
+    private func showPills() {
+        guard ink?.isVisible == true, !suggestions.isEmpty, let screen = screen ?? NSScreen.main else { return }
+        pills.show(suggestions, on: screen, pick: { [weak self] in self?.ask($0) }, clear: { [weak self] in self?.dismissResponse() })
     }
 
     private func updateNotch(level: Float) {
