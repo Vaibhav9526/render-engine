@@ -16,10 +16,27 @@ public enum StageBuilder {
 
     /// The agent's parts (kind, pos, scale, rot, mat, color) as renderer parts. Unknown kinds and materials are the
     /// renderer's to fall back on; nothing here throws.
-    public static func parts(from mark: Mark) -> [StagePart] {
-        (mark.parts ?? []).prefix(40).map { p in
-            StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: vector(p.rot), mat: p.mat, color: p.color)
+    public static func parts(from mark: Mark) -> [StagePart] { resolved(from: mark).parts }
+
+    /// The renderer's parts plus, parallel to them, the key the model used to refer to each (its name, its number, or its
+    /// position). The renderer numbers parts 1...N in this order, which is what a label's `partID` must be.
+    public static func resolved(from mark: Mark) -> (parts: [StagePart], keys: [String]) {
+        let motions = Array((mark.parts ?? []).prefix(40))
+        // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
+        // more likely to be integers, so a small, fractional set of angles is read as radians.
+        let angles = motions.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
+        let radians = !angles.isEmpty && angles.allSatisfy({ abs($0) <= 6.4 }) && angles.contains { abs($0 - $0.rounded()) >= 0.05 }
+        var parts: [StagePart] = []
+        var keys: [String] = []
+        for (index, p) in motions.enumerated() {
+            var rot = vector(p.rot)
+            if radians, let r = rot { rot = r * (180 / .pi) }
+            let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
+            parts.append(StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
+                                   mat: p.mat, color: p.color, pose: p.pose, parent: parent))
+            keys.append((p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased())
         }
+        return (parts, keys)
     }
 
     /// Half-sizes of the parts along x (width), y (height) and z (depth), from positions and scales.
@@ -63,19 +80,84 @@ public enum StageBuilder {
     /// The scene for a reply: if one beat carries a `stage3d` mark, the stage, its sheet and its start time (the start of that
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
+        var beats = beats
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                let parts = parts(from: mark)
+                let (parts, keys) = resolved(from: mark)
                 guard !parts.isEmpty else { break }
-                scene.stage = StageScene(parts: parts)
+                // Point every label at the renderer's part number (1...N in part order), whichever way the model named it.
+                let stageID = mark.stageID
+                for b in beats.indices {
+                    beats[b].marks = beats[b].marks.compactMap { m in
+                        guard m.kind == "label3d", m.stageID == nil || stageID == nil || m.stageID == stageID else { return m }
+                        let key = (m.partName ?? m.partID.map(String.init))?.lowercased()
+                        guard let key, let position = keys.firstIndex(of: key) else { return nil }   // a label for a missing part is dropped
+                        var fixed = m
+                        fixed.partID = position + 1
+                        fixed.partName = nil
+                        return fixed
+                    }
+                }
+                let canvas = CGSize(width: width, height: height)
+                var hostID: String?
+                var sheet = sheetRect(parts: parts, requested: mark.rect, canvas: canvas)
+                // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
+                // around), so a white square never floats inside a much larger card.
+                let header: CGFloat = 30, pad: CGFloat = 8
+                for b in beats.indices {
+                    guard let ci = beats[b].marks.firstIndex(where: { m in
+                        m.kind == "card" && (mark.cardID.map { m.cardID == $0 } ??
+                            (m.rect.map { $0.intersects(mark.rect ?? sheet) || $0.intersects(sheet) } ?? false))
+                    }) else { continue }
+                    let top = header
+                    var card = CGRect(x: sheet.minX - pad, y: sheet.minY - top - pad, width: sheet.width + 2 * pad, height: sheet.height + top + 2 * pad)
+                    // Keep the whole card on the canvas, moving the sheet with it.
+                    let dx = max(0, -card.minX) - max(0, card.maxX - canvas.width)
+                    let dy = max(0, -card.minY) - max(0, card.maxY - canvas.height)
+                    card = card.offsetBy(dx: dx, dy: dy)
+                    sheet = sheet.offsetBy(dx: dx, dy: dy)
+                    var host = beats[b].marks[ci]
+                    host.rect = card
+                    host.style = "window"
+                    if host.cardID == nil { host.cardID = mark.cardID ?? "stage-sheet" }
+                    hostID = host.cardID
+                    beats[b].marks[ci] = host
+                    break
+                }
+                scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
+                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) ? Float($0) : nil }
+                let hasHost = hostID != nil
+                scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: hasHost ? nil : true,
+                                         title: mark.text, parts: parts)
                 scene.stageStart = start
-                scene.stageRect = sheetRect(parts: parts, requested: mark.rect, canvas: CGSize(width: width, height: height))
+                scene.stageRect = sheet
                 break
             }
             start += index < lineDurations.count ? lineDurations[index] : 0
         }
         return scene
+    }
+}
+
+extension InkScene {
+    public func withAgentStage() throws -> InkScene {
+        if var stage {
+            guard stage.rect == nil, let stageRect else { return self }
+            var adapted = self
+            stage.rect = stageRect
+            stage.fitSheet = true
+            adapted.stage = stage
+            return adapted
+        }
+        guard beats.contains(where: { $0.marks.contains { $0.kind == "stage3d" } }) else { return self }
+        let durations = lineDurations ?? beats.map { beat in
+            beat.marks.dropLast().reduce(0) { $0 + $1.advance } + (beat.marks.last?.duration ?? 0)
+        }
+        var adapted = StageBuilder.inkScene(width: width, height: height, beats: beats, lineDurations: durations)
+        adapted.answerEnd = answerEnd
+        adapted.busyRects = busyRects
+        return adapted
     }
 }

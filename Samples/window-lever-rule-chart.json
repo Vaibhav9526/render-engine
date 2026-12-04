@@ -1,0 +1,47 @@
+{
+  "width": 860,
+  "height": 580,
+  "lineDurations": [2.2, 2.4, 2.2, 1.8],
+  "answerEnd": 8.6,
+  "beats": [
+    {
+      "say": "The boundaries show where liquid and solid can coexist.",
+      "marks": [
+        {"kind":"card","style":"window","cardID":"chart","at":[116,56],"width":628,"height":465,"text":"The lever rule","duration":0.45,"advance":0.38},
+        {"kind":"line","cardID":"chart","points":[[215,137],[215,414],[659,414]],"size":2.7,"halo":false,"color":"#4B5564","duration":1.12,"advance":0.54},
+        {"kind":"text","cardID":"chart","at":[156,116],"text":"Temp.","size":20,"duration":0.35,"advance":0.19},
+        {"kind":"text","cardID":"chart","at":[528,421],"text":"Composition","size":20,"duration":0.42,"advance":0.34},
+        {"kind":"curve","cardID":"chart","points":[[227,370],[300,299],[373,241],[468,179],[561,151],[650,140]],"size":3.2,"halo":false,"color":"#546477","duration":0.89,"advance":0.58},
+        {"kind":"curve","cardID":"chart","points":[[227,370],[305,355],[378,340],[474,312],[580,259],[650,140]],"size":3.2,"halo":false,"color":"#546477","duration":0.78,"advance":0.55}
+      ]
+    },
+    {
+      "say": "At this temperature, the ends mark the liquid and solid compositions.",
+      "marks": [
+        {"kind":"text","cardID":"chart","at":[280,173],"text":"Liquid","size":24,"duration":0.42,"advance":0.26},
+        {"kind":"text","cardID":"chart","at":[523,350],"text":"Solid","size":24,"duration":0.42,"advance":0.27},
+        {"kind":"line","cardID":"chart","points":[[332,273],[409,273],[496,273],[556,273]],"color":"#667386","size":1.7,"halo":false,"duration":0.42,"advance":0.29},
+        {"kind":"line","cardID":"chart","points":[[332,273],[369,273],[415,273]],"color":"#2D6CDF","size":5,"halo":false,"duration":0.48,"advance":0.37},
+        {"kind":"line","cardID":"chart","points":[[415,273],[466,273],[518,273],[556,273]],"color":"#CD712C","size":5,"halo":false,"duration":0.58,"advance":0.44}
+      ]
+    },
+    {
+      "say": "Two and eight bracket the overall four-percent composition.",
+      "marks": [
+        {"kind":"dot","cardID":"chart","at":[332,273],"radius":4,"color":"#2D6CDF","duration":0.25,"advance":0.17},
+        {"kind":"dot","cardID":"chart","at":[415,273],"radius":4.5,"color":"#354455","duration":0.25,"advance":0.18},
+        {"kind":"dot","cardID":"chart","at":[556,273],"radius":4,"color":"#CD712C","duration":0.25,"advance":0.22},
+        {"kind":"text","cardID":"chart","at":[307,290],"text":"2% L","size":23,"color":"#27569D","duration":0.4,"advance":0.28},
+        {"kind":"text","cardID":"chart","at":[371,230],"text":"4% overall","size":23,"duration":0.48,"advance":0.33},
+        {"kind":"text","cardID":"chart","at":[548,290],"text":"8% S","size":23,"color":"#8A502B","duration":0.43,"advance":0.35}
+      ]
+    },
+    {
+      "say": "Use the opposite arm: four of six is sixty-seven percent liquid.",
+      "marks": [
+        {"kind":"fill","cardID":"chart","at":[222,467],"width":25,"height":9,"radius":3,"color":"#CD712C","duration":0.28,"advance":0.22},
+        {"kind":"text","cardID":"chart","at":[263,456],"text":"Liquid fraction: 4/6 = 67%","size":26,"duration":0.75,"advance":0.62}
+      ]
+    }
+  ]
+}
