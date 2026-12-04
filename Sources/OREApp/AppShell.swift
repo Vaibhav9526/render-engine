@@ -264,7 +264,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         // speech is transcribed.
         let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
         spatialHeld = false
-        runTurn(.voice(microphoneAudio), config: config, screenshot: screenshot, spatialTask: spatialTask)
+        runTurn(.voice(microphoneAudio), config: config, screenshot: screenshot, spatialTask: spatialTask, textBoxes: textBoxes)
     }
 
     /// Asks a question that is already text (a tapped next-step pill) as if it had been spoken: no microphone, no transcription.
@@ -280,7 +280,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Everything after the question source is known: reply playback, live ink, and the answer task.
     private func runTurn(_ source: QuestionSource<QuestionInput>, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
-                         spatialTask: Task<SpatialQuestion?, Never>?) {
+                         spatialTask: Task<SpatialQuestion?, Never>?, textBoxes: Task<[ScreenTextBox], Never>? = nil) {
         changeActivity(.thinking)
         let id = turnID
         suggestions = []
