@@ -90,6 +90,12 @@ public final class CodexAgent {
                                                           cropImages: extraImages.count),
                                  attachments: screenshots.map(\.url) + extraImages) { delta in
                 queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
+                if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
+                    // Debugging aid: append the model's raw output to the given file.
+                    if let handle = FileHandle(forWritingAtPath: dump) ?? { FileManager.default.createFile(atPath: dump, contents: nil); return FileHandle(forWritingAtPath: dump) }() {
+                        handle.seekToEndOfFile(); handle.write(Data(delta.utf8)); try? handle.close()
+                    }
+                }
                 emit(parser.feed(delta))
             }
         } catch {

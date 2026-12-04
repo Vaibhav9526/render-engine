@@ -29,11 +29,14 @@ public enum AgentPrompt {
         - rect or highlight uses "at","w","h" or "rect":[x,y,w,h]; fill and card use "rect". Cards can include "text","board","tint".
         - dot uses "at","r". For a canvas point cue, use "point" with "at" and a short "text" label.
         - Use one stage3d only when asked for 3D or when a model explains the subject better than a sketch. Otherwise stay in 2D.
-          Place the stage in beat three or later, with "stageID","parts" and, optionally, "rect" (the sheet is sized from the model; do not worry about its size).
-          Build it from 6–10 recognizable solids such as box, roundedbox, cyl, cone, frustum, tube, sphere, capsule and torus.
-          Parts use "kind","id","pos","scale","rot","mat". Set "mat" to steel, chrome, brass, gold, rubber, glass,
+          Writing the 3D beat takes you a few seconds and speech cannot start its sentence until it is done, so put two or three
+          marks-free talk beats BEFORE it: they play while you write the model. Then the stage beat, then one label beat per label.
+          The stage has "stageID","parts" and, optionally, "rect" (the sheet is sized from the model; do not worry about its size).
+          Build it from 5–8 recognizable solids such as box, roundedbox, cyl, cone, frustum, tube, sphere, capsule and torus; keep
+          each part short. Parts use "kind","id" (the number 1, 2, 3 in order),"pos","scale","rot" (DEGREES, for example [0,0,90]; omit
+          it when there is no rotation) and "mat". Set "mat" to steel, chrome, brass, gold, rubber, glass,
           wood, ceramic, glow, paint or plastic. Use a named tint such as "paint:leaf" when needed. Label parts with label3d using
-          "stageID","partID","text". Use spin, bob or move with "motion" to demonstrate moving parts.
+          "stageID","partID" (the part's number),"text". Use spin, bob or move with "motion" to demonstrate moving parts.
         - If the screen target cannot be seen, explain what is missing and keep the target area clear.
 
         Worked excerpt for a lever:

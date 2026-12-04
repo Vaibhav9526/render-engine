@@ -55,7 +55,8 @@ struct SceneValidator {
         mark.tint = wire.tint
         mark.board = wire.board
         mark.stageID = wire.stageID
-        mark.partID = wire.partID
+        mark.partID = wire.partID?.number
+        mark.partName = wire.partID?.name
         mark.parts = parts
         mark.camera = wire.camera
         mark.motion = wire.motion
@@ -227,7 +228,7 @@ private struct WireMark: Decodable {
     let tint: String?
     let board: String?
     let stageID: String?
-    let partID: Int?
+    let partID: FlexibleID?
     let parts: [StagePartMotion]?
     let camera: StageCamera?
     let motion: StageMotion?
@@ -236,5 +237,17 @@ private struct WireMark: Decodable {
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
         case text, at, rect, size, color, tint, board, stageID, partID, parts, camera, motion, side
+    }
+}
+
+/// A part reference the model wrote as a number (3) or a name ("rod").
+private struct FlexibleID: Decodable {
+    let number: Int?
+    let name: String?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let n = try? c.decode(Int.self) { number = n; name = nil }
+        else if let t = try? c.decode(String.self) { number = Int(t); name = Int(t) == nil ? t : nil }
+        else { number = nil; name = nil }
     }
 }

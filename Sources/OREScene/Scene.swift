@@ -26,6 +26,8 @@ public struct Mark: Codable, Equatable {
     public var anchor: CGPoint?
     public var stageID: String?
     public var partID: Int?
+    /// When the model names a part ("rod") instead of numbering it, the name; resolved to a part number when the scene is built.
+    public var partName: String?
     public var parts: [StagePartMotion]?
     public var camera: StageCamera?
     public var motion: StageMotion?
@@ -45,6 +47,8 @@ public struct Mark: Codable, Equatable {
 public struct StagePartMotion: Codable, Equatable {
     public var kind: String
     public var id: Int?
+    /// The model's name for the part when it used a string id.
+    public var name: String?
     public var pos: [Double]?
     public var scale: [Double]?
     public var rot: [Double]?
@@ -53,6 +57,25 @@ public struct StagePartMotion: Codable, Equatable {
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
+
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, spin, delay, bob }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        // Models number parts or name them; accept both.
+        if let number = try? c.decodeIfPresent(Int.self, forKey: .id) { id = number }
+        else if let text = try? c.decodeIfPresent(String.self, forKey: .id) { id = Int(text); name = Int(text) == nil ? text : nil }
+        if name == nil { name = try? c.decodeIfPresent(String.self, forKey: .name) }
+        pos = try? c.decodeIfPresent([Double].self, forKey: .pos)
+        scale = try? c.decodeIfPresent([Double].self, forKey: .scale)
+        rot = try? c.decodeIfPresent([Double].self, forKey: .rot)
+        mat = try? c.decodeIfPresent(String.self, forKey: .mat)
+        color = try? c.decodeIfPresent(String.self, forKey: .color)
+        spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
+        delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
+        bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
+    }
 }
 
 public struct StageCamera: Codable, Equatable {
