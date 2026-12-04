@@ -27,10 +27,12 @@ private struct InkMapUniforms {
 struct InkTextureBuilder {
     let device: MTLDevice
     let pipeline: MTLRenderPipelineState
+    let dashPipeline: MTLRenderPipelineState
+    let nearestDepth: MTLDepthStencilState
     let canvas: InkPoint
     let scale: Float
 
-    func stroke(_ stroke: StrokePath, on buffer: MTLCommandBuffer) throws -> InkMap? {
+    func stroke(_ stroke: StrokePath, dashed: Bool = false, on buffer: MTLCommandBuffer) throws -> InkMap? {
         let b = stroke.bounds
         let lo = simd_max(b.lo - 2, .zero)
         let hi = simd_min(b.hi + 2, canvas)
@@ -54,10 +56,22 @@ struct InkTextureBuilder {
         pass.colorAttachments[0].texture = tex
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 0, alpha: 0)
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: dashed ? 6 : 1, blue: 0, alpha: 0)
+        if dashed {
+            let depth = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width,
+                                                                height: height, mipmapped: false)
+            depth.usage = .renderTarget
+            depth.storageMode = .private
+            guard let distance = device.makeTexture(descriptor: depth) else { throw InkError("Could not allocate dash depth") }
+            pass.depthAttachment.texture = distance
+            pass.depthAttachment.loadAction = .clear
+            pass.depthAttachment.clearDepth = 1
+            pass.depthAttachment.storeAction = .dontCare
+        }
         guard let enc = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw InkError("Could not build ink time map") }
         var u = InkMapUniforms(origin: lo, size: InkPoint(Float(width), Float(height)), scale: scale)
-        enc.setRenderPipelineState(pipeline)
+        enc.setRenderPipelineState(dashed ? dashPipeline : pipeline)
+        if dashed { enc.setDepthStencilState(nearestDepth) }
         enc.setVertexBytes(&u, length: MemoryLayout<InkMapUniforms>.stride, index: 0)
         enc.setFragmentBytes(&u, length: MemoryLayout<InkMapUniforms>.stride, index: 0)
         enc.setVertexBuffer(segments, offset: 0, index: 1)

@@ -22,12 +22,51 @@ public enum PenCursorStyle {
     }
 }
 
+/// Samples the triangle's own recent path. Below the movement floor the
+/// afterimage merges with the current triangle, even if old samples remain.
+struct PenTrail {
+    private var history: [(time: TimeInterval, point: CGPoint)] = []
+    private var speed: CGFloat = 0
+    private let lag: TimeInterval
+
+    init(lag: TimeInterval = PenCursorStyle.ghostLag) { self.lag = lag }
+
+    mutating func record(_ point: CGPoint, at time: TimeInterval) {
+        if let last = history.last {
+            guard time > last.time else { return }
+            speed = hypot(point.x - last.point.x, point.y - last.point.y) / (time - last.time)
+        }
+        history.append((time, point))
+        while history.count > 2, history[1].time <= time - lag { history.removeFirst() }
+    }
+
+    var opacity: CGFloat {
+        let strength = min(1, max(0, (speed - 4) / 496))
+        return PenCursorStyle.ghostOpacity * strength
+    }
+
+    func ghost(at position: CGPoint) -> CGPoint {
+        guard opacity > 0, let now = history.last, let first = history.first else { return position }
+        let when = now.time - lag
+        var past = first.point
+        if when > first.time, let next = history.dropFirst().first {
+            let fraction = min(1, (when - first.time) / (next.time - first.time))
+            past.x += (next.point.x - past.x) * fraction
+            past.y += (next.point.y - past.y) * fraction
+        }
+        let p = min(1, (speed - 4) / 116)
+        let blend = p * p * (3 - 2 * p)
+        return CGPoint(x: position.x + (past.x - position.x) * blend,
+                       y: position.y + (past.y - position.y) * blend)
+    }
+}
+
 /// Follows a target supplied every frame: a critically damped spring for the triangle and a ghost that replays the
 /// triangle's own path about 80 ms late. Pure, stepped in display time.
 public struct PenFollower {
     public private(set) var position: CGPoint
     private var spring: GuideSpring
-    private var history: [(time: TimeInterval, point: CGPoint)] = []
+    private var trail: PenTrail
     private var clock: TimeInterval = 0
     private let lag: TimeInterval
 
@@ -35,7 +74,8 @@ public struct PenFollower {
         position = point
         spring = GuideSpring(position: point, rate: rate)
         self.lag = lag
-        history = [(0, point)]
+        trail = PenTrail(lag: lag)
+        trail.record(point, at: 0)
     }
 
     public mutating func step(toward target: CGPoint, elapsed: TimeInterval) {
@@ -43,26 +83,18 @@ public struct PenFollower {
         spring.step(toward: target, elapsed: min(elapsed, 0.1))
         clock += min(elapsed, 0.1)
         position = spring.position
-        history.append((clock, position))
-        while history.count > 2, history[1].time <= clock - lag { history.removeFirst() }
+        trail.record(position, at: clock)
     }
 
     /// Where the triangle was `lag` seconds ago.
-    public var ghost: CGPoint {
-        let when = clock - lag
-        guard let first = history.first, when > first.time else { return history.first?.point ?? position }
-        for (a, b) in zip(history, history.dropFirst()) where b.time >= when {
-            let span = b.time - a.time
-            let f = span > 0 ? CGFloat((when - a.time) / span) : 1
-            return CGPoint(x: a.point.x + (b.point.x - a.point.x) * f, y: a.point.y + (b.point.y - a.point.y) * f)
-        }
-        return position
-    }
+    public var ghost: CGPoint { trail.ghost(at: position) }
+    public var ghostOpacity: CGFloat { trail.opacity }
 
     public mutating func jump(to point: CGPoint) {
         spring = GuideSpring(position: point, rate: 26)
         position = point
-        history = [(clock, point)]
+        trail = PenTrail(lag: lag)
+        trail.record(point, at: clock)
     }
 }
 
@@ -72,10 +104,13 @@ public final class PenCursor {
     private final class PenView: NSView {
         var tip = CGPoint.zero
         var ghost = CGPoint.zero
+        var ghostOpacity: CGFloat = 0
         override var isFlipped: Bool { true }
         override var isOpaque: Bool { false }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func draw(_ dirtyRect: NSRect) { PenCursor.draw(tip: tip, ghost: ghost, in: NSGraphicsContext.current?.cgContext) }
+        override func draw(_ dirtyRect: NSRect) {
+            PenCursor.draw(tip: tip, ghost: ghost, opacity: ghostOpacity, in: NSGraphicsContext.current?.cgContext)
+        }
     }
 
     private let window: NSWindow
@@ -117,6 +152,7 @@ public final class PenCursor {
         last = now
         view.tip = follower!.position
         view.ghost = follower!.ghost
+        view.ghostOpacity = follower!.ghostOpacity
         if !isVisible { isVisible = true; window.orderFrontRegardless(); view.needsDisplay = true; return }
         let r = Self.dirty(before.0, before.1).union(Self.dirty(view.tip, view.ghost))
         view.setNeedsDisplay(r)
@@ -134,7 +170,7 @@ public final class PenCursor {
             .union(CGRect(x: ghost.x - pad, y: ghost.y - pad, width: pad * 2, height: pad * 2))
     }
 
-    static func draw(tip: CGPoint, ghost: CGPoint, in context: CGContext?) {
+    static func draw(tip: CGPoint, ghost: CGPoint, opacity: CGFloat, in context: CGContext?) {
         guard let ctx = context else { return }
         func fill(_ pts: [CGPoint], _ c: (r: Double, g: Double, b: Double), alpha: CGFloat) {
             ctx.setFillColor(CGColor(red: c.r, green: c.g, blue: c.b, alpha: alpha))
@@ -142,7 +178,7 @@ public final class PenCursor {
             ctx.closePath(); ctx.fillPath()
         }
         ctx.setLineJoin(.round)
-        fill(PenCursorStyle.triangle(center: ghost, size: PenCursorStyle.size * PenCursorStyle.ghostScale), PenCursorStyle.ghostColor, alpha: PenCursorStyle.ghostOpacity)
+        fill(PenCursorStyle.triangle(center: ghost, size: PenCursorStyle.size * PenCursorStyle.ghostScale), PenCursorStyle.ghostColor, alpha: opacity)
         fill(PenCursorStyle.triangle(center: tip, size: PenCursorStyle.size), PenCursorStyle.blue, alpha: 1)
     }
 
@@ -150,6 +186,7 @@ public final class PenCursor {
     public static func snapshot(background: NSColor, size: CGSize, tip: CGPoint, ghost: CGPoint) -> Data? {
         let view = PenView(frame: CGRect(origin: .zero, size: size))
         view.tip = tip; view.ghost = ghost
+        view.ghostOpacity = tip == ghost ? 0 : PenCursorStyle.ghostOpacity
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
         let out = NSImage(size: size)

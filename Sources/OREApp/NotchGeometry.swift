@@ -2,12 +2,13 @@ import CoreGraphics
 import Foundation
 
 public enum NotchActivity: String, CaseIterable {
-    case idle = "Idle", listening = "Listening", thinking = "Thinking", speaking = "Speaking"
+    case idle = "Idle", listening = "Listening", thinking = "Thinking", speaking = "Speaking", dictating = "Dictating"
 
     public var glowRGB: UInt32? {
         switch self {
         case .idle: return nil
         case .listening: return 0x2ce8bc
+        case .dictating: return 0x2ce8bc
         case .thinking: return 0xde58ee
         case .speaking: return 0xff953e
         }
@@ -34,13 +35,20 @@ public struct NotchGeometry: Equatable {
         }
         cutout = depth > 0 ? CGRect(x: left, y: screen.maxY - depth, width: right - left, height: depth) : nil
 
-        let width = min(screen.width, max(190, (cutout?.width ?? 0) + 62))
-        let height = depth + 28
+        // The pill sits IN the notch's band (same height, flush with the top of the screen) and reaches past the notch on both
+        // sides: the status word lives in the left wing, the glow and glyph in the right wing, and the black middle is hidden
+        // by the hardware notch. A Mac without a notch gets the same shape with a stand-in notch width.
+        let band = depth > 0 ? depth : 32
+        let width = min(screen.width, (cutout?.width ?? 150) + 2 * Self.wing)
+        let height = band
         let center = cutout?.midX ?? screen.midX
         let x = min(max(center - width / 2, screen.minX), screen.maxX - width)
         frame = CGRect(x: x, y: screen.maxY - height, width: width, height: height)
-        openingSize = CGSize(width: min(width, cutout?.width ?? 114), height: max(depth, 3))
+        openingSize = CGSize(width: min(width, cutout?.width ?? 114), height: height)
     }
+
+    /// How far the pill reaches past each side of the notch.
+    static let wing: CGFloat = 86
 
     // Allow the spring's overshoot without cropping the shoulders or bottom of the pill.
     var panelFrame: CGRect {

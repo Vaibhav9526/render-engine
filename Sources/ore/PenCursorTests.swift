@@ -42,6 +42,11 @@ func penCursorTests() {
     check("a scene with no marks has no pen path", PenPath(scene: silent).isEmpty && PenPath(scene: silent).position(at: 1) == nil)
     let unknown = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [mark("point"), mark("screen")])], lineDurations: [2])
     check("marks of kinds without geometry give no pen position", PenPath(scene: unknown).position(at: 1) == nil)
+    let cue = mark("point") { $0.at = CGPoint(x: 220, y: 80) }
+    let marquee = mark("marquee") { $0.rect = CGRect(x: 300, y: 140, width: 60, height: 80) }
+    let cues = PenPath(scene: InkScene(width: 800, height: 600, beats: [Beat(say: "", marks: [cue, marquee])]))
+    check("the guide settles inside a point cue and at the corner of a marquee",
+          near(cues.entry, 220, 80) && near(cues.position(at: 1.2), 300, 140))
     let broken = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [card])], lineDurations: [-1])
     check("an invalid timeline gives no pen path instead of a crash", PenPath(scene: broken).isEmpty)
     let circle = InkScene(width: 800, height: 600, beats: [Beat(say: "x", marks: [mark("circle") { $0.at = CGPoint(x: 300, y: 300); $0.radius = 50 }])], lineDurations: [1])
@@ -63,11 +68,14 @@ func penCursorTests() {
     for i in 1...20 { chase.step(toward: CGPoint(x: Double(i) * 10, y: 0), elapsed: 1.0 / 60) }
     check("the ghost trails behind the triangle while it moves", chase.ghost.x < chase.position.x - 1)
     for _ in 0..<60 { chase.step(toward: CGPoint(x: 200, y: 0), elapsed: 1.0 / 60) }
-    check("the ghost catches up once the pen rests", abs(chase.ghost.x - chase.position.x) < 0.5)
+    check("the ghost fully merges and disappears once the pen rests", chase.ghost == chase.position && chase.ghostOpacity == 0)
     var lagged = PenFollower(at: .zero)
-    for _ in 0..<30 { lagged.step(toward: CGPoint(x: 1000, y: 0), elapsed: 1.0 / 60) }
-    let history = lagged.position.x
-    check("the ghost is roughly 80 ms behind the triangle's own path", lagged.ghost.x > 0 && lagged.ghost.x < history)
+    let positions = (1...30).map { index in
+        lagged.step(toward: CGPoint(x: index * 10, y: 0), elapsed: 1.0 / 60)
+        return lagged.position.x
+    }
+    let expectedGhost = positions[24] + 0.2 * (positions[25] - positions[24])
+    check("the moving ghost samples the triangle's own path 80 ms ago", abs(lagged.ghost.x - expectedGhost) < 0.01)
     var huge = PenFollower(at: .zero)
     huge.step(toward: CGPoint(x: 100, y: 0), elapsed: 5)
     check("a stalled frame does not fling the cursor past the target", huge.position.x <= 100.0001 && huge.position.x > 0)

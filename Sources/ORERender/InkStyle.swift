@@ -4,6 +4,8 @@ import simd
 enum InkColor {
     static let dark = SIMD4<Float>(0.10, 0.11, 0.14, 1)
     static let light = SIMD4<Float>(0.97, 0.95, 0.91, 1)
+    static let guideAmber = parse("#E8A33A")!
+    static let guideBlue = parse("#2F6BFF")!
 
     static func parse(_ source: String?) -> SIMD4<Float>? {
         guard let source, source.first == "#", [7, 9].contains(source.count),
@@ -33,8 +35,15 @@ enum PaperInk {
 }
 
 struct PaperShape {
-    enum Kind: UInt32 { case card, fill, dot, chip }
+    enum Kind: UInt32 { case card, fill, dot, chip, window }
     static let headerHeight: Float = 28
+    static let windowHeaderHeight: Float = 30
+    static let windowTitle = InkColor.parse("#8A93A3")!
+    var isCard: Bool { kind == .card || kind == .window }
+    var headerHeight: Float {
+        if kind == .window { return min(Self.windowHeaderHeight, rect.w) }
+        return title.isEmpty ? 0 : Self.headerHeight
+    }
     let kind: Kind
     let rect: SIMD4<Float>
     let radius: Float
@@ -44,10 +53,10 @@ struct PaperShape {
     let wash: Bool
     let title: String
 
-    init?(_ mark: Mark) {
+    init?(_ mark: Mark, whiteBody: Bool = false) {
         let kind: Kind
         switch mark.kind {
-        case "card": kind = .card
+        case "card": kind = mark.style == "window" ? .window : .card
         case "fill", "wash": kind = .fill
         case "dot": kind = .dot
         default: return nil
@@ -64,12 +73,16 @@ struct PaperShape {
         }
         self.kind = kind
         self.rect = rect
-        let defaultRadius: Float = kind == .card ? 10 : (kind == .dot ? rect.z / 2 : 0)
+        let isCard = kind == .card || kind == .window
+        let defaultRadius: Float = isCard ? 10 : (kind == .dot ? rect.z / 2 : 0)
         self.radius = min(max(0, Float(mark.radius ?? Double(defaultRadius))), rect.z / 2, rect.w / 2)
-        title = kind == .card ? String((mark.text ?? "").prefix(60)) : ""
+        title = isCard ? String((mark.text ?? "").prefix(60)) : ""
         board = mark.board == "grid" ? 1 : (mark.board == "dot" ? 2 : 0)
         wash = kind == .fill
-        if kind == .card {
+        if kind == .window {
+            base = whiteBody ? SIMD4(repeating: 1) : InkColor.parse("#EEF1F6")!
+            accent = InkColor.parse("#C9D0DC")!
+        } else if kind == .card {
             base = SIMD4(0.98, 0.96, 0.92, 1)
             accent = Self.headerTint(mark.tint ?? mark.color)
         } else {
