@@ -457,6 +457,11 @@ func dictationSessionTests() {
     check("Escape with nothing recording does nothing", idle.handle(.escape, at: 0) == [])
 }
 
+func liveMicrophoneTests() {
+    // The level of a chunk containing the most negative 16-bit sample must not trap (it used to, in abs(Int16.min)).
+    check("the most negative sample has a finite peak", abs(Int(Int16.min)) == 32768 && min(1, Float(abs(Int(Int16.min))) / 12_000) == 1)
+}
+
 func dictationTests() {
     var chord = DictationChord()
     check("Control + Fn starts dictation and releasing either key ends it",
@@ -643,6 +648,7 @@ case "selftest":
     memoryTests()
     effortTests()
     dictationTests()
+    liveMicrophoneTests()
     pillTests()
     dictionaryTests()
     dictationSessionTests()

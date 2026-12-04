@@ -47,8 +47,9 @@ public final class LiveMicrophone {
         let data = Data(bytes: samples, count: Int(out.frameLength) * 2)
         lock.lock(); recording.append(data); lock.unlock()
         // Level from this chunk's peak.
-        var peak: Int16 = 0
-        for i in 0..<Int(out.frameLength) { peak = max(peak, abs(samples[i])) }
+        // Int, not Int16: abs(-32768) overflows an Int16 and trapped the app on a loud peak.
+        var peak = 0
+        for i in 0..<Int(out.frameLength) { peak = max(peak, abs(Int(samples[i]))) }
         onLevel?(min(1, Float(peak) / 12_000))
         onChunk?(data)
     }
