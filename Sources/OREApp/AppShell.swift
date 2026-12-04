@@ -94,6 +94,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var permissionPoll: Timer?
     private var screen: NSScreen?
     private var capture: Task<CapturedDisplay?, Never>?
+    private var screenText: Task<[ScreenTextBox], Never>?
     private var answer: Task<Void, Never>?
     private var playback: ReplyPlayback?
     private var turnID = UUID()
@@ -226,7 +227,16 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             changeActivity(.listening)
             sounds.play(.listenStart)
             if shortcut { spatial.begin(); spatialHeld = true }
-            if let screen { capture = Task { try? await CapturedDisplay.capture(screen) } }
+            if let screen {
+                let shot = Task { try? await CapturedDisplay.capture(screen) }
+                capture = shot
+                let canvas = LiveInk.fit(screen.frame.size)
+                // Find the real text on the screenshot while the person speaks, so marks can snap onto it.
+                screenText = Task.detached(priority: .userInitiated) {
+                    guard let file = await shot.value else { return [] }
+                    return withExtendedLifetime(file) { ScreenText.recognize(file: file.image.url, canvas: canvas) }
+                }
+            }
         } catch {
             showNotice("The microphone could not start.")
         }
@@ -245,6 +255,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let id = turnID
         let screenshot = capture
         capture = nil
+        let textBoxes = screenText
+        screenText = nil
         // Keys up: finish the pointer gesture now (so its trail fades), but let the crop and element lookup run while the
         // speech is transcribed.
         let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
@@ -280,6 +292,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onLineStarted = { [weak self] index, at in self?.filler.stop(); ink.lineStarted(index, at: at) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
+        if let textBoxes { Task { @MainActor in ink.setScreenText(await textBoxes.value) } }
         answer = Task { [weak self, reply] in
             do {
                 let question = try await ElevenLabsClient.transcribe(microphoneAudio, config: config)
@@ -314,6 +327,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         turnID = UUID()
         capture?.cancel()
         capture = nil
+        screenText?.cancel()
+        screenText = nil
         if let answer {
             answer.cancel()
             // A successful answer leaves its warm connection available to the next question.
