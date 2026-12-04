@@ -367,7 +367,7 @@ private func volcano(_ p: [String: Double]) -> [StagePartMotion] {
     add("cyl", "conduit", ["pos": v(0, 0.175, 0), "r": cr * 0.985, "h": 2.03, "mat": "glow:orange"])
     add("tube", "crater", ["pos": v(0, lipY - 0.02, 0), "r": 0.58, "inner": 0.46, "h": 0.05, "mat": "matte", "color": "#4a4540"])
     if eruption {
-        for (i, angle) in [12.0, 188].enumerated() {
+        for (i, angle) in [145.0, 325].enumerated() {
             let pts = [0.6, 0.85, 1.1, 1.35, 1.6, 1.8].map { r in v(r * cos(rad(angle)), surface(r) + 0.04, r * sin(rad(angle))) }
             b.add("pipe", "lava_flow_\(i + 1)", ["points": pts, "r": 0.055, "seg": 10, "mat": "glow:orange"])
         }
