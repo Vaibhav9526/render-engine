@@ -1,0 +1,38 @@
+import CoreGraphics
+import Foundation
+
+extension InkRenderer {
+    /// Stage time of a frame (the same clock encodeFrame uses).
+    func stageElapsed(at time: Double) -> Double {
+        let start = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
+        return max(0, time - start)
+    }
+
+    /// Anchors, silhouette and the rest-pose probe for labels, in canvas points. Nil when there is no stage.
+    func stageLabelInputs(at time: Double) -> LabelStageInputs? {
+        guard let stageRenderer else { return nil }
+        let rect = stageRect ?? CGRect(x: 0, y: 0, width: Double(canvas.x), height: Double(canvas.y))
+        let size = rect.size
+        let elapsed = stageElapsed(at: time)
+        let anchors = stageRenderer.labelProjection(at: elapsed, canvas: size).mapValues {
+            LabelAnchor(point: CGPoint(x: rect.minX + $0.point.x, y: rect.minY + $0.point.y), occluded: $0.occluded)
+        }
+        var silhouette: CGRect?
+        if let known = labelLayouts.silhouette {
+            silhouette = known
+        } else {
+            let settled = 4 + 0.12 * Double(anchors.count + 8)
+            silhouette = stageRenderer.labelSilhouette(at: settled, canvas: size)
+                .map { CGRect(x: rect.minX + $0.minX, y: rect.minY + $0.minY, width: $0.width, height: $0.height) }
+            labelLayouts.silhouette = .some(silhouette)
+        }
+        let centre = silhouette?.midX ?? rect.midX
+        let origin = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
+        return LabelStageInputs(anchors: anchors, silhouette: silhouette) { part, start in
+            // The pose where the label first shows, once its part has grown in.
+            let probe = max(max(0, start - origin), Double(part) * 0.12 + 0.8)
+            guard let a = stageRenderer.labelProjection(at: probe, canvas: size)[part] else { return nil }
+            return Float(rect.minX + a.point.x - centre)
+        }
+    }
+}

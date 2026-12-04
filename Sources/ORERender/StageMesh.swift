@@ -21,6 +21,7 @@ enum MeshFactory {
         case "cone": return machined(top: 0.035)
         case "frustum": return machined(top: 0.25)
         case "tube": return machined(top: 0.5, hollow: true)
+        case "wedge": return wedge()
         case "sphere": return sphere()
         case "capsule": return capsule()
         case "torus": return torus()
@@ -33,6 +34,20 @@ enum MeshFactory {
         case "hemisphere": return hemisphere()
         default: return nil
         }
+    }
+
+    /// A triangular prism with a centered ridge parallel to the z axis.
+    static func wedge() -> MeshData {
+        let a = SIMD3<Float>(-0.5, -0.5, 0.5), b = SIMD3<Float>(0.5, -0.5, 0.5)
+        let c = SIMD3<Float>(0, 0.5, 0.5), depth = SIMD3<Float>(0, 0, 1)
+        let d = a - depth, e = b - depth, f = c - depth
+        var mesh = MeshData()
+        for face in [[a, b, c], [e, d, f], [d, e, b, a], [a, c, f, d], [b, e, f, c]] {
+            let normal = simd_normalize(simd_cross(face[1] - face[0], face[2] - face[0]))
+            let ids = face.map { mesh.add($0, normal) }
+            for i in 1..<(ids.count - 1) { mesh.indices += [ids[0], ids[i], ids[i + 1]] }
+        }
+        return mesh
     }
 
     /// A flat-shaded spur gear: teeth around a hub, extruded 0.2 thick.
@@ -143,7 +158,7 @@ enum MeshFactory {
 
     /// Adds a triangle, swapping two corners if its winding disagrees with the vertex normals.
     /// Zero-area triangles (for example at a lathe pole) are dropped.
-    private static func triangle(_ m: inout MeshData, _ a: UInt32, _ b: UInt32, _ c: UInt32) {
+    static func triangle(_ m: inout MeshData, _ a: UInt32, _ b: UInt32, _ c: UInt32) {
         let v = m.vertices
         func pos(_ i: UInt32) -> SIMD3<Float> { let k = Int(i) * 6; return SIMD3(v[k], v[k + 1], v[k + 2]) }
         func nor(_ i: UInt32) -> SIMD3<Float> { let k = Int(i) * 6; return SIMD3(v[k + 3], v[k + 4], v[k + 5]) }
@@ -194,7 +209,7 @@ enum MeshFactory {
 
     /// Sweeps a circle of `radius` along a centre line. `normals` must be unit and perpendicular to `tangents`.
     /// Open ends get flat caps.
-    private static func sweep(_ m: inout MeshData, centres: [SIMD3<Float>], tangents: [SIMD3<Float>],
+    static func sweep(_ m: inout MeshData, centres: [SIMD3<Float>], tangents: [SIMD3<Float>],
                               normals: [SIMD3<Float>], radius: Float, sides: Int) {
         let stride = UInt32(sides + 1)
         let base = UInt32(m.vertices.count / 6)
@@ -353,6 +368,8 @@ final class GPUMesh {
     let vertexBuffer: MTLBuffer
     let indexBuffer: MTLBuffer
     let indexCount: Int
+    /// The real generated geometry as the CPU sees it (bounds, silhouette points, ray index).
+    let index: MeshIndex
 
     init?(_ data: MeshData, device: MTLDevice) {
         guard
@@ -362,6 +379,7 @@ final class GPUMesh {
         vertexBuffer = v
         indexBuffer = i
         indexCount = data.indices.count
+        index = MeshIndex(data)
     }
 }
 

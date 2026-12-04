@@ -1,3 +1,5 @@
+import CoreGraphics
+import Foundation
 import Metal
 import OREScene
 import simd
@@ -20,43 +22,80 @@ final class StudioStage {
     let hasTransparency: Bool
     var targets: StudioTargets?
     let shadow: StudioShadowFrame
-    private let framing: StageFraming
+    let framing: StageFraming
+    let projectedAspect: CGFloat
     private let supports: [Int?]
 
     init(scene: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+        let hasCut = scene.parts.contains { ($0.shape?.cut ?? 0) > 0 }
+        let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)
+        // A cutaway opens on one side: with no orbit asked for, sway slowly around that side instead of turning the open half away.
+        let swaying = scene.orbit == nil && hasCut && defaultOrbit != 0
+        let orbit = swaying ? 0 : (scene.orbit ?? defaultOrbit)
+        guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
+            throw StageError("3D orbit rate must be between −2π and 2π radians per second")
+        }
+        let elevation = scene.elevation ?? StageFraming.defaultElevation
+        guard (0...45).contains(elevation) else { throw StageError("3D elevation must be between 0 and 45 degrees") }
         var meshes: [String: (MeshData, GPUMesh)] = [:]
         var parts: [StudioPart] = []
         var low = SIMD3<Float>(repeating: .infinity)
         var high = -low
-        var points: [SIMD3<Float>] = []
-        for (index, source) in scene.parts.enumerated() {
-            let kind = source.kind.lowercased()
-            let geometry: MeshData
-            let mesh: GPUMesh
-            if let saved = meshes[kind] {
-                (geometry, mesh) = saved
-            } else {
-                guard let data = MeshFactory.make(kind) else { throw StageError("Unknown 3D shape '\(kind)'") }
-                guard let uploaded = GPUMesh(data, device: device) else { throw StageError("Could not upload 3D mesh") }
-                geometry = data
-                mesh = uploaded
-                meshes[kind] = (data, uploaded)
-            }
+        var points: [(position: SIMD3<Float>, margin: Float)] = []
+        var partIndices: [Int: Int] = [:]
+        var angleBounds: [Float] = []
+        var cutDirections: [SIMD3<Float>] = []
+        for (index, raw) in scene.parts.enumerated() {
+            // Engine-style repairs first (double rotation, stretch remap, from/to, arrow and pipe re-centring).
+            let source = StageRepair.apply(raw).part
             let pos = source.pos ?? .zero
-            let scale = source.scale ?? SIMD3(repeating: 1)
+            var scale = source.scale ?? SIMD3(repeating: 1)
             let degrees = source.rot ?? .zero
             guard [pos, scale, degrees].allSatisfy({ v in
                 [v.x, v.y, v.z].allSatisfy { $0.isFinite && abs($0) <= 10_000 }
             }), [scale.x, scale.y, scale.z].allSatisfy({ abs($0) >= 0.0001 }) else {
                 throw StageError("Invalid transform on 3D part \(index + 1)")
             }
+            let pose = source.pose ?? []
+            guard pose.count <= 128,
+                  pose.allSatisfy({ key in
+                      (0...3_600).contains(key.time) && [key.rotation.x, key.rotation.y, key.rotation.z]
+                          .allSatisfy { $0.isFinite && abs($0) <= 360 }
+                  }), zip(pose, pose.dropFirst()).allSatisfy({ $0.time < $1.time }) else {
+                throw StageError("Part \(index + 1) needs at most 128 ordered pose keys with finite times and rotations")
+            }
+            let parent = source.parent.flatMap { partIndices[$0] }
+            guard source.parent == nil || parent != nil else {
+                throw StageError("Part \(index + 1) must reference an earlier visible parent")
+            }
             let material = try StageMaterial(part: source)
             guard material.color.w > 0 else { continue }
+            // The mesh is built at its final size; only a uniform scale is left to apply.
+            let cacheKey = StageGenerators.key(source)
+            let geometry: MeshData
+            let mesh: GPUMesh
+            if let saved = meshes[cacheKey] {
+                (geometry, mesh) = saved
+            } else {
+                let built = StageGenerators.build(source)
+                guard built.mesh.vertexCount >= 3, !built.mesh.indices.isEmpty,
+                      let uploaded = GPUMesh(built.mesh, device: device) else { throw StageError("Could not build 3D part \(index + 1)") }
+                geometry = built.mesh
+                mesh = uploaded
+                meshes[cacheKey] = (built.mesh, uploaded)
+            }
+            scale = StageGenerators.uniform(source)
             let rotation = Mat.rotation(degrees * (.pi / 180))
+            let angle = pose.map { abs($0.rotation.x) + abs($0.rotation.y) + abs($0.rotation.z) }.max() ?? 0
+            let animation = StudioPartAnimation(rest: pos, actions: source.actions ?? [])
+            let sweep = animation.spinsContinuously ? 2 : 2 * sin(min(180, angle) * .pi / 360)
             let transform = Mat.translation(pos) * rotation * Mat.scale(scale)
             var partLow = SIMD3<Float>(repeating: .infinity)
             var partHigh = -partLow
+            let cutting = (source.shape?.cut ?? 0) > 0
+            var radialSum = SIMD3<Float>.zero
+            var radialCount: Float = 0
             for i in stride(from: 0, to: geometry.vertices.count, by: 6) {
                 let v = geometry.vertices
                 let p = transform * SIMD4(v[i], v[i + 1], v[i + 2], 1)
@@ -65,15 +104,38 @@ final class StudioStage {
                 high = simd_max(high, world)
                 partLow = simd_min(partLow, world)
                 partHigh = simd_max(partHigh, world)
-                points.append(world)
+                if cutting { radialSum += world - pos; radialCount += 1 }
             }
+            if cutting, radialCount > 0 {
+                // The cut side faces away from where the surviving material sits, measured perpendicular to the part's own axis.
+                let axisIn = source.shape?.axis.flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil } ?? SIMD3(0, 1, 0)
+                let turned = rotation * SIMD4(simd_length(axisIn) > 1e-6 ? simd_normalize(axisIn) : SIMD3(0, 1, 0), 0)
+                let axis = simd_normalize(SIMD3(turned.x, turned.y, turned.z))
+                var mean = radialSum / radialCount
+                mean -= axis * simd_dot(mean, axis)
+                if simd_length(mean) > 1e-4 { cutDirections.append(-simd_normalize(mean)) }
+            }
+            // The outline points that frame the part: the real mesh's extreme vertices, each with the room its animation needs.
+            for local in mesh.index.extremes + mesh.index.corners {
+                let p = transform * SIMD4(local, 1)
+                let world = SIMD3(p.x, p.y, p.z)
+                var margin = simd_length(world - pos) * sweep + animation.displacement
+                var ancestor = parent
+                while let i = ancestor {
+                    margin += simd_length(world - parts[i].pos) * angleBounds[i] + parts[i].animation.displacement
+                    ancestor = parts[i].parent
+                }
+                points.append((world, margin))
+            }
+            partIndices[index + 1] = parts.count
+            angleBounds.append(sweep)
             parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
-                                    material: material, id: UInt32(index + 1)))
+                                    pose: pose, parent: parent, animation: animation, units: 1, material: material, id: UInt32(index + 1)))
         }
         // A wholly transparent stage is legal and yields an empty image.
         let center = points.isEmpty ? .zero : (low + high) / 2
-        let radius = max(points.map { simd_length($0 - center) }.max() ?? 0, 0.0001)
-        let extent = points.map { ($0 - center) / radius }
+        let radius = max(points.map { simd_length($0.position - center) + $0.margin }.max() ?? 0, 0.0001)
+        let extent = points.map { (($0.position - center) / radius, $0.margin / radius) }
         let floor = points.isEmpty ? 0 : (low.y - center.y) / radius
         let normalized = parts.map { $0.normalized(center: center, radius: radius) }
         self.parts = normalized
@@ -89,7 +151,16 @@ final class StudioStage {
                 abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
             }
         }
-        framing = StageFraming(points: extent)
+        var yaw0 = StageFraming.defaultYaw
+        if hasCut, !cutDirections.isEmpty {
+            let side = cutDirections.reduce(SIMD3<Float>.zero, +)
+            if simd_length(SIMD2(side.x, side.z)) > 0.35 * Float(cutDirections.count) { yaw0 = atan2(side.x, side.z) }
+        }
+        let framing = StageFraming(points: extent, orbit: orbit, elevation: elevation,
+                                   occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79, yaw0: yaw0,
+                                   sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil)
+        self.framing = framing
+        projectedAspect = framing.projectedAspect()
         shadow = StudioShadowFrame(ground: floor)
         hasTransparency = parts.contains { !$0.opaque }
     }
@@ -97,16 +168,34 @@ final class StudioStage {
     func frame(at time: Float, viewport: StudioViewport) -> StudioFrame {
         let camera = framing.camera(at: time, aspect: Float(viewport.width) / Float(viewport.height))
         let placements = growthPlacements(at: time)
-        let objects = zip(parts, placements).compactMap { part, placement -> StudioObject? in
+        var objects: [StudioObject] = []
+        var transforms: [(position: SIMD3<Float>, pose: float4x4)] = []
+        for (i, part) in parts.enumerated() {
+            let placement = placements[i]
             let growth = placement.growth
-            guard growth > 0.001 else { return nil }
-            let scale = part.scale * growth
             var pos = part.pos
             pos.y = placement.bottom + (pos.y - part.low.y) * growth
-            let model = Mat.translation(pos) * part.rotation * Mat.scale(scale)
-            let normal = part.rotation * Mat.scale(SIMD3<Float>(repeating: 1) / scale)
-            return StudioObject(mesh: part.mesh, model: model, normal: normal,
-                                material: part.material, opaque: part.opaque, id: part.id)
+            let offset = part.animation.translation(at: time) / part.units
+            var pose = part.poseRotation(at: time) * part.animation.rotation(at: time)
+            if let parent = part.parent {
+                let origin = transforms[parent]
+                var offset = offset + (part.pos - parts[parent].pos) * placements[parent].growth
+                // Grow away from the contact plane in the parent's rotating coordinates.
+                offset.y += (part.pos.y - part.low.y) * (growth - placements[parent].growth)
+                let v = origin.pose * SIMD4(offset, 0)
+                pos = origin.position + SIMD3(v.x, v.y, v.z)
+                pose = origin.pose * pose
+            } else {
+                pos += offset
+            }
+            transforms.append((pos, pose))
+            guard growth > 0.001 else { continue }
+            let scale = part.scale * growth
+            let rotation = pose * part.rotation
+            let model = Mat.translation(pos) * rotation * Mat.scale(scale)
+            let normal = rotation * Mat.scale(SIMD3<Float>(repeating: 1) / scale)
+            objects.append(StudioObject(mesh: part.mesh, model: model, normal: normal,
+                                        material: part.material, opaque: part.opaque, id: part.id))
         }
         return StudioFrame(viewProjection: camera.viewProjection, eye: camera.eye, forward: camera.forward, yaw: camera.yaw,
                            shadow: shadow, objects: objects)
@@ -133,42 +222,220 @@ final class StudioStage {
     }
 }
 
+/// The camera. It fits the VISIBLE extents of the model (the outline points of every real mesh, with the room their motion needs)
+/// at the current yaw, not the bounding cylinder of a whole turn, so a long thin model fills its sheet.
+///
+/// The fit is tabulated over every yaw the turntable (or the cutaway sway) can reach and eased: target offsets are blurred along the
+/// yaw, and the distance is max-filtered over the blur's reach and then blurred, so it never drops below what a yaw needs (nothing is
+/// clipped between table samples) and it changes smoothly instead of pumping.
 struct StageFraming {
-    static let tilt: Float = 15 * .pi / 180
+    static let defaultElevation: Float = 15
+    static let defaultYaw: Float = 0.57
     static let fov: Float = 35 * .pi / 180
     // Reference speed units, calibrated from 0.3 units ≈ 80 seconds per turn.
     static let spin: Float = 0.7
     static let radiansPerSecond: Float = spin * (2 * .pi / 24)
+    /// A cutaway with no orbit asked for sways this far either side of the cut side, once per period.
+    static let swayAmplitude: Float = 35 * .pi / 180
+    static let swayPeriod: Float = 24
 
-    let radial: Float
-    let bottom: Float
-    let top: Float
+    struct Sway {
+        var amplitude: Float
+        var period: Float
+    }
 
-    init(points: [SIMD3<Float>]) {
-        radial = points.map { simd_length(SIMD2($0.x, $0.z)) }.max() ?? 0
-        bottom = points.map(\.y).min() ?? 0
-        top = points.map(\.y).max() ?? 0
+    private struct Fit {
+        var distance: Float
+        var offset: SIMD2<Float>
+    }
+
+    private final class Cache {
+        let lock = NSLock()
+        var tables: [Float: [Fit]] = [:]
+    }
+
+    let orbit: Float
+    let tilt: Float
+    let occupancy: Float
+    let yaw0: Float
+    let sway: Sway?
+    let points: [(position: SIMD3<Float>, margin: Float)]
+    private let cache = Cache()
+
+    init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond,
+         elevation: Float = Self.defaultElevation, occupancy: Float = 0.79, yaw0: Float = Self.defaultYaw, sway: Sway? = nil) {
+        self.orbit = orbit
+        self.tilt = elevation * .pi / 180
+        self.occupancy = occupancy
+        self.yaw0 = yaw0
+        self.sway = sway
+        self.points = points.map { (position: $0.0, margin: $0.1) }
+    }
+
+    /// Seconds for the camera to come back to where it started; zero when it holds still.
+    var period: Float {
+        if let sway { return sway.period }
+        return orbit == 0 ? 0 : 2 * .pi / abs(orbit)
+    }
+
+    func yaw(at time: Float) -> Float {
+        if let sway { return yaw0 + sway.amplitude * sin(2 * .pi * time / sway.period) }
+        guard orbit != 0 else { return yaw0 }
+        return yaw0 + time.truncatingRemainder(dividingBy: 2 * .pi / abs(orbit)) * orbit
+    }
+
+    private func basis(_ yaw: Float) -> (dir: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>) {
+        let cosTilt = cos(tilt), sinTilt = sin(tilt)
+        let dir = SIMD3(sin(yaw) * cosTilt, sinTilt, cos(yaw) * cosTilt)
+        let right = simd_normalize(simd_cross(-dir, SIMD3(0, 1, 0)))
+        return (dir, right, simd_cross(right, -dir))
+    }
+
+    // MARK: Fit table
+
+    private var yawLow: Float { sway.map { yaw0 - $0.amplitude } ?? yaw0 }
+    private var yawSpan: Float { sway.map { 2 * $0.amplitude } ?? (orbit == 0 ? 0 : 2 * .pi) }
+    private var periodic: Bool { sway == nil && orbit != 0 }
+
+    private func table(aspect: Float) -> [Fit] {
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        if let known = cache.tables[aspect] { return known }
+        let built = buildTable(aspect: aspect)
+        cache.tables[aspect] = built
+        return built
+    }
+
+    private func buildTable(aspect: Float) -> [Fit] {
+        let count = yawSpan == 0 ? 1 : max(8, Int((yawSpan / (5 * .pi / 180)).rounded()))
+        let stepYaw = periodic ? yawSpan / Float(count) : (count > 1 ? yawSpan / Float(count - 1) : 0)
+        let hx = occupancy * tan(Self.fov / 2) * aspect, hy = occupancy * tan(Self.fov / 2)
+        // Pass 1: the best centring per yaw (closed form: a V-shaped bound on each side), then blurred.
+        var offsets: [SIMD2<Float>] = []
+        for k in 0..<count {
+            let b = basis(yawLow + Float(k) * stepYaw)
+            var lx = -Float.infinity, rx = lx, ly = lx, ry = lx
+            for point in points {
+                let x = simd_dot(point.position, b.right), y = simd_dot(point.position, b.up), z = simd_dot(point.position, b.dir)
+                let cx = z + point.margin / hx, cy = z + point.margin / hy
+                lx = max(lx, cx + x / hx); rx = max(rx, cx - x / hx)
+                ly = max(ly, cy + y / hy); ry = max(ry, cy - y / hy)
+            }
+            offsets.append(SIMD2((lx - rx) * hx / 2, (ly - ry) * hy / 2))
+        }
+        let reach = yawSpan == 0 ? 0 : max(1, Int(((periodic ? 45 : 20) * Float.pi / 180 / max(stepYaw, 1e-4)).rounded()))
+        let smoothOffsets = blur(offsets, radius: reach, periodic: periodic)
+        // Pass 2: the distance each yaw needs from those offsets, max-filtered then blurred so it stays above the need.
+        var needs: [Float] = []
+        for k in 0..<count {
+            let b = basis(yawLow + Float(k) * stepYaw)
+            var need: Float = 1.2
+            for point in points {
+                let x = simd_dot(point.position, b.right) - smoothOffsets[k].x
+                let y = simd_dot(point.position, b.up) - smoothOffsets[k].y
+                let z = simd_dot(point.position, b.dir)
+                need = max(need, z + (abs(x) + point.margin) / hx, z + (abs(y) + point.margin) / hy)
+            }
+            needs.append(need)
+        }
+        let raised = maxFilter(needs, radius: reach, periodic: periodic)
+        let distances = blur(raised, radius: reach, periodic: periodic)
+        return (0..<count).map { Fit(distance: distances[$0], offset: smoothOffsets[$0]) }
+    }
+
+    private func neighbour(_ i: Int, _ n: Int, periodic: Bool) -> Int {
+        periodic ? ((i % n) + n) % n : min(max(i, 0), n - 1)
+    }
+
+    private func maxFilter(_ values: [Float], radius: Int, periodic: Bool) -> [Float] {
+        values.indices.map { i in
+            (-radius...radius).map { values[neighbour(i + $0, values.count, periodic: periodic)] }.max() ?? values[i]
+        }
+    }
+
+    private func blur(_ values: [Float], radius: Int, periodic: Bool) -> [Float] {
+        values.indices.map { i in
+            var sum: Float = 0, weight: Float = 0
+            for d in -radius...radius {
+                let w = Float(radius + 1 - abs(d))
+                sum += w * values[neighbour(i + d, values.count, periodic: periodic)]
+                weight += w
+            }
+            return sum / weight
+        }
+    }
+
+    private func blur(_ values: [SIMD2<Float>], radius: Int, periodic: Bool) -> [SIMD2<Float>] {
+        let x = blur(values.map { $0.x }, radius: radius, periodic: periodic)
+        let y = blur(values.map { $0.y }, radius: radius, periodic: periodic)
+        return zip(x, y).map { SIMD2($0, $1) }
+    }
+
+    private func fit(at yaw: Float, aspect: Float) -> Fit {
+        let table = table(aspect: aspect)
+        guard table.count > 1 else { return table[0] }
+        let n = table.count
+        let stepYaw = periodic ? yawSpan / Float(n) : yawSpan / Float(n - 1)
+        var position = (yaw - yawLow) / stepYaw
+        if periodic {
+            position = position.truncatingRemainder(dividingBy: Float(n))
+            if position < 0 { position += Float(n) }
+        } else {
+            position = min(max(position, 0), Float(n - 1))
+        }
+        let lower = Int(position.rounded(.down)) % n
+        let upper = periodic ? (lower + 1) % n : min(lower + 1, n - 1)
+        let t = position - position.rounded(.down)
+        return Fit(distance: table[lower].distance * (1 - t) + table[upper].distance * t,
+                   offset: table[lower].offset * (1 - t) + table[upper].offset * t)
     }
 
     func camera(at time: Float, aspect: Float) -> (viewProjection: float4x4, eye: SIMD3<Float>, forward: SIMD3<Float>, yaw: Float) {
-        let yaw = 0.57 + time.truncatingRemainder(dividingBy: 2 * .pi / Self.radiansPerSecond) * Self.radiansPerSecond
-        let cosTilt = cos(Self.tilt), sinTilt = sin(Self.tilt)
-        let vertical = tan(Self.fov / 2) * 0.79
-        let horizontal = vertical * aspect
-        // Fit the entire turntable sweep. These support distances cover the
-        // bounding cylinder in each of the four perspective frustum planes.
-        let widthDistance = max(bottom * sinTilt, top * sinTilt)
-            + radial * simd_length(SIMD2(1 / horizontal, cosTilt))
-        let topDistance = top * (sinTilt + cosTilt / vertical)
-            + radial * abs(cosTilt - sinTilt / vertical)
-        let bottomDistance = bottom * (sinTilt - cosTilt / vertical)
-            + radial * abs(cosTilt + sinTilt / vertical)
-        let distance = max(1.35, widthDistance, topDistance, bottomDistance)
-        let direction = SIMD3(sin(yaw) * cosTilt, sinTilt, cos(yaw) * cosTilt)
-        let eye = direction * distance
-        let view = Mat.lookAt(eye: eye, target: .zero, up: SIMD3(0, 1, 0))
-        let projection = Mat.perspective(fovY: Self.fov, aspect: aspect, near: max(0.01, distance - 1.25), far: distance + 9)
-        return (projection * view, eye, -direction, yaw)
+        let yaw = self.yaw(at: time)
+        let b = basis(yaw)
+        let fit = fit(at: yaw, aspect: aspect)
+        let target = b.right * fit.offset.x + b.up * fit.offset.y
+        let eye = target + b.dir * fit.distance
+        let view = Mat.lookAt(eye: eye, target: target, up: SIMD3(0, 1, 0))
+        var closest: Float = -.infinity, farthest: Float = .infinity
+        for point in points {
+            let z = simd_dot(point.position, b.dir)
+            closest = max(closest, z + point.margin)
+            farthest = min(farthest, z - point.margin)
+        }
+        let near = max(0.001, fit.distance - closest - 0.12)
+        let far = max(near + 0.25, fit.distance - farthest + 0.12)
+        let projection = Mat.perspective(fovY: Self.fov, aspect: aspect, near: near, far: far)
+        return (projection * view, eye, -b.dir, yaw)
+    }
+
+    /// Times that cover one full cycle of the camera, for sampling the outline over a sweep.
+    func sweepTimes(count: Int) -> [Float] {
+        let p = period
+        guard p > 0, count > 1 else { return [0] }
+        return (0..<count).map { p * Float($0) / Float(count) }
+    }
+
+    /// Width over height of the model's outline as the sheet will show it (the widest and the tallest it gets over the sweep).
+    func projectedAspect() -> CGFloat {
+        var widest: Float = 0, tallest: Float = 0
+        for time in sweepTimes(count: 12) {
+            let view = camera(at: time, aspect: 1).viewProjection
+            var lower = SIMD2<Float>(repeating: .infinity)
+            var upper = -lower
+            for point in points {
+                let p = view * SIMD4(point.position, 1)
+                guard p.w > 0 else { continue }
+                let q = SIMD2(p.x, p.y) / p.w
+                lower = simd_min(q, lower)
+                upper = simd_max(q, upper)
+            }
+            guard lower.x.isFinite else { continue }
+            widest = max(widest, upper.x - lower.x)
+            tallest = max(tallest, upper.y - lower.y)
+        }
+        guard widest > 0, tallest > 0 else { return 1 }
+        return CGFloat(widest / tallest)
     }
 }
 
@@ -179,13 +446,33 @@ struct StudioPart {
     let rotation: float4x4
     let low: SIMD3<Float>
     let high: SIMD3<Float>
+    let pose: [StagePose]
+    let parent: Int?
+    let animation: StudioPartAnimation
+    let units: Float
     let material: StageMaterial
     let id: UInt32
     var opaque: Bool { material.color.w >= 1 && material.effects.y == 0 }
 
+    func poseRotation(at time: Float) -> float4x4 {
+        guard let first = pose.first, let last = pose.last else { return matrix_identity_float4x4 }
+        let degrees: SIMD3<Float>
+        if time <= first.time {
+            degrees = first.rotation
+        } else if let after = pose.firstIndex(where: { $0.time > time }) {
+            let a = pose[after - 1], b = pose[after]
+            let t = (time - a.time) / (b.time - a.time)
+            degrees = a.rotation + (b.rotation - a.rotation) * (t * t * (3 - 2 * t))
+        } else {
+            degrees = last.rotation
+        }
+        return Mat.rotation(degrees * (.pi / 180))
+    }
+
     func normalized(center: SIMD3<Float>, radius: Float) -> Self {
         Self(mesh: mesh, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
-             low: (low - center) / radius, high: (high - center) / radius, material: material, id: id)
+             low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, animation: animation, units: radius,
+             material: material, id: id)
     }
 }
 
