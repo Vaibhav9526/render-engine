@@ -46,13 +46,17 @@ extension AssemblyCatalog {
             $0.seg = 48
         }
         b.add("cyl", "fan_hub", "titanium", at: [-1.45, 0, 0]) { $0.axis = [1, 0, 0]; $0.r = 0.47; $0.h = 0.16; $0.bevel = 0.02 }
-        b.add("box", "fan", "steel", at: [-1.5, 0, 0]) {
-            $0.size = [0.035, 0.5, 0.22]; $0.bevel = 0.012
-            $0.around = aroundX(blades, offset: 0.69, twist: 28)
+        b.add("loft", "fan", "titanium", at: [-1.5, 0, 0]) {
+            $0.sections = bladeSections([
+                (0.44, 0.23, 0.19, 38, 0), (0.57, 0.31, 0.14, 34, 0.025),
+                (0.72, 0.32, 0.11, 28, 0.075), (0.86, 0.29, 0.09, 22, 0.13),
+                (0.98, 0.23, 0.07, 16, 0.19)
+            ])
+            $0.around = aroundX(blades, offset: 0, twist: 0)
         }
-        b.add("box", "stator", "alu", at: [-1.15, 0, 0]) {
-            $0.size = [0.03, 0.4, 0.12]; $0.bevel = 0.008
-            $0.around = aroundX(18, offset: 0.72, twist: -18)
+        b.add("loft", "stator", "alu", at: [-1.08, 0, 0]) {
+            $0.sections = bladeSections([(0.47, 0.14, 0.16, -47, 0), (0.7, 0.16, 0.12, -53, 0.02), (0.95, 0.1, 0.09, -60, 0.04)])
+            $0.around = aroundX(18, offset: 0, twist: 0)
         }
         // Spool: shaft, compressor discs and blades, turbine discs and blades.
         b.add("cyl", "shaft", "chrome", at: [-0.1, 0, 0]) { $0.axis = [1, 0, 0]; $0.r = 0.085; $0.h = 3.5; $0.bevel = 0.015 }
@@ -60,9 +64,9 @@ extension AssemblyCatalog {
             $0.axis = [1, 0, 0]; $0.r = 0.4; $0.h = 0.05; $0.bevel = 0.01
             $0.copies = copiesX(stages, step)
         }
-        b.add("box", "compressor", "titanium", at: [-0.95, 0, 0]) {
-            $0.size = [0.02, 0.1, 0.07]; $0.bevel = 0.006
-            $0.around = aroundX(26, offset: 0.45, twist: 24)
+        b.add("loft", "compressor", "titanium", at: [-0.95, 0, 0]) {
+            $0.sections = bladeSections([(0.39, 0.1, 0.19, 34, 0), (0.45, 0.093, 0.13, 28, 0.007), (0.52, 0.07, 0.09, 20, 0.02)])
+            $0.around = aroundX(26, offset: 0, twist: 0)
             $0.copies = copiesX(stages, step)
         }
         // Combustor: the casing and the glowing flame ring.
@@ -75,9 +79,9 @@ extension AssemblyCatalog {
             $0.axis = [1, 0, 0]; $0.r = 0.46; $0.h = 0.05; $0.bevel = 0.01
             $0.copies = copiesX(turbineStages, 0.16)
         }
-        b.add("box", "turbine", "copper", at: [1.02, 0, 0]) {
-            $0.size = [0.02, 0.14, 0.08]; $0.bevel = 0.006
-            $0.around = aroundX(30, offset: 0.53, twist: -22)
+        b.add("loft", "turbine", "copper", at: [1.02, 0, 0]) {
+            $0.sections = bladeSections([(0.45, 0.11, 0.2, -28, 0), (0.52, 0.102, 0.14, -24, 0.012), (0.598, 0.073, 0.1, -17, 0.025)])
+            $0.around = aroundX(30, offset: 0, twist: 0)
             $0.copies = copiesX(turbineStages, 0.16)
         }
         b.add("lathe", "exhaust_cone", "titanium", at: [1.5, 0, 0]) {
@@ -98,4 +102,22 @@ extension StageAround {
 
 extension StageCopies {
     init(n: Int, step: [Float]) { self.n = n; self.step = step }
+}
+
+/// Cambered foil sections in the xz plane, sampled tightly near the leading and trailing edges.
+/// Span, chord, thickness-to-chord ratio, pitch in degrees and sweep are in each station.
+func bladeSections(_ stations: [(span: Float, chord: Float, thickness: Float, pitch: Float, sweep: Float)]) -> [[[Float]]] {
+    let samples = 14
+    return stations.map { station in
+        let pitch = station.pitch * .pi / 180
+        return (0..<(2 * samples)).map { i in
+            let t = (1 - cos(Float(i) * .pi / Float(samples))) / 2
+            let half = 5 * station.thickness * (0.2969 * sqrt(t) - 0.126 * t - 0.3516 * t * t
+                + 0.2843 * t * t * t - 0.1036 * t * t * t * t)
+            let camber = 0.18 * t * (1 - t)
+            let x = station.chord * (t - 0.35)
+            let z = station.chord * (camber + (i < samples ? half : -half))
+            return [x * cos(pitch) + z * sin(pitch) + station.sweep, station.span, -x * sin(pitch) + z * cos(pitch)]
+        }
+    }
 }

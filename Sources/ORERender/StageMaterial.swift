@@ -5,7 +5,7 @@ struct StageMaterial {
     let color: SIMD4<Float>
     // Packed to keep the Swift and Metal uniform layouts identical.
     let surface: SIMD4<Float> // roughness, metalness, clearcoat, coat roughness
-    let effects: SIMD4<Float> // sheen, glass, emission, wood grain
+    let effects: SIMD4<Float> // sheen, optical effect (glass > 0, halo < 0), emission, wood grain
 
     private struct Preset {
         let hex: UInt32
@@ -17,6 +17,7 @@ struct StageMaterial {
         var glass: Float = 0
         var glow: Float = 0
         var opacity: Float = 1
+        var halo: Bool = false
     }
 
     private static let presets: [String: Preset] = [
@@ -40,6 +41,10 @@ struct StageMaterial {
         "metal": .init(hex: 0xc2c8cf, roughness: 0.42, metalness: 0.95, coat: 0.08, coatRoughness: 0.30),
         "black": .init(hex: 0x2c2e33, roughness: 0.48, metalness: 0, coat: 0.25, coatRoughness: 0.33),
         "glow": .init(hex: 0xff9a3c, roughness: 0.32, metalness: 0, coat: 0.12, coatRoughness: 0.28, glow: 0.9),
+        "orbit_guide": .init(hex: 0xadb7c5, roughness: 1, metalness: 0, coat: 0, coatRoughness: 1, opacity: 0.21),
+        "bulb_light": .init(hex: 0xffeaaa, roughness: 1, metalness: 0, coat: 0, coatRoughness: 1, opacity: 0.39, halo: true),
+        "bulb_halo_middle": .init(hex: 0xffdb93, roughness: 1, metalness: 0, coat: 0, coatRoughness: 1, opacity: 0.25, halo: true),
+        "bulb_halo_outer": .init(hex: 0xffd281, roughness: 1, metalness: 0, coat: 0, coatRoughness: 1, opacity: 0.13, halo: true),
         "paint": .init(hex: 0x8b8e93, roughness: 0.40, metalness: 0, coat: 0.38, coatRoughness: 0.28),
         "plastic": .init(hex: 0x8b8e93, roughness: 0.48, metalness: 0, coat: 0.14, coatRoughness: 0.35)
     ]
@@ -89,6 +94,6 @@ struct StageMaterial {
         color = SIMD4(Self.rgb(hex), part.opacity ?? preset.opacity)
         surface = SIMD4(max(0.045, part.roughness ?? preset.roughness), part.metalness ?? preset.metalness,
                          part.clearcoat ?? preset.coat, preset.coatRoughness)
-        effects = SIMD4(preset.sheen, preset.glass, preset.glow, name == "wood" ? 1 : 0)
+        effects = SIMD4(preset.sheen, preset.halo ? -1 : preset.glass, preset.glow, name == "wood" ? 1 : 0)
     }
 }
