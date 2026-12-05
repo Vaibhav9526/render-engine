@@ -7,19 +7,24 @@ public struct CodexConfig {
     public var model: String
     public var reasoningEffort: String
     public var timeout: TimeInterval
+    /// Codex's speed tier for the model: "priority" is the Fast tier ("2x speed, increased usage" in `codex debug models`).
+    /// nil leaves the account default. ORE_CODEX_SERVICE_TIER sets it.
+    public var serviceTier: String?
 
     public init(executable: String = "codex", model: String = "gpt-6.2-sol", reasoningEffort: String = "medium",
-                timeout: TimeInterval = 120) {
+                timeout: TimeInterval = 120, serviceTier: String? = nil) {
         self.executable = executable
         self.model = model
         self.reasoningEffort = reasoningEffort
         self.timeout = timeout
+        self.serviceTier = serviceTier
     }
 
     public static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> CodexConfig {
         CodexConfig(executable: environment["ORE_CODEX_EXECUTABLE"] ?? "codex",
                     model: environment["ORE_CODEX_MODEL"] ?? "gpt-6.2-sol",
-                    reasoningEffort: environment["ORE_CODEX_EFFORT"] ?? "medium")
+                    reasoningEffort: environment["ORE_CODEX_EFFORT"] ?? "medium",
+                    serviceTier: environment["ORE_CODEX_SERVICE_TIER"].flatMap { $0.isEmpty ? nil : $0 })
     }
 
     var executableURL: URL? {

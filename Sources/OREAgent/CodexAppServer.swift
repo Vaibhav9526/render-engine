@@ -83,11 +83,13 @@ public final class CodexAppServer {
     }
 
     private func openThread(_ instructions: String) async throws -> String {
-        let response = try await request("thread/start", [
+        var params: [String: Any] = [
             "model": config.model, "ephemeral": true, "sandbox": "read-only",
             "approvalPolicy": "never", "cwd": FileManager.default.temporaryDirectory.path,
             "baseInstructions": instructions,
-        ])
+        ]
+        if let tier = config.serviceTier { params["serviceTier"] = tier }
+        let response = try await request("thread/start", params)
         guard let thread = response["thread"] as? [String: Any], let threadID = thread["id"] as? String else {
             throw CodexServerError.protocolError("missing thread id")
         }
