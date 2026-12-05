@@ -125,9 +125,10 @@ func geminiTests() {
     check("gemini: request carries the system instruction, one user turn and a thinking level",
           sysText == "SYS" && content?["role"] as? String == "user" && userParts?.last?["text"] as? String == "hello" && thinking?["thinkingLevel"] as? String == "LOW")
     check("gemini: effort maps to thinking level (3+/4) or token budget (2.5)",
-          GeminiThinking.config(model: "gemini-4-carbon", effort: "medium")["thinkingLevel"] as? String == "MEDIUM"
-          && GeminiThinking.config(model: "gemini-4-carbon", effort: "high")["thinkingLevel"] as? String == "HIGH"
-          && GeminiThinking.config(model: "gemini-2.5-flash", effort: "medium")["thinkingBudget"] as? Int == 2048
+          GeminiThinking.config(model: "gemini-4-carbon", effort: "medium")["thinkingLevel"] as? String == "LOW"
+          && GeminiThinking.config(model: "gemini-4-carbon", effort: "high")["thinkingLevel"] as? String == "MEDIUM"
+          && GeminiThinking.config(model: "gemini-4-carbon", effort: "xhigh")["thinkingLevel"] as? String == "HIGH"
+          && GeminiThinking.config(model: "gemini-2.5-flash", effort: "high")["thinkingBudget"] as? Int == 2048
           && GeminiThinking.config(model: "x", effort: nil)["thinkingLevel"] as? String == "LOW")
 
     // Images: only when the toggle is on; downscaled JPEG inline part.
