@@ -15,8 +15,9 @@ func assemblyPolishTests() {
         "steam_engine": [("crank_angle", 180)]
     ]
     let catalog = AssemblyCatalog.all
-    check("assembly polish: 26 unique entries with one-sentence summaries", catalog.count == 26
-        && Set(catalog.map(\.name)).count == 26 && catalog.allSatisfy { $0.summary.filter { $0 == "." }.count == 1 && $0.summary.hasSuffix(".") })
+    check("assembly polish: unique entries with one-sentence summaries",
+          Set(catalog.map(\.name)).count == catalog.count
+          && catalog.allSatisfy { $0.summary.filter { $0 == "." }.count == 1 && $0.summary.hasSuffix(".") })
     check("assembly polish: an unknown catalog entry returns nil", AssemblyCatalog.parts(name: "unlisted_assembly", params: [:]) == nil)
     let canvas = CGSize(width: 1440, height: 900)
     check("assembly polish: the catalog prompt stays under 24000 bytes",

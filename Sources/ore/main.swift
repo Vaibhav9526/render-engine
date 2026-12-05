@@ -668,6 +668,7 @@ case "selftest":
     assemblyScienceTests()
     orbitLiveTests()
     assemblyPolishTests()
+    assemblyBatch3Tests()
     sketchSoundTests()
     realModelStageTests()
     parserTests()
