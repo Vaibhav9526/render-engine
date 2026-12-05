@@ -49,6 +49,8 @@ public final class GaplessPlayer {
     public var onError: ((Error) -> Void)?
     /// Voice amplitude around the current position on the playback clock. Zero when the queue is idle.
     public var onLevel: ((Float) -> Void)?
+    /// Elapsed audio in the current line, excluding any time spent waiting for the next buffer.
+    var onProgress: ((_ position: Double, _ at: Double) -> Void)?
 
     public init(events: VoiceEvents) {
         self.events = events
@@ -177,6 +179,7 @@ public final class GaplessPlayer {
         line.buffersLeft -= 1
         lines[done.line] = line
         headStart = fifo.isEmpty ? nil : now
+        onProgress?(Double(line.completedFrames) / Self.sampleRate, now)
         if line.buffersLeft == 0, line.ended, !line.finished {
             lines[done.line]!.finished = true
             events?.lineFinished(line.index, at: now)
@@ -226,6 +229,7 @@ public final class GaplessPlayer {
             }
         }
         let position = Double(line.completedFrames) / Self.sampleRate + inBuffer
+        onProgress?(position, now)
         while line.nextWord < line.wordOffsets.count, position >= line.wordOffsets[line.nextWord] {
             events?.wordReached(line: line.index, word: line.nextWord, at: now)
             line.nextWord += 1

@@ -91,6 +91,8 @@ export ELEVENLABS_API_KEY=...        # your own key
 
 Open **Settings…** in the menu bar to save the key in the Keychain and pick a voice. macOS asks for the login password when a program it does not recognise reads a Keychain item, and every rebuilt development binary is such a program: the environment variable avoids that.
 
+**Gemini Live voice (experimental):** enable it in Settings or use `ORE_VOICE=gemini-live .build/release/ore assistant` with a Gemini API key. Gemini streams its own voice and calls ORE's drawing tool as it speaks. [Gemini Live setup and limits](docs/gemini-live.md).
+
 **Cursor color** in Settings offers Auto (amber or blue depending on the backdrop), Blue, Red, Yellow, and Green.
 
 | Keys | Does |
