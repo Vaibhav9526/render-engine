@@ -6,8 +6,21 @@ import OREVoice
 /// Runs one typed question through the whole chain without a microphone: the model, the voice and the live drawing.
 /// `ore ask "how does a lever work"`. Uses ELEVENLABS_API_KEY (or the saved key) and the local Codex CLI.
 public enum AskRunner {
+    /// Pulls `--image <file>` pairs (at most 3) out of the arguments; the rest is the question.
+    public static func splitImages(_ arguments: [String]) -> (question: String, images: [URL]) {
+        var words: [String] = [], images: [URL] = []
+        var index = 0
+        while index < arguments.count {
+            if arguments[index] == "--image", index + 1 < arguments.count {
+                if images.count < ReferenceResearch.maxImages { images.append(URL(fileURLWithPath: (arguments[index + 1] as NSString).expandingTildeInPath)) }
+                index += 2
+            } else { words.append(arguments[index]); index += 1 }
+        }
+        return (words.joined(separator: " "), images)
+    }
+
     @MainActor
-    public static func run(question: String) async -> Int32 {
+    public static func run(question: String, referenceImages: [URL] = []) async -> Int32 {
         guard let config = CredentialCache.shared.config() else { print("No ElevenLabs key: set ELEVENLABS_API_KEY."); return 2 }
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let companion = CompanionCursor()
@@ -38,7 +51,7 @@ public enum AskRunner {
             reply.onFailure = { failure = "\($0)"; finish() }
             Task { @MainActor in
                 do {
-                    try await agent.answer(question, canvas: ink.canvas, queue: reply.sentences) { event in
+                    try await agent.answer(question, canvas: ink.canvas, referenceImages: referenceImages, queue: reply.sentences) { event in
                         if case let .beatDone(id, beat) = event {
                             DispatchQueue.main.async {
                                 MainActor.assumeIsolated {
