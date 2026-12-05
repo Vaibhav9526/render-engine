@@ -30,7 +30,7 @@ extension InkRenderer {
         let origin = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
         return LabelStageInputs(anchors: anchors, silhouette: silhouette) { part, start in
             // The pose where the label first shows, once its part has grown in.
-            let probe = max(max(0, start - origin), Double(part) * 0.12 + 0.8)
+            let probe = max(max(0, start - origin), StageEntry.partGrown(index: part - 1) + 0.15)
             guard let a = stageRenderer.labelProjection(at: probe, canvas: size)[part] else { return nil }
             return Float(rect.minX + a.point.x - centre)
         }

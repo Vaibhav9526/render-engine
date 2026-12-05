@@ -32,7 +32,10 @@ final class StudioStage {
         let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)
         // A cutaway opens on one side: with no orbit asked for, sway slowly around that side instead of turning the open half away.
         let swaying = scene.orbit == nil && hasCut && defaultOrbit != 0
-        let orbit = swaying ? 0 : (scene.orbit ?? defaultOrbit)
+        // No orbit asked for and no cutaway: the slow product turntable (eased start, small pitch wobble). An authored orbit stays a
+        // constant rate.
+        let motion: TurntableMotion? = scene.orbit == nil && !hasCut && defaultOrbit != 0 ? TurntableMotion() : nil
+        let orbit = swaying ? 0 : (scene.orbit ?? motion?.omega ?? defaultOrbit)
         guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
             throw StageError("3D orbit rate must be between −2π and 2π radians per second")
         }
@@ -158,7 +161,8 @@ final class StudioStage {
         }
         let framing = StageFraming(points: extent, orbit: orbit, elevation: elevation,
                                    occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79, yaw0: yaw0,
-                                   sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil)
+                                   sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil,
+                                   motion: motion)
         self.framing = framing
         projectedAspect = framing.projectedAspect()
         shadow = StudioShadowFrame(ground: floor)
@@ -259,11 +263,15 @@ struct StageFraming {
     let occupancy: Float
     let yaw0: Float
     let sway: Sway?
+    /// The product turntable; nil for a constant `orbit` (authored rate, tests) or a sway.
+    let motion: TurntableMotion?
     let points: [(position: SIMD3<Float>, margin: Float)]
     private let cache = Cache()
 
     init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond,
-         elevation: Float = Self.defaultElevation, occupancy: Float = 0.79, yaw0: Float = Self.defaultYaw, sway: Sway? = nil) {
+         elevation: Float = Self.defaultElevation, occupancy: Float = 0.79, yaw0: Float = Self.defaultYaw, sway: Sway? = nil,
+         motion: TurntableMotion? = nil) {
+        self.motion = motion
         self.orbit = orbit
         self.tilt = elevation * .pi / 180
         self.occupancy = occupancy
@@ -280,11 +288,13 @@ struct StageFraming {
 
     func yaw(at time: Float) -> Float {
         if let sway { return yaw0 + sway.amplitude * sin(2 * .pi * time / sway.period) }
+        if let motion { return yaw0 + motion.angle(at: time) }
         guard orbit != 0 else { return yaw0 }
         return yaw0 + time.truncatingRemainder(dividingBy: 2 * .pi / abs(orbit)) * orbit
     }
 
-    private func basis(_ yaw: Float) -> (dir: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>) {
+    private func basis(_ yaw: Float, tilt: Float? = nil) -> (dir: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>) {
+        let tilt = tilt ?? self.tilt
         let cosTilt = cos(tilt), sinTilt = sin(tilt)
         let dir = SIMD3(sin(yaw) * cosTilt, sinTilt, cos(yaw) * cosTilt)
         let right = simd_normalize(simd_cross(-dir, SIMD3(0, 1, 0)))
@@ -392,7 +402,8 @@ struct StageFraming {
 
     func camera(at time: Float, aspect: Float) -> (viewProjection: float4x4, eye: SIMD3<Float>, forward: SIMD3<Float>, yaw: Float) {
         let yaw = self.yaw(at: time)
-        let b = basis(yaw)
+        // The pitch wobble only nods the camera; the fit table stays at the nominal elevation (its occupancy margin absorbs 2 degrees).
+        let b = basis(yaw, tilt: tilt + (motion?.pitchWobble(at: time) ?? 0))
         let fit = fit(at: yaw, aspect: aspect)
         let target = b.right * fit.offset.x + b.up * fit.offset.y
         let eye = target + b.dir * fit.distance

@@ -4,19 +4,6 @@ import simd
 
 enum LabelSide { case left, right }
 
-/// Default write-on for a label: letters at 24 per second while the leader eases out over 0.35 s. Everything that draws a label
-/// asks this one function, so a richer animation (the LabelWriteOn API) can replace it without touching layout or drawing.
-enum LabelDefaultWriteOn {
-    static let charactersPerSecond = 24.0
-    static let leaderDuration = 0.35
-
-    static func state(elapsed: Double, characters: Int) -> (visibleCharacters: Double, leaderProgress: Float) {
-        let t = min(1, max(0, elapsed / leaderDuration))
-        let eased = 1 - pow(1 - t, 3)
-        return (min(Double(characters), max(0, elapsed) * charactersPerSecond), Float(eased))
-    }
-}
-
 struct LabelRequest {
     let key: Int
     let part: Int

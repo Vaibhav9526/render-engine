@@ -102,6 +102,7 @@ public final class InkRenderer {
     private let paper: PaperPass
     private let inkPipeline: MTLRenderPipelineState
     private let leaderPipeline: MTLRenderPipelineState
+    private let notePipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
     let labelLayouts = LabelLayouts()
     private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
@@ -156,6 +157,7 @@ public final class InkRenderer {
         }
         inkPipeline = try pipeline("comp_vertex", "comp_fragment")
         leaderPipeline = try pipeline("comp_vertex", "ink_leader")
+        notePipeline = try pipeline("comp_vertex", "ink_note")
         backgroundPipeline = try pipeline("comp_vertex", "ink_backdrop")
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .less
@@ -213,7 +215,7 @@ public final class InkRenderer {
                 if mark.kind != "chip" && mark.style != "chip" {
                     let size = min(max(mark.size ?? 20, 8), 48)
                     if let map = try builder.text(label, at: .zero, font: InkFonts.handwriting, size: size,
-                                                  maxWidth: min(canvas.x - 44, 216)) {
+                                                  maxWidth: min(canvas.x - 44, 216), glyphwise: true) {
                         prepared.append((.note(map, ink: InkColor.parse(mark.color) ?? InkColor.dark,
                                                fallback: mark.anchor.flatMap(Geometry.point), part: mark.partID, text: label),
                                          timing, window))
@@ -329,9 +331,9 @@ public final class InkRenderer {
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
                 color.w *= opacity
                 draw(map, color: color, progress: progress, surface: surface, on: encoder)
-            case .note(let map, let ink, _, _, let text):
+            case .note(let map, let ink, _, let part, let text):
                 guard let placed = notes[index] else { continue }
-                drawNote(map, ink: ink, characters: text.count, placed: placed, elapsed: time - timing.start,
+                drawNote(map, ink: ink, characters: text.count, placed: placed, elapsed: time - noteStart(timing.start, part: part),
                          surface: surface, on: encoder)
             case .label(let map, let ink, let position, let fallback, let part, let handwritten):
                 let anchor: InkPoint?
@@ -427,8 +429,10 @@ public final class InkRenderer {
         for (index, entry) in drawings.enumerated() where entry.window == group && time >= entry.timing.start {
             switch entry.drawing {
             case .note(let map, _, let anchor, let part, _):
-                requests.append(LabelRequest(key: index, part: part ?? -1, size: InkPoint(map.rect.z, map.rect.w),
-                                             start: entry.timing.start))
+                // A label waits until its part has grown in.
+                let start = noteStart(entry.timing.start, part: part)
+                guard time >= start else { continue }
+                requests.append(LabelRequest(key: index, part: part ?? -1, size: InkPoint(map.rect.z, map.rect.w), start: start))
                 if let anchor { fallback[index] = anchor }
             case .text(let map, _, _):
                 obstacles.append(CGRect(x: Double(map.rect.x), y: Double(map.rect.y), width: Double(map.rect.z), height: Double(map.rect.w)))
@@ -445,6 +449,13 @@ public final class InkRenderer {
                                                                 fallbackAnchors: fallback, bounds: surface.labelBounds,
                                                                 obstacles: obstacles)
         return (placements, obstacles)
+    }
+
+    /// When a default label really starts: its time in the script, but not before its part has finished growing.
+    func noteStart(_ start: Double, part: Int?) -> Double {
+        guard stageRenderer != nil else { return start }
+        let origin = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
+        return StageEntry.labelStart(requested: start, stageOrigin: origin, partID: part)
     }
 
     /// What the default labels would look like at `time`, without drawing: used by the spin-stability test.
@@ -470,12 +481,15 @@ public final class InkRenderer {
 
     private func drawNote(_ map: InkMap, ink: SIMD4<Float>, characters: Int, placed: LabelPlacement, elapsed: Double, surface: InkSurface,
                           on encoder: MTLRenderCommandEncoder) {
-        let write = LabelDefaultWriteOn.state(elapsed: elapsed, characters: characters)
-        let leaderProgress = write.leaderProgress
-        let fraction = Float(min(1, write.visibleCharacters / Double(max(1, characters))))
+        let write = LabelWriteOn.state(elapsed: elapsed, characters: characters)
+        guard write.leaderProgress > 0 else { return }
         let alpha = placed.alpha
         let anchor = placed.anchor
-        let end = anchor + (placed.attach - anchor) * leaderProgress
+        var reach = placed.attach - anchor
+        let length = simd_length(reach)
+        // The settle pushes the end a point or two past the label edge and back.
+        if length > 1e-3 { reach *= (length + write.leaderOvershoot * (write.leaderProgress >= 1 ? 1 : 0)) / length }
+        let end = anchor + reach * write.leaderProgress
         let lineLo = simd_min(anchor, end) - 5
         let extent = simd_max(anchor, end) - lineLo + 5
         var quad = surface.quad(SIMD4(lineLo.x, lineLo.y, extent.x, extent.y), progress: 1)
@@ -485,8 +499,18 @@ public final class InkRenderer {
         encoder.setFragmentBytes(&quad, length: MemoryLayout<CompUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&leader, length: MemoryLayout<InkLeaderUniforms>.stride, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        draw(map, at: placed.origin, color: SIMD4(ink.x, ink.y, ink.z, ink.w * alpha), progress: fraction,
-             surface: surface, on: encoder)
+        guard write.visibleCharacters > 0 else { return }
+        let unit = Float(1.0 / Double(max(1, characters)))
+        let fraction = Float(min(1, write.visibleCharacters / Double(max(1, characters))))
+        var text = surface.quad(SIMD4(placed.origin.x, placed.origin.y, map.rect.z, map.rect.w),
+                                color: SIMD4(ink.x, ink.y, ink.z, ink.w * alpha), progress: fraction)
+        var pen = SIMD3<Float>(fraction, 2 * unit, write.penStrength)
+        encoder.setRenderPipelineState(notePipeline)
+        encoder.setVertexBytes(&text, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&text, length: MemoryLayout<CompUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&pen, length: MemoryLayout<SIMD3<Float>>.stride, index: 1)
+        encoder.setFragmentTexture(map.texture, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private func drawLabel(_ map: InkMap, ink: SIMD4<Float>, requested: InkPoint?, anchor: InkPoint,

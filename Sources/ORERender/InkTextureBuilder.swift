@@ -81,7 +81,7 @@ struct InkTextureBuilder {
         return InkMap(texture: tex, rect: SIMD4(lo.x, lo.y, Float(width) / scale, Float(height) / scale))
     }
 
-    func text(_ text: String, at point: InkPoint, font: String, size: CGFloat, maxWidth: Float) throws -> InkMap? {
+    func text(_ text: String, at point: InkPoint, font: String, size: CGFloat, maxWidth: Float, glyphwise: Bool = false) throws -> InkMap? {
         guard !text.isEmpty, maxWidth >= 8 else { return nil }
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(font as CFString, size, nil)
@@ -108,8 +108,11 @@ struct InkTextureBuilder {
         }
         guard didDraw else { throw InkError("Could not rasterize CoreText") }
         var pixels = [Float16](repeating: 0, count: coverage.count * 2)
+        // Reveal coordinate per pixel column: plain x, or (glyphwise) the letter index plus the position inside the letter.
+        let column: [Float] = glyphwise ? Self.glyphColumns(line, text: text, width: width, scale: scale)
+                                        : (0..<width).map { Float($0) / Float(width) }
         for i in coverage.indices {
-            pixels[2 * i] = Float16(Float(i % width) / Float(width))
+            pixels[2 * i] = Float16(column[i % width])
             pixels[2 * i + 1] = Float16(1 - Float(coverage[i]) / 255)
         }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: width,
@@ -119,5 +122,41 @@ struct InkTextureBuilder {
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                         withBytes: pixels, bytesPerRow: width * 4)
         return InkMap(texture: texture, rect: SIMD4(point.x, point.y, Float(width) / scale, Float(height) / scale))
+    }
+
+    /// Maps each pixel column of a text line to glyph progress in 0...1: letter k of N covers (k/N ... (k+1)/N), linear in x inside it.
+    /// Letter edges come from CoreText caret offsets at grapheme boundaries, so ligatures, accents and non-Latin scripts get one
+    /// unit per visible character. When the offsets are not monotonic (right to left or mixed direction text) the map falls back to a
+    /// plain left to right sweep over the line's ink.
+    static func glyphColumns(_ line: CTLine, text: String, width: Int, scale: Float) -> [Float] {
+        let plain = (0..<width).map { Float($0) / Float(width) }
+        let range = CTLineGetStringRange(line)
+        let shown = range.location + range.length
+        var offsets: [Float] = []
+        var utf16 = 0
+        for character in text {
+            offsets.append(utf16 < shown ? Float(CTLineGetOffsetForStringIndex(line, utf16, nil)) : Float.nan)
+            utf16 += String(character).utf16.count
+        }
+        let total = Float(CTLineGetTypographicBounds(line, nil, nil, nil))
+        guard offsets.count > 0 else { return plain }
+        // Characters cut off by the ellipsis share the last cell: their start is the line end.
+        offsets = offsets.map { $0.isNaN ? total : $0 }
+        var edges = offsets.map { 2 + $0 }          // text is drawn 2 points in from the left of the map
+        edges.append(2 + total)
+        for i in 1..<edges.count where edges[i] < edges[i - 1] - 0.01 { return plain }
+        guard edges.last! > edges.first! else { return plain }
+        let n = Float(edges.count - 1)
+        var result = [Float](repeating: 0, count: width)
+        var k = 0
+        for x in 0..<width {
+            let point = (Float(x) + 0.5) / scale
+            if point <= edges[0] { result[x] = 0; continue }
+            while k < edges.count - 2, point >= edges[k + 1] { k += 1 }
+            if point >= edges[edges.count - 1] { result[x] = 1; continue }
+            let span = max(edges[k + 1] - edges[k], 1e-4)
+            result[x] = (Float(k) + min(1, max(0, (point - edges[k]) / span))) / n
+        }
+        return result
     }
 }

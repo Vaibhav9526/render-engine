@@ -88,6 +88,22 @@ enum InkShaders {
         return float4(u.color.rgb * alpha + tone * halo, alpha + halo);
     }
 
+    // Handwritten label text: the plain reveal plus a heavier pen. `pen.x` is the pen position in reveal units, `pen.y` how far
+    // behind it ink is still drawn heavier, `pen.z` the strength (0 turns it off).
+    fragment float4 ink_note(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]], constant float3& pen [[buffer(1)]],
+                             texture2d<float> map [[texture(0)]]) {
+        constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+        constexpr sampler linear(filter::linear, address::clamp_to_edge);
+        float field = map.sample(linear, in.uv).g;
+        float onset = map.sample(nearest, in.uv).r;
+        float cov = 1.0 - field;
+        float fresh = pen.z * (1.0 - smoothstep(0.0, max(pen.y, 1e-4), pen.x - onset));
+        cov = saturate(cov + fresh * 0.55 * smoothstep(0.02, 0.5, cov));
+        float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
+        float alpha = cov * shown * u.color.a;
+        return float4(u.color.rgb * alpha, alpha);
+    }
+
     struct InkLeader { float2 start; float2 end; float4 color; };
 
     fragment float4 ink_leader(CompOut in [[stage_in]], constant CompU& quad [[buffer(0)]],
