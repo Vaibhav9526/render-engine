@@ -2,111 +2,113 @@
  "version": 1,
  "objects": [
   {
-   "id": "wristwatch-movement",
-   "title": "Mechanical wristwatch movement",
-   "question": "Show me how a mechanical wristwatch movement keeps time, in 3D.",
+   "id": "printing-press",
+   "title": "Hand printing press",
+   "question": "Show how a Gutenberg-style printing press prints a page, in 3D.",
    "parts": [
     {
-     "name": "mainspring barrel",
+     "name": "frame",
      "synonyms": [
-      "barrel",
-      "mainspring",
-      "spring barrel"
+      "press frame",
+      "uprights",
+      "posts"
      ]
     },
     {
-     "name": "gear train",
+     "name": "screw",
      "synonyms": [
-      "wheel train",
-      "center wheel",
-      "third wheel",
-      "fourth wheel"
+      "spindle",
+      "press screw"
      ]
     },
     {
-     "name": "escape wheel",
+     "name": "bar",
      "synonyms": [
-      "escapement wheel"
+      "lever",
+      "handle"
      ]
     },
     {
-     "name": "pallet fork",
+     "name": "platen",
      "synonyms": [
-      "pallet",
-      "anchor"
+      "press plate"
      ]
     },
     {
-     "name": "balance wheel",
+     "name": "bed",
      "synonyms": [
-      "balance"
+      "carriage",
+      "coffin",
+      "press bed"
      ]
     },
     {
-     "name": "hairspring",
+     "name": "type forme",
      "synonyms": [
-      "balance spring",
-      "hair spring"
+      "forme",
+      "type",
+      "typeset"
      ]
     },
     {
-     "name": "crown",
+     "name": "tympan",
      "synonyms": [
-      "winding crown",
-      "stem"
+      "paper frame"
      ]
     },
     {
-     "name": "main plate",
+     "name": "ink ball",
      "synonyms": [
-      "mainplate",
-      "plate",
-      "base plate"
+      "ink pad",
+      "inking ball"
      ]
     },
     {
-     "name": "jewel",
+     "name": "base",
      "synonyms": [
-      "ruby",
-      "jewels"
+      "foot",
+      "sill"
      ]
     }
    ],
    "optionalParts": [
     {
-     "name": "bridge",
-     "synonyms": []
-    },
-    {
-     "name": "click",
-     "synonyms": []
-    },
-    {
-     "name": "ratchet wheel",
+     "name": "paper",
      "synonyms": [
-      "ratchet"
+      "sheet"
      ]
     },
     {
-     "name": "winding wheel",
+     "name": "frisket",
      "synonyms": []
+    },
+    {
+     "name": "rails",
+     "synonyms": [
+      "rail"
+     ]
     }
    ],
    "relations": [
     {
-     "a": "hairspring",
-     "rel": "inside",
-     "b": "balance wheel"
-    },
-    {
-     "a": "pallet fork",
-     "rel": "touches",
-     "b": "escape wheel"
-    },
-    {
-     "a": "main plate",
+     "a": "platen",
      "rel": "below",
-     "b": "gear train"
+     "b": "screw"
+    },
+    {
+     "a": "screw",
+     "rel": "above",
+     "b": "bed"
+    },
+    {
+     "a": "type forme",
+     "rel": "touches",
+     "b": "bed"
+    },
+    {
+     "a": "bed",
+     "rel": "above",
+     "b": "base"
     }
    ],
    "proportions": [
@@ -114,81 +116,109 @@
      "a": "*",
      "b": "*",
      "dim": "max/min",
-     "ratio": 6.5,
-     "tol": 0.5
+     "ratio": 1.5,
+     "tol": 0.6
     },
     {
-     "a": "balance wheel",
-     "b": "*",
+     "a": "platen",
+     "b": "bed",
      "dim": "max",
-     "ratio": 0.35,
+     "ratio": 0.8,
      "tol": 0.45
     }
    ],
    "forbidden": [
     {
-     "name": "battery",
-     "synonyms": []
+     "name": "electric motor",
+     "synonyms": [
+      "motor"
+     ]
     },
     {
-     "name": "quartz crystal",
+     "name": "rotary cylinder",
      "synonyms": [
-      "quartz"
+      "roller drum"
      ]
+    },
+    {
+     "name": "battery",
+     "synonyms": []
     }
    ],
    "facts": [
     {
-     "text": "The mainspring stores the energy",
+     "text": "The bar is turned by hand",
      "terms": [
       [
-       "mainspring",
-       "spring"
+       "bar",
+       "lever",
+       "handle"
       ],
       [
-       "energy",
-       "power",
-       "wound",
-       "wind"
+       "turn",
+       "pull",
+       "hand",
+       "swing"
       ]
      ]
     },
     {
-     "text": "The gear train steps the energy down to the escapement",
+     "text": "The screw drives the platen down",
      "terms": [
       [
-       "gear",
-       "wheel train",
-       "train"
+       "screw"
+      ],
+      [
+       "platen"
+      ],
+      [
+       "down",
+       "press",
+       "push",
+       "lower"
       ]
      ]
     },
     {
-     "text": "The escapement releases one tooth at a time, making the tick",
+     "text": "Ink is dabbed on the metal type",
      "terms": [
       [
-       "escape",
-       "pallet"
+       "ink"
       ],
       [
-       "tick",
-       "tooth",
-       "teeth",
-       "release"
+       "type",
+       "letters",
+       "forme"
       ]
      ]
     },
     {
-     "text": "The balance wheel and hairspring oscillate at a steady rate",
+     "text": "The paper is pressed onto the inked type",
      "terms": [
       [
-       "balance"
+       "paper"
       ],
       [
-       "hairspring",
-       "oscillat",
-       "swing",
-       "back and forth"
+       "press",
+       "pressed",
+       "onto",
+       "against"
+      ]
+     ]
+    },
+    {
+     "text": "The letters are separate pieces of movable type",
+     "terms": [
+      [
+       "movable",
+       "separate",
+       "metal",
+       "individual",
+       "reuse"
+      ],
+      [
+       "type",
+       "letters"
       ]
      ]
     }
@@ -625,412 +655,398 @@
    ]
   },
   {
-   "id": "piano-action",
-   "title": "Grand piano action",
-   "question": "Show how a grand piano action turns a key press into a hammer strike, in 3D.",
+   "id": "crossbow",
+   "title": "Crossbow",
+   "question": "Show how a crossbow fires a bolt, in 3D.",
    "parts": [
     {
-     "name": "key",
+     "name": "stock",
      "synonyms": [
-      "keystick",
-      "key lever"
+      "tiller",
+      "body"
      ]
     },
     {
-     "name": "whippen",
+     "name": "prod",
      "synonyms": [
-      "whippen assembly"
+      "bow",
+      "limbs",
+      "limb"
      ]
     },
     {
-     "name": "jack",
+     "name": "bowstring",
      "synonyms": [
-      "hopper"
+      "string"
      ]
     },
     {
-     "name": "repetition lever",
+     "name": "bolt",
      "synonyms": [
-      "balancier"
+      "quarrel",
+      "arrow"
      ]
     },
     {
-     "name": "hammer shank",
-     "synonyms": [
-      "shank"
-     ]
-    },
-    {
-     "name": "hammer head",
-     "synonyms": [
-      "hammer",
-      "felt hammer"
-     ]
-    },
-    {
-     "name": "string",
+     "name": "trigger",
      "synonyms": []
     },
     {
-     "name": "damper",
-     "synonyms": []
-    },
-    {
-     "name": "backcheck",
+     "name": "nut",
      "synonyms": [
-      "back check"
+      "release catch",
+      "catch"
      ]
     },
     {
-     "name": "capstan",
+     "name": "stirrup",
      "synonyms": []
+    },
+    {
+     "name": "groove",
+     "synonyms": [
+      "track",
+      "rail",
+      "barrel"
+     ]
     }
    ],
    "optionalParts": [
     {
-     "name": "let-off button",
-     "synonyms": [
-      "letoff"
-     ]
-    },
-    {
-     "name": "balance rail",
+     "name": "sight",
      "synonyms": []
     },
     {
-     "name": "hammer rail",
+     "name": "butt",
      "synonyms": []
     }
    ],
    "relations": [
     {
-     "a": "whippen",
+     "a": "bolt",
      "rel": "above",
-     "b": "key"
+     "b": "stock"
     },
     {
-     "a": "hammer head",
+     "a": "trigger",
      "rel": "below",
-     "b": "string"
+     "b": "stock"
     },
     {
-     "a": "damper",
-     "rel": "above",
-     "b": "string"
-    },
-    {
-     "a": "jack",
+     "a": "prod",
      "rel": "touches",
-     "b": "whippen"
+     "b": "stock"
+    },
+    {
+     "a": "stirrup",
+     "rel": "touches",
+     "b": "prod"
     }
    ],
    "proportions": [
     {
-     "a": "key",
-     "b": "hammer shank",
+     "a": "prod",
+     "b": "stock",
      "dim": "max",
-     "ratio": 4,
-     "tol": 0.45
+     "ratio": 0.8,
+     "tol": 0.4
     },
     {
-     "a": "*",
-     "b": "*",
-     "dim": "max/min",
-     "ratio": 3,
-     "tol": 0.55
+     "a": "bolt",
+     "b": "stock",
+     "dim": "max",
+     "ratio": 0.7,
+     "tol": 0.4
     }
    ],
    "forbidden": [
     {
-     "name": "speaker",
+     "name": "motor",
      "synonyms": []
     },
     {
-     "name": "circuit board",
-     "synonyms": [
-      "circuit"
-     ]
+     "name": "battery",
+     "synonyms": []
     },
     {
-     "name": "motor",
+     "name": "laser",
      "synonyms": []
     }
    ],
    "facts": [
     {
-     "text": "Pressing the key lifts the whippen and jack",
+     "text": "Pulling the string back stores energy",
      "terms": [
-      [
-       "key"
-      ],
-      [
-       "whippen",
-       "jack",
-       "lever",
-       "lift",
-       "rise"
-      ]
-     ]
-    },
-    {
-     "text": "The hammer is thrown at the string and rebounds",
-     "terms": [
-      [
-       "hammer"
-      ],
       [
        "string"
       ],
       [
-       "rebound",
-       "bounce",
-       "fall back",
-       "free"
-      ]
-     ]
-    },
-    {
-     "text": "The string vibrates freely after the hammer leaves",
-     "terms": [
-      [
-       "vibrat",
-       "ring",
-       "sound"
-      ]
-     ]
-    },
-    {
-     "text": "The backcheck catches the hammer",
-     "terms": [
-      [
-       "backcheck",
-       "back check",
-       "catch"
-      ]
-     ]
-    },
-    {
-     "text": "The damper lifts off the string when a key is pressed",
-     "terms": [
-      [
-       "damper"
+       "pull",
+       "back",
+       "draw",
+       "cock"
       ],
       [
-       "lift",
-       "string",
-       "stop",
-       "silence",
-       "mute"
+       "energy",
+       "store",
+       "tension"
+      ]
+     ]
+    },
+    {
+     "text": "The limbs bend like a bow",
+     "terms": [
+      [
+       "limb",
+       "prod",
+       "bow"
+      ],
+      [
+       "bend",
+       "flex",
+       "spring"
+      ]
+     ]
+    },
+    {
+     "text": "The nut holds the string until the trigger is pulled",
+     "terms": [
+      [
+       "nut",
+       "catch"
+      ],
+      [
+       "trigger"
+      ]
+     ]
+    },
+    {
+     "text": "The bolt flies straight along a groove",
+     "terms": [
+      [
+       "bolt"
+      ],
+      [
+       "groove",
+       "track",
+       "straight",
+       "fly",
+       "flies"
+      ]
+     ]
+    },
+    {
+     "text": "A foot in the stirrup holds it down while cocking",
+     "terms": [
+      [
+       "stirrup",
+       "foot"
+      ],
+      [
+       "cock",
+       "down",
+       "hold",
+       "string"
       ]
      ]
     }
    ]
   },
   {
-   "id": "fresnel-lighthouse",
-   "title": "Lighthouse with a Fresnel lens",
-   "question": "Show a lighthouse and how its Fresnel lens projects a beam, in 3D.",
+   "id": "hot-air-balloon",
+   "title": "Hot air balloon",
+   "question": "Show how a hot air balloon rises, in 3D.",
    "parts": [
     {
-     "name": "tower",
+     "name": "envelope",
      "synonyms": [
-      "shaft",
-      "lighthouse tower"
+      "balloon",
+      "canopy",
+      "bag"
      ]
     },
     {
-     "name": "foundation",
+     "name": "burner",
+     "synonyms": []
+    },
+    {
+     "name": "basket",
      "synonyms": [
-      "plinth",
-      "base"
+      "gondola"
      ]
     },
     {
-     "name": "gallery",
+     "name": "lines",
      "synonyms": [
-      "balcony",
-      "walkway"
+      "suspension lines",
+      "ropes",
+      "cables"
      ]
     },
     {
-     "name": "lantern room",
+     "name": "skirt",
      "synonyms": [
-      "lantern",
-      "glazing"
+      "mouth",
+      "throat"
      ]
     },
     {
-     "name": "fresnel lens",
+     "name": "vent",
      "synonyms": [
-      "lens",
-      "prism rings"
+      "parachute vent",
+      "top vent"
      ]
     },
     {
-     "name": "lamp",
+     "name": "fuel tank",
      "synonyms": [
-      "light source",
-      "bulb",
-      "flame"
+      "propane tank",
+      "gas tank",
+      "cylinder"
      ]
     },
     {
-     "name": "roof",
-     "synonyms": [
-      "cupola",
-      "dome"
-     ]
-    },
-    {
-     "name": "door",
-     "synonyms": [
-      "entrance"
-     ]
+     "name": "flame",
+     "synonyms": []
     }
    ],
    "optionalParts": [
     {
-     "name": "railing",
-     "synonyms": [
-      "handrail"
-     ]
+     "name": "pilot",
+     "synonyms": []
     },
     {
-     "name": "lightning rod",
-     "synonyms": [
-      "finial"
-     ]
+     "name": "load tape",
+     "synonyms": []
     },
     {
-     "name": "window",
-     "synonyms": [
-      "windows"
-     ]
-    },
-    {
-     "name": "lens pedestal",
-     "synonyms": [
-      "pedestal"
-     ]
+     "name": "passengers",
+     "synonyms": []
     }
    ],
    "relations": [
     {
-     "a": "lantern room",
+     "a": "envelope",
      "rel": "above",
-     "b": "gallery"
+     "b": "basket"
     },
     {
-     "a": "gallery",
+     "a": "burner",
      "rel": "above",
-     "b": "tower"
+     "b": "basket"
     },
     {
-     "a": "lamp",
-     "rel": "inside",
-     "b": "fresnel lens"
-    },
-    {
-     "a": "fresnel lens",
-     "rel": "inside",
-     "b": "lantern room"
-    },
-    {
-     "a": "foundation",
+     "a": "burner",
      "rel": "below",
-     "b": "tower"
+     "b": "envelope"
+    },
+    {
+     "a": "flame",
+     "rel": "touches",
+     "b": "burner"
     }
    ],
    "proportions": [
     {
-     "a": "tower",
-     "b": "tower",
-     "dim": "height/width",
-     "ratio": 4,
-     "tol": 0.4
+     "a": "envelope",
+     "b": "basket",
+     "dim": "max",
+     "ratio": 8,
+     "tol": 0.5
     },
     {
-     "a": "lantern room",
-     "b": "tower",
-     "dim": "height",
-     "ratio": 0.2,
-     "tol": 0.5
+     "a": "envelope",
+     "b": "envelope",
+     "dim": "height/width",
+     "ratio": 1.2,
+     "tol": 0.35
     }
    ],
    "forbidden": [
-    {
-     "name": "satellite dish",
-     "synonyms": [
-      "dish"
-     ]
-    },
     {
      "name": "propeller",
      "synonyms": []
     },
     {
-     "name": "radar dome",
-     "synonyms": [
-      "radar"
-     ]
+     "name": "engine",
+     "synonyms": []
+    },
+    {
+     "name": "wing",
+     "synonyms": []
     }
    ],
    "facts": [
     {
-     "text": "A Fresnel lens is built from concentric prism rings",
+     "text": "The burner heats the air inside the envelope",
      "terms": [
       [
-       "fresnel"
+       "burner",
+       "flame",
+       "heat"
       ],
       [
-       "ring",
-       "prism",
-       "concentric",
-       "step"
+       "air"
+      ],
+      [
+       "envelope",
+       "balloon"
       ]
      ]
     },
     {
-     "text": "It collects the lamp's light into one beam",
+     "text": "Hot air is lighter than the cooler air outside",
      "terms": [
       [
-       "beam",
-       "focus",
-       "concentrat",
-       "gather"
-      ]
-     ]
-    },
-    {
-     "text": "It is much thinner and lighter than a solid lens",
-     "terms": [
+       "hot",
+       "warm"
+      ],
       [
-       "thin",
-       "light",
        "lighter",
-       "slim"
+       "less dense",
+       "light"
       ]
      ]
     },
     {
-     "text": "The lens turns so the beam sweeps the sea",
+     "text": "The lighter air makes the balloon float upward",
      "terms": [
       [
-       "turn",
-       "rotate",
-       "sweep",
-       "spin"
+       "float",
+       "rise",
+       "rises",
+       "lift",
+       "up"
       ]
      ]
     },
     {
-     "text": "Each lighthouse has its own flash pattern",
+     "text": "Opening the vent lets hot air out so it descends",
      "terms": [
       [
-       "flash",
-       "pattern",
-       "signature",
-       "blink"
+       "vent"
+      ],
+      [
+       "descend",
+       "sink",
+       "down",
+       "out",
+       "release"
+      ]
+     ]
+    },
+    {
+     "text": "The basket carries the pilot and passengers",
+     "terms": [
+      [
+       "basket",
+       "gondola"
+      ],
+      [
+       "pilot",
+       "passengers",
+       "people",
+       "carry"
       ]
      ]
     }
@@ -1503,219 +1519,221 @@
    ]
   },
   {
-   "id": "stirling-engine",
-   "title": "Stirling engine",
-   "question": "Show how a Stirling engine works, in 3D.",
+   "id": "hand-pump",
+   "title": "Hand water pump",
+   "question": "Show how a hand water pump lifts water from a well, in 3D.",
    "parts": [
     {
-     "name": "hot cylinder",
+     "name": "handle",
      "synonyms": [
-      "hot end",
-      "heated cylinder",
-      "displacer cylinder"
+      "lever",
+      "pump handle"
      ]
     },
     {
-     "name": "displacer",
+     "name": "pivot",
      "synonyms": [
-      "displacer piston"
+      "fulcrum"
      ]
     },
     {
-     "name": "power piston",
+     "name": "pump rod",
      "synonyms": [
-      "piston"
-     ]
-    },
-    {
-     "name": "cooling fins",
-     "synonyms": [
-      "fins",
-      "heat sink",
-      "cold end"
-     ]
-    },
-    {
-     "name": "flywheel",
-     "synonyms": []
-    },
-    {
-     "name": "crankshaft",
-     "synonyms": [
-      "crank"
-     ]
-    },
-    {
-     "name": "connecting rod",
-     "synonyms": [
-      "con rod",
-      "linkage",
+      "piston rod",
       "rod"
      ]
     },
     {
-     "name": "heat source",
+     "name": "cylinder",
      "synonyms": [
-      "burner",
-      "flame",
-      "spirit lamp"
+      "barrel",
+      "pump barrel"
+     ]
+    },
+    {
+     "name": "piston",
+     "synonyms": [
+      "plunger"
+     ]
+    },
+    {
+     "name": "valve",
+     "synonyms": [
+      "check valve",
+      "flap valve",
+      "flap"
+     ]
+    },
+    {
+     "name": "spout",
+     "synonyms": [
+      "outlet"
+     ]
+    },
+    {
+     "name": "pipe",
+     "synonyms": [
+      "suction pipe",
+      "intake pipe",
+      "intake"
      ]
     },
     {
      "name": "base",
      "synonyms": [
-      "frame",
-      "support",
-      "plate"
+      "platform",
+      "stand"
      ]
     }
    ],
    "optionalParts": [
     {
-     "name": "bearing",
+     "name": "well",
      "synonyms": []
     },
     {
-     "name": "regenerator",
+     "name": "bucket",
      "synonyms": []
     },
     {
-     "name": "cold cylinder",
-     "synonyms": [
-      "power cylinder"
-     ]
+     "name": "water",
+     "synonyms": []
     }
    ],
    "relations": [
     {
-     "a": "displacer",
+     "a": "handle",
+     "rel": "above",
+     "b": "cylinder"
+    },
+    {
+     "a": "piston",
      "rel": "inside",
-     "b": "hot cylinder"
+     "b": "cylinder"
     },
     {
-     "a": "heat source",
+     "a": "pipe",
      "rel": "below",
-     "b": "hot cylinder"
+     "b": "cylinder"
     },
     {
-     "a": "flywheel",
+     "a": "spout",
      "rel": "touches",
-     "b": "crankshaft"
-    },
-    {
-     "a": "connecting rod",
-     "rel": "touches",
-     "b": "crankshaft"
+     "b": "cylinder"
     }
    ],
    "proportions": [
     {
-     "a": "flywheel",
-     "b": "hot cylinder",
-     "dim": "max",
-     "ratio": 1.4,
+     "a": "cylinder",
+     "b": "cylinder",
+     "dim": "height/width",
+     "ratio": 3,
      "tol": 0.5
     },
     {
-     "a": "displacer",
-     "b": "hot cylinder",
+     "a": "handle",
+     "b": "cylinder",
      "dim": "max",
-     "ratio": 0.7,
-     "tol": 0.4
+     "ratio": 1.0,
+     "tol": 0.5
     }
    ],
    "forbidden": [
     {
-     "name": "spark plug",
+     "name": "electric motor",
+     "synonyms": [
+      "motor"
+     ]
+    },
+    {
+     "name": "engine",
      "synonyms": []
     },
     {
-     "name": "valve",
-     "synonyms": [
-      "valves"
-     ]
-    },
-    {
-     "name": "carburetor",
-     "synonyms": [
-      "carburettor"
-     ]
+     "name": "turbine",
+     "synonyms": []
     }
    ],
    "facts": [
     {
-     "text": "Heat comes from outside the engine",
+     "text": "Moving the handle moves the piston up and down",
      "terms": [
       [
-       "outside",
-       "external"
+       "handle",
+       "lever"
       ],
       [
-       "heat",
-       "flame",
-       "burn"
+       "piston",
+       "plunger",
+       "rod"
+      ],
+      [
+       "up",
+       "down"
       ]
      ]
     },
     {
-     "text": "The same sealed gas is used over and over",
+     "text": "The upstroke makes suction that pulls water up the pipe",
      "terms": [
       [
-       "gas",
-       "air",
-       "helium"
+       "suction",
+       "pull",
+       "draw"
       ],
       [
-       "again",
-       "reuse",
-       "repeat",
-       "over and over",
-       "sealed"
+       "water"
+      ],
+      [
+       "pipe",
+       "up"
       ]
      ]
     },
     {
-     "text": "Hot gas expands and pushes the power piston",
+     "text": "A valve opens to let water in and shuts to hold it",
      "terms": [
       [
-       "expand",
-       "hot"
+       "valve"
       ],
       [
-       "piston"
-      ],
-      [
-       "push",
-       "drive",
-       "force"
+       "open",
+       "opens",
+       "shut",
+       "closes",
+       "hold"
       ]
      ]
     },
     {
-     "text": "The displacer shuttles the gas between hot and cold ends",
+     "text": "On the downstroke water passes the piston",
      "terms": [
       [
-       "displacer"
+       "downstroke",
+       "down"
       ],
       [
-       "shuttle",
-       "move",
-       "between",
-       "cold",
-       "cool"
+       "water"
+      ],
+      [
+       "piston",
+       "past",
+       "through"
       ]
      ]
     },
     {
-     "text": "It is quiet and runs on any heat source",
+     "text": "The water pours out of the spout",
      "terms": [
       [
-       "quiet",
-       "any heat",
-       "sun",
-       "solar",
-       "any source",
-       "silent"
+       "spout",
+       "outlet"
+      ],
+      [
+       "pour",
+       "out",
+       "flow",
+       "comes"
       ]
      ]
     }

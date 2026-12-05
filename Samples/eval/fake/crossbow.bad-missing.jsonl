@@ -1,0 +1,10 @@
+{"say":"A crossbow is a bow mounted sideways on a stock.","marks":[]}
+{"say":"Pulling the string back bends the limbs and stores energy.","marks":[]}
+{"say":"Let me build one so you can see how it works.","marks":[]}
+{"say":"Here it is, cocked with a bolt in place.","marks":[{"do":"card","style":"window","rect":[300,90,840,620],"text":"crossbow"},{"do":"stage3d","stageID":"s1","rect":[320,130,800,540],"camera":{"orbit":0},"parts":[{"kind":"box","name":"stock","pos":[0,1,0],"size":[3,0.22,0.32],"bevel":0.03,"mat":"wood"},{"kind":"box","name":"butt","pos":[-1.5,0.9,0],"size":[0.6,0.4,0.35],"mat":"wood"},{"kind":"box","name":"groove","pos":[0.4,1.14,0],"size":[2.2,0.06,0.1],"mat":"black"},{"kind":"cyl","name":"prodLeft","from":[1.5,1.05,0],"to":[1.2,1.05,-1.4],"r":0.07,"mat":"wood"},{"kind":"cyl","name":"prodRight","from":[1.5,1.05,0],"to":[1.2,1.05,1.4],"r":0.07,"mat":"wood"},{"kind":"cyl","name":"bowstringLeft","from":[1.2,1.05,-1.4],"to":[0.3,1.17,0],"r":0.025,"mat":"paper"},{"kind":"cyl","name":"bowstringRight","from":[1.2,1.05,1.4],"to":[0.3,1.17,0],"r":0.025,"mat":"paper"},{"kind":"cyl","name":"bolt","from":[0.3,1.2,0],"to":[2.2,1.2,0],"r":0.04,"mat":"steel"},{"kind":"box","name":"sight","pos":[-1.2,1.2,0],"size":[0.1,0.2,0.05],"mat":"iron"}]}]}
+{"say":"The stock has a groove that guides the bolt.","marks":[{"do":"label3d","stageID":"s1","partID":"stock","text":"Stock"},{"do":"label3d","stageID":"s1","partID":"groove","text":"Groove"}]}
+{"say":"The prod is the bow that stores the energy.","marks":[{"do":"label3d","stageID":"s1","partID":"prodLeft","text":"Prod"}]}
+{"say":"The bowstring is pulled back and held ready.","marks":[{"do":"label3d","stageID":"s1","partID":"bowstringLeft","text":"Bowstring"}]}
+{"say":"Let go and the string snaps forward.","marks":[]}
+{"say":"The limbs spring straight and the bolt flies along the groove.","marks":[{"do":"label3d","stageID":"s1","partID":"bolt","text":"Bolt"}]}
+{"say":"Want to see how it is cocked?","marks":[{"do":"suggest","text":"Show cocking"},{"do":"suggest","text":"Why a trigger nut?"},{"do":"suggest","text":"Compare with a longbow"}]}

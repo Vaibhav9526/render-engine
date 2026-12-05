@@ -44,7 +44,11 @@ enum EvalProviders {
         case "fake": return directory.map { FakeEvalProvider(variant: argument ?? "good", directory: $0, suite: suite) }
         case "codex": return CodexAppServer(config: .fromEnvironment())
         case "opencode": return OpenCodeProvider(config: OpenCodeConfig(executable: env["ORE_OPENCODE_EXECUTABLE"] ?? "opencode", model: argument ?? OpenCodeConfig.fromEnvironment().model))
-        // case "gemini": return GeminiProvider(...)   // one line, once feat/gemini-provider is on main
+        case "gemini": return Bakeoff.geminiModel(spec).map { model in
+            var config = GeminiConfig.fromEnvironment()
+            config.model = model
+            return GeminiProvider(config: config)
+        }
         default: return nil
         }
     }

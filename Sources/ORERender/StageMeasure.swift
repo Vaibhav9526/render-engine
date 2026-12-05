@@ -16,6 +16,10 @@ public struct PartMeasure {
     /// Is any other opaque part's surface between the eye and this part's centre?
     public let covered: Bool
 
+    public init(id: Int, low: SIMD3<Float>, high: SIMD3<Float>, hull: [CGPoint], covered: Bool) {
+        self.id = id; self.low = low; self.high = high; self.hull = hull; self.covered = covered
+    }
+
     public var size: SIMD3<Float> { high - low }
     public var centre: SIMD3<Float> { (low + high) / 2 }
 

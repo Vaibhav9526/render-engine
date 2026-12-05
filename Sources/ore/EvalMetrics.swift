@@ -78,7 +78,7 @@ enum EvalMetrics {
         let k = flat(key)
         return phrases.contains { p in
             let f = flat(p)
-            return f.count >= 3 && (k.contains(f) || (k.count >= 4 && f.contains(k)))
+            return f.count >= 3 && (k.contains(f) || (k.count >= 6 && f.contains(k)))
         }
     }
 
