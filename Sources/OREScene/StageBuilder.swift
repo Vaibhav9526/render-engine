@@ -46,12 +46,56 @@ public enum StageBuilder {
             let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
             // A glowing ring is a torus that glows unless the model chose another material.
             let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
-            let part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
+            var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
                                  mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
-            parts.append(StageRepair.apply(part).part)
-            keys.append((p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased())
+            let loops = usableLoops(p)
+            let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
+            // Flow and ripple loops can ask for several copies spread over the cycle (drops, rings); each copy is a part of its own.
+            let copies = loops.compactMap { $0.type == "flow" || $0.type == "ripple" ? $0.count : nil }.first ?? 1
+            for copy in 0..<min(max(copies, 1), 6) {
+                part.loops = loops.map { loop in
+                    var l = loop
+                    l.count = nil
+                    if copies > 1, loop.type == "flow" || loop.type == "ripple" {
+                        l.phase = ((loop.phase ?? 0) + Double(copy) / Double(copies)).truncatingRemainder(dividingBy: 1)
+                    }
+                    return l
+                }
+                if part.loops?.isEmpty == true { part.loops = nil }
+                parts.append(StageRepair.apply(part).part)
+                keys.append(copy == 0 ? key : "\(key)#\(copy + 1)")
+            }
         }
         return (parts, keys)
+    }
+
+    /// The part's valid loops (at most 4). The older `spin` ([period]) and `bob` (distance) fields become loops too.
+    static func usableLoops(_ p: StagePartMotion) -> [StagePartLoop] {
+        var loops = (p.loop ?? []).filter { $0.problem == nil }
+        if loops.isEmpty {
+            if let spin = p.spin?.first, spin.isFinite, spin != 0 {
+                loops.append(StagePartLoop(type: "spin", axis: [0, 1, 0], period: min(max(abs(spin), 0.2), 60)))
+            }
+            if let bob = p.bob, bob.isFinite, bob != 0 {
+                loops.append(StagePartLoop(type: "bob", axis: [0, 1, 0], period: 2, amp: min(max(bob, -10), 10)))
+            }
+        }
+        return Array(loops.prefix(StagePartLoop.maxPerPart))
+    }
+
+    /// The mark's valid emitters (at most 3), each with the stage time it starts: once the part it names has grown in, else shortly
+    /// after the stage appears.
+    public static func emitters(from mark: Mark, keys: [String]) -> [StageEmitter] {
+        (mark.emitters ?? []).filter { $0.problem == nil }.prefix(StageEmitter.maxPerStage).map { source in
+            var e = source
+            e.max = min(e.max ?? StageEmitter.maxParticles, StageEmitter.maxParticles)
+            if e.start == nil {
+                if let after = e.after?.lowercased(), let at = keys.firstIndex(of: after) ?? keys.firstIndex(where: { $0.hasPrefix(after) }) {
+                    e.start = StageEmitter.grownAt(index: at) + 0.1
+                } else { e.start = 0.6 }
+            }
+            return e
+        }
     }
 
     /// What the engine-style repairs changed in the model's parts, worded for the model (for example "turned the same way by axis and rot").
@@ -179,6 +223,8 @@ public enum StageBuilder {
                 let hasHost = hostID != nil
                 scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: hasHost ? nil : true,
                                          title: mark.text, parts: parts)
+                let found = emitters(from: mark, keys: keys)
+                scene.stage?.emitters = found.isEmpty ? nil : found
                 scene.stageStart = start
                 scene.stageRect = sheet
                 break
