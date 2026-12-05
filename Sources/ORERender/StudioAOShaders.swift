@@ -56,18 +56,21 @@ extension StudioShaders {
         float pixelSize = z * length(frame.rayY.xyz) / float(size.y);
         float pixelRadius = clamp(radius / max(pixelSize, 1e-7), 2.0, 36.0);
         float turn = (float(ordered4x4[(p.y & 3) * 4 + (p.x & 3)]) + 0.5) / 16;
-        float phase = fract(7 * turn + 0.5);
+        float angle = 6.2831853 * turn;
+        float2 arm = float2(cos(angle), sin(angle));
+        const float2 spiral = float2(-0.737369, 0.675490);
         float sum = 0;
         for (int i = 0; i < 12; ++i) {
-            float angle = 6.2831853 * turn + 2.3999632 * float(i);
-            float ring = sqrt((float(i) + phase) / 12) * pixelRadius;
-            int2 q = p + int2(round(float2(cos(angle), sin(angle)) * ring));
+            float ring = max(1.0, (float(i) + 1.0) / 12 * pixelRadius);
+            int2 q = p + int2(round(arm * ring));
+            arm = float2(dot(arm, float2(spiral.x, -spiral.y)), dot(arm, spiral.yx));
             float sampleDepth = distanceAt(depth, q, size);
             if (sampleDepth <= 0) continue;
             float3 delta = pixelRay(q, size, frame) * sampleDepth - center;
             float dist2 = dot(delta, delta);
-            float height = max(0.0, dot(n, delta) - 0.03 * radius);
-            sum += height * max(0.0, 1 - dist2 / radius2) * radius / (dist2 + 0.02 * radius2);
+            float height = max(0.0, dot(n, delta) - max(0.007 * radius, 0.5 * pixelSize));
+            float falloff = saturate(1 - dist2 / radius2);
+            sum += height * falloff * falloff * radius / (dist2 + 0.045 * radius2);
         }
         return saturate(1 - frame.forwardStrength.w * sum / 12);
     }
@@ -79,10 +82,10 @@ extension StudioShaders {
         float z = depth.read(uint2(p)).r;
         if (z <= 0) return 1;
         float3 center = pixelRay(p, size, frame) * z;
-        float cutoff = 0.25 * frame.eyeRadius.w;
+        float cutoff = 0.20 * frame.eyeRadius.w;
         float sum = 0, weights = 0;
-        for (int y = -2; y <= 1; ++y) {
-            for (int x = -2; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
                 int2 q = p + int2(x, y);
                 float sampleDepth = distanceAt(depth, q, size);
                 if (sampleDepth <= 0) continue;
@@ -103,7 +106,7 @@ extension StudioShaders {
         float2 frac = fract(pixel);
         float z = dot(world - frame.eyeRadius.xyz, frame.forwardStrength.xyz);
         float cutoff = 0.25 * frame.eyeRadius.w;
-        float sum = 0, weights = 0, nearestDepth = INFINITY, nearestAO = 1;
+        float sum = 0, weights = 0;
         for (int i = 0; i < 4; ++i) {
             int2 offset = int2(i & 1, i >> 1);
             int2 q = clamp(base + offset, int2(0), size - 1);
@@ -115,12 +118,8 @@ extension StudioShaders {
             float weight = bilinear.x * bilinear.y * max(0.0, 1 - delta / cutoff);
             sum += value * weight;
             weights += weight;
-            if (delta < nearestDepth) {
-                nearestDepth = delta;
-                nearestAO = value;
-            }
         }
-        return weights > 1e-4 ? sum / weights : nearestAO;
+        return mix(1, sum / max(weights, 1e-4), smoothstep(0.02, 0.32, weights));
     }
     """
 }
