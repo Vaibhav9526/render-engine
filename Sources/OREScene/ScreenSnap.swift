@@ -209,6 +209,7 @@ public enum ScreenSnap {
             out.points = [CGPoint(x: box.minX, y: y), CGPoint(x: box.midX, y: y), CGPoint(x: box.maxX, y: y)]
         case "point", "tag":
             out.at = CGPoint(x: box.midX, y: box.midY)
+            if mark.kind == "point" { out.rect = box }
         case "ring":
             let fit = max(max(box.width, box.height) / 2 + pad, 12)
             if max(box.width, box.height) > 3 * 2 * CGFloat(mark.radius ?? 34) { return mark }   // the text is far bigger than the ring: a line, not a target

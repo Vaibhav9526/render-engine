@@ -44,6 +44,8 @@ final class LiveInk {
         self.companion = companion
     }
 
+    func cursorColorChanged() { scheduleRebuild() }
+
     static func fit(_ size: CGSize, limit: Double = 2048) -> CGSize {
         let scale = min(1, limit / max(size.width, size.height))
         return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
@@ -165,6 +167,8 @@ final class LiveInk {
         // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
         var scene = StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
         scene.busyRects = screenText.filter(\.isLine).map(\.rect)
+        scene.guideAccent = companion.colorChoice.accentHex
+        scene.guidePaperTint = companion.colorChoice.paperHex
         return scene
     }
 
@@ -173,10 +177,13 @@ final class LiveInk {
         let duration: Double
         let endOfInk: Double
         let path: PenPath
+        let namePills: [Int: NamePillCue]
     }
 
     private func makeDrawingLines(_ scene: InkScene) -> [DrawingLine] {
         var start = 0.0
+        var previousMarks: [CGRect] = []
+        let displays = NSScreen.screens.map(\.frame)
         return scene.beats.enumerated().map { id, beat in
             let length = scene.lineDurations?[id] ?? 0
             var beat = beat
@@ -199,7 +206,11 @@ final class LiveInk {
                 end = max(end, 1 + 0.12 * Double(count - 1))
             }
             defer { start += length }
-            return DrawingLine(start: start, duration: length, endOfInk: min(length, end), path: PenPath(scene: local))
+            let namePills = LiveInkNamePills.layout(beat: beat, id: id, canvas: canvas, source: screen.frame,
+                                                   displays: displays, busy: scene.busyRects ?? [], otherMarks: previousMarks)
+            previousMarks.append(contentsOf: beat.marks.compactMap(LiveInkNamePills.bounds))
+            return DrawingLine(start: start, duration: length, endOfInk: min(length, end),
+                               path: PenPath(scene: local), namePills: namePills)
         }
     }
 
@@ -264,7 +275,8 @@ final class LiveInk {
         let localTime = min(elapsed, max(0, line.duration - 0.001))
         renderedTime = max(renderedTime, line.start + localTime)
         if let tip = line.path.position(at: localTime) {
-            companion.setTarget(.init(beat: id, entry: point, tip: screenPoint(tip)))
+            let pill = line.path.stationaryMarkIndex(at: localTime).flatMap { line.namePills[$0] }
+            companion.setTarget(.init(beat: id, entry: point, tip: screenPoint(tip)), namePill: pill)
         }
         if elapsed >= line.endOfInk {
             finishedID = id

@@ -7,12 +7,14 @@ public final class CompanionCursor: NSObject {
     private final class CursorView: NSView {
         var frameToDraw: CompanionMotion.Frame?
         var color = CompanionColor.blue
+        var namePill: NamePillMotion.Frame?
 
         override var isFlipped: Bool { true }
         override func draw(_ dirtyRect: NSRect) {
             guard let frameToDraw, let context = NSGraphicsContext.current?.cgContext else { return }
             CompanionArtwork.draw(frameToDraw, color: color, tip: local(frameToDraw.position),
                                   ghost: local(frameToDraw.ghost), in: context)
+            if let namePill { NamePillView.draw(namePill, in: context) }
         }
 
         func local(_ point: CGPoint) -> CGPoint {
@@ -29,10 +31,18 @@ public final class CompanionCursor: NSObject {
     private var activity = CompanionActivity.idle
     private var microphone: Float = 0
     private var target: CompanionMotion.Target?
+    private var namePillCue: NamePillCue?
+    private var namePillMotion = NamePillMotion()
     private var link: CADisplayLink?
     private var sampleTask: Task<Void, Never>?
     private var sampleTime: TimeInterval = -.infinity
     private var color = CompanionColor.blue
+    public var colorChoice = CursorColorChoice.load() {
+        didSet {
+            guard oldValue != colorChoice else { return }
+            tick()
+        }
+    }
     private let view = CursorView()
     private lazy var window: NSPanel = {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -62,7 +72,10 @@ public final class CompanionCursor: NSObject {
 
     public func setMicrophone(_ level: Float) { microphone = level }
 
-    public func setTarget(_ target: CompanionMotion.Target?) { self.target = target }
+    public func setTarget(_ target: CompanionMotion.Target?, namePill: NamePillCue? = nil) {
+        self.target = target
+        namePillCue = namePill
+    }
 
     public func hasLanded(on beat: Int) -> Bool { motion.beat == beat && motion.phase == .drawing }
     public var isTracking: Bool { link != nil }
@@ -82,23 +95,29 @@ public final class CompanionCursor: NSObject {
             sampleTime = -.infinity
             color = .blue
             view.frameToDraw = nil
+            namePillMotion = NamePillMotion()
+            view.namePill = nil
             window.orderOut(nil)
             return
         }
         guard let screen = screens.first(where: { $0.frame.contains(frame.position) })
                 ?? mouseScreen ?? NSScreen.main else { return }
-        let oldBounds = view.frameToDraw.map { view.bounds(for: $0) } ?? .null
+        let oldBounds = (view.frameToDraw.map { view.bounds(for: $0) } ?? .null).union(view.namePill?.dirtyRect ?? .null)
         let movedScreens = window.frame != screen.frame
         if movedScreens { window.setFrame(screen.frame, display: false) }
         view.frameToDraw = frame
-        view.color = color
+        let activeColor = colorChoice.color ?? color
+        view.color = activeColor
+        let cue = motion.phase == .drawing && motion.beat == namePillCue?.beat ? namePillCue : nil
+        let pill = namePillMotion.step(cue, color: activeColor, now: now)
+        view.namePill = pill?.cue.display == screen.frame ? pill : nil
         if movedScreens || !window.isVisible {
             view.needsDisplay = true
             window.orderFrontRegardless()
         } else {
-            view.setNeedsDisplay(oldBounds.union(view.bounds(for: frame)))
+            view.setNeedsDisplay(oldBounds.union(view.bounds(for: frame)).union(view.namePill?.dirtyRect ?? .null))
         }
-        sampleBackdrop(for: frame.position, now: now)
+        if colorChoice == .auto { sampleBackdrop(for: frame.position, now: now) }
     }
 
     private func sampleBackdrop(for point: CGPoint, now: TimeInterval) {

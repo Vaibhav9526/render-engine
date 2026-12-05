@@ -87,6 +87,8 @@ export ELEVENLABS_API_KEY=...        # your own key
 
 Open **Settings…** in the menu bar to save the key in the Keychain and pick a voice. macOS asks for the login password when a program it does not recognise reads a Keychain item, and every rebuilt development binary is such a program: the environment variable avoids that.
 
+**Cursor color** in Settings offers Auto (amber or blue depending on the backdrop), Blue, Red, Yellow, and Green.
+
 | Keys | Does |
 |---|---|
 | `Control` `Option` `Space` (hold) | Talk. Works with no permission. |
@@ -105,6 +107,7 @@ Open **Settings…** in the menu bar to save the key in the Keychain and pick a 
 | `ore bench-live` | Draws live frames headlessly and reports encode time |
 | `ore notch-preview` · `notch-frames` · `pen-preview` · `spatial-preview` | Renders of the UI pieces |
 | `ore cursor-frames <directory>` | 18 companion cursor frames on synthetic dark and light backdrops |
+| `ore pill-frames <directory>` | Name pill arrival, departure and all four fixed colors on synthetic dark and light backdrops |
 | `ore spatial-live` · `spatial-check` | Try hold-and-hover on a real screen |
 
 ## Modules

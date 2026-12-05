@@ -1,4 +1,5 @@
 import AppKit
+import ORECursor
 import SwiftUI
 
 enum ReferenceStyle {
@@ -13,6 +14,45 @@ enum ReferenceStyle {
 
     private static func image(_ name: String) -> NSImage? {
         Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Reference").flatMap(NSImage.init(contentsOf:))
+    }
+}
+
+struct CursorColorSettings: View {
+    let selection: CursorColorChoice
+    let select: (CursorColorChoice) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Cursor color").font(.system(size: 13, weight: .medium))
+            HStack(spacing: 6) {
+                ForEach(CursorColorChoice.allCases, id: \.self) { choice in
+                    let selected = choice == selection
+                    Button { select(choice) } label: {
+                        HStack(spacing: 5) {
+                            if let rgb = choice.color?.rawValue {
+                                Circle().fill(Color(red: Double((rgb >> 16) & 255) / 255,
+                                                    green: Double((rgb >> 8) & 255) / 255,
+                                                    blue: Double(rgb & 255) / 255))
+                                    .frame(width: 8, height: 8)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(choice.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 27)
+                        .background(selected ? ReferenceStyle.paleBlue.opacity(0.55) : ReferenceStyle.matte,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
+                            selected ? ReferenceStyle.blue.opacity(0.5) : ReferenceStyle.divider))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
+                }
+            }
+        }
+        .padding(12)
+        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 }
 

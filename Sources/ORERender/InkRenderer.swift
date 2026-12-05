@@ -106,6 +106,8 @@ public final class InkRenderer {
     private let backgroundPipeline: MTLRenderPipelineState
     let labelLayouts = LabelLayouts()
     private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
+    private let guideAccent: SIMD4<Float>?
+    private let guidePaperTint: SIMD4<Float>?
 
     public init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
         guard (1...2048).contains(scene.width), (1...2048).contains(scene.height), (1...2).contains(scale),
@@ -124,6 +126,8 @@ public final class InkRenderer {
         self.canvas = canvas
         self.scale = scale
         answerEnd = scene.answerEnd
+        guideAccent = InkColor.parse(scene.guideAccent)
+        guidePaperTint = InkColor.parse(scene.guidePaperTint)
         guard scene.answerEnd.map({ $0.isFinite && $0 >= 0 }) ?? true else {
             throw InkError("Answer end must be finite and nonnegative")
         }
@@ -238,7 +242,7 @@ public final class InkRenderer {
                     let closed = guide || ["ellipse", "circle", "rect"].contains(mark.kind)
                     // A capsule is a solid line (dash length 0), amber or blue by the same accent rule as the ring.
                     let length = mark.kind == "capsule" ? 0 : (closed ? max(12, (stroke.length / 12).rounded() * 12) : stroke.length)
-                    let color = InkColor.parse(mark.color)
+                    let color = InkColor.parse(mark.color) ?? (mark.kind == "underline" ? guideAccent : nil)
                     prepared.append((.dash(map, length: length, radius: radius, animated: mark.animate ?? (guide && mark.kind != "capsule"),
                                            accent: guide, color: color), timing, window))
                     if mark.kind == "arrow", let head = Geometry.arrowhead(for: stroke, width: radius),
@@ -257,7 +261,8 @@ public final class InkRenderer {
                     broad.halfWidths = stroke.halfWidths.map { $0 + 1.9 }
                     halo = try builder.stroke(broad, on: buffer)
                 }
-                let color = InkColor.parse(mark.color) ?? (isHighlight ? SIMD4(1, 0.83, 0.29, 1) : nil)
+                let color = InkColor.parse(mark.color) ?? (mark.kind == "underline" ? guideAccent : nil)
+                    ?? (isHighlight ? SIMD4(1, 0.83, 0.29, 1) : nil)
                 let opacity = Float(mark.alpha ?? (isHighlight ? 0.69 : 0.96))
                 prepared.append((.stroke(map, halo: halo, style: style, color: color, opacity: opacity), timing, window))
             }
@@ -320,7 +325,7 @@ public final class InkRenderer {
                 draw(map, color: color, progress: progress, style: renderedStyle, surface: surface, on: encoder)
             case .dash(let map, let length, let radius, let animated, let accent, let explicit):
                 let ink = adaptive(map.rect, backdrop: backdrop, cards: cards)
-                let color = accent ? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue) : (explicit ?? ink)
+                let color = accent ? (guideAccent ?? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue)) : (explicit ?? ink)
                 let elapsed = max(0, time - timing.start)
                 let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
                 draw(map, color: color, progress: progress, dash: SIMD4(length, phase, radius, accent ? 1 : 0),
@@ -373,7 +378,8 @@ public final class InkRenderer {
         let r = shape.rect + SIMD4(-padding, -padding, 2 * padding, 2 * padding)
         var quad = surface.quad(r, progress: progress)
         let finish: Float = shape.kind == .dot ? 0.25 : 0.35
-        paper.draw(shape, elapsed: progress * finish, scale: scale, quad: &quad, encoder: encoder)
+        paper.draw(shape, paperTint: shape.isCard ? guidePaperTint : nil,
+                   elapsed: progress * finish, scale: scale, quad: &quad, encoder: encoder)
     }
 
     private func draw(_ map: InkMap, at origin: InkPoint? = nil, color: SIMD4<Float>, progress: Float,
