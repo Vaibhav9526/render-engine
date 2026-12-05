@@ -35,6 +35,8 @@ public struct Mark: Codable, Equatable {
     public var partID: Int?
     /// When the model names a part ("rod") instead of numbering it, the name; resolved to a part number when the scene is built.
     public var partName: String?
+    /// Optional sound hint for this mark: a general cue name, or "none" to silence (on a stage3d mark: its whole stage).
+    public var sfx: String?
     public var parts: [StagePartMotion]?
     /// A ready-made real-world assembly picked by name ("turbofan", "piston_engine" ...), expanded into parts by `StageBuilder`.
     public var assembly: String?
@@ -76,8 +78,10 @@ public struct StagePartMotion: Codable, Equatable {
     public var shape: StageShape?
     /// Looping motions (spin, bob, pulse, flow, ripple) that run once the part has grown in.
     public var loop: [StagePartLoop]?
+    /// Optional sound hint: a general cue name, or "none" to keep this part silent. Overrides the sound heuristics.
+    public var sfx: String?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -97,6 +101,7 @@ public struct StagePartMotion: Codable, Equatable {
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
         loop = try? c.decodeIfPresent([StagePartLoop].self, forKey: .loop)
+        sfx = try? c.decodeIfPresent(String.self, forKey: .sfx)
         let flat = try? StageShape(from: decoder)
         shape = ((try? c.decodeIfPresent(StageShape.self, forKey: .shape)) ?? nil) ?? (flat.flatMap { $0.isEmpty ? nil : $0 })
     }

@@ -55,6 +55,8 @@ public enum StageBuilder {
             let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
             var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
                                  mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
+            part.name = p.name
+            part.sfx = SfxCue.canonical(p.sfx)
             let loops = usableLoops(p)
             let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
             // Flow and ripple loops can ask for several copies spread over the cycle (drops, rings); each copy is a part of its own.

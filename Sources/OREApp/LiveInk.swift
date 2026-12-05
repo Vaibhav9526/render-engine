@@ -36,6 +36,9 @@ final class LiveInk {
     var onActivity: ((SketchKind?) -> Void)?
     /// Called once, when the first drawing is put on the screen.
     var onFirstInk: (() -> Void)?
+    /// Called with every rebuilt scene (for the sound plan) and with the audio-driven scene clock on every frame.
+    var onScene: ((InkScene) -> Void)?
+    var onClock: ((Double) -> Void)?
     var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
@@ -96,6 +99,7 @@ final class LiveInk {
     func dismiss(_ style: InkOverlayWindow.DismissStyle) {
         guard !stopped, let target = window else { stop(); return }
         stopped = true
+        onClock?(.greatestFiniteMagnitude)
         companion.setTarget(nil)
         if currentKind != nil { currentKind = nil; onActivity?(nil) }
         target.dismiss(style) { [self] in
@@ -106,6 +110,7 @@ final class LiveInk {
 
     func stop() {
         stopped = true
+        onClock?(.greatestFiniteMagnitude)   // past every sound segment: the effects end with the drawing
         if currentKind != nil { currentKind = nil; onActivity?(nil) }
         window?.hide()
         window = nil
@@ -140,6 +145,7 @@ final class LiveInk {
                 try target.setScene(scene)
                 lines = makeDrawingLines(scene)
                 sketch = SketchActivity(scene: scene)
+                onScene?(scene)
                 lastError = nil
                 if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }); onFirstInk?(); onFirstInk = nil }
                 return
@@ -219,6 +225,12 @@ final class LiveInk {
     /// Gate the ink clock at a beat's entry while the companion flies. Each rendered beat stays
     /// in order, including when a short spoken line ends before the companion lands.
     private func tick() -> Double {
+        let time = clock()
+        if !stopped { onClock?(time) }
+        return time
+    }
+
+    private func clock() -> Double {
         guard !stopped else { return renderedTime }
         let now = CACurrentMediaTime()
         let kind = advanceDrawing(now: now) && !spokenDone ? sketch.kind(at: renderedTime) : nil

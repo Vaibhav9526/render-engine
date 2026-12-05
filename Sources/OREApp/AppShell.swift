@@ -64,6 +64,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let hotkey = PushToTalk()
     private let microphone = Microphone()
     private let sounds = SoundPlayer()
+    private lazy var sfx = SoundDirector(output: sounds, enabled: { [weak self] in self?.settings.soundEffects ?? true })
     private let agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = NotchSurface()
@@ -362,6 +363,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
         let ink = LiveInk(screen: liveScreen, companion: companion)
         self.ink = ink
+        sfx.reset()
+        ink.onScene = { [weak self] scene in self?.sfx.setScore(SoundScore(scene: scene)) }
+        ink.onClock = { [weak self] time in self?.sfx.tick(time) }
         ink.onActivity = { [weak self] kind in
             self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
         }
@@ -695,6 +699,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             ink.stop()
         }
         sounds.setLoop(nil)
+        sfx.reset()
         if activity == .idle { escapeKey.unregister() }
     }
 

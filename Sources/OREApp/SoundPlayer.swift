@@ -67,6 +67,52 @@ public final class SoundPlayer {
         sound.setVolume(0.5, fadeDuration: 0.1)
     }
 
+    // MARK: General effects (SoundDirector)
+
+    /// Segments (loops and slides) playing now, by the director's id; at most `maxEffectLoops`, next to the single pen/marker loop above.
+    public static let maxEffectLoops = 2
+    private var effectLoops: [String: SoundCue] = [:]
+
+    /// A one-shot at its own level (not the cue's default volume).
+    public func play(_ cue: SoundCue, gain: Double) {
+        guard let sound = player(for: cue), !effectLoops.values.contains(cue) else { return }
+        sound.numberOfLoops = 0
+        sound.volume = Float(min(max(gain, 0), 1))
+        sound.currentTime = 0
+        sound.play()
+    }
+
+    /// Starts a looping cue under `id`. Returns false (and plays nothing) when two effect loops already play or the cue is in use.
+    @discardableResult
+    public func startEffectLoop(_ id: String, cue: SoundCue, gain: Double) -> Bool {
+        guard effectLoops[id] == nil, effectLoops.count < Self.maxEffectLoops, !effectLoops.values.contains(cue),
+              let sound = player(for: cue) else { return false }
+        effectLoops[id] = cue
+        sound.numberOfLoops = -1
+        sound.volume = 0
+        sound.currentTime = 0
+        sound.play()
+        sound.setVolume(Float(min(max(gain, 0), 1)), fadeDuration: 0.12)
+        return true
+    }
+
+    public func setEffectLoopGain(_ id: String, _ gain: Double) {
+        guard let cue = effectLoops[id], let sound = players[cue] else { return }
+        sound.setVolume(Float(min(max(gain, 0), 1)), fadeDuration: 0.08)
+    }
+
+    /// Fades the loop out and stops it.
+    public func stopEffectLoop(_ id: String, fade: Double = 0.15) {
+        guard let cue = effectLoops.removeValue(forKey: id), let sound = players[cue] else { return }
+        sound.setVolume(0, fadeDuration: fade)
+        DispatchQueue.main.asyncAfter(deadline: .now() + fade + 0.03) { [weak self, weak sound] in
+            // A new loop of the same cue may have started in the meantime.
+            if let self, !self.effectLoops.values.contains(cue) { sound?.pause() }
+        }
+    }
+
+    public var effectLoopCount: Int { effectLoops.count }
+
     public func duration(of cue: SoundCue) -> TimeInterval? {
         player(for: cue)?.duration
     }

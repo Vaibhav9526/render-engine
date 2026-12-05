@@ -672,6 +672,7 @@ case "selftest":
     assemblyPolishTests()
     assemblyBatch3Tests()
     sketchSoundTests()
+    MainActor.assumeIsolated { soundScoreTests() }
     realModelStageTests()
     parserTests()
     renderTests()
@@ -1016,6 +1017,9 @@ case "bench-live":
                      at, opaque, w * h, 100 * Double(opaque) / Double(w * h), sorted[sorted.count / 2], sorted.last!))
         exit(opaque > 0 ? 0 : 1)
     } catch { print("bench-live failed:", error); exit(1) }
+case "sfx-score":
+    guard arguments.count >= 2 else { print("usage: ore sfx-score <beats.jsonl|scene.json>"); exit(2) }
+    do { try sfxScoreCommand(arguments[1]) } catch { print("sfx-score failed:", error); exit(1) }
 case "peel-frames":
     guard arguments.count == 2 else { print("usage: ore peel-frames <directory>"); exit(2) }
     do {
@@ -1040,7 +1044,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, sfx-score, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
