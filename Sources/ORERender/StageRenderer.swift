@@ -16,7 +16,6 @@ public final class StageRenderer {
     private let studio: StudioRenderer
     private let width: Int
     private let height: Int
-    private var sampleTarget: MTLTexture?
 
     public convenience init(scene: StageScene, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
         guard let device, let queue = device.makeCommandQueue() else { throw StageError("Metal is unavailable") }
@@ -86,7 +85,7 @@ public final class StageRenderer {
         let localTime = max(0, Float(time))
         let opacity = StageTiming.opacity(at: localTime)
         guard target.width <= 4096, target.height <= 4096 else {
-            throw StageError("3D render target exceeds the 4096-point supersampling limit")
+            throw StageError("3D render target exceeds the 4096-pixel limit")
         }
         func pass(into texture: MTLTexture, clear: MTLClearColor, write: (MTLRenderCommandEncoder) -> Void) throws {
             let pass = MTLRenderPassDescriptor()
@@ -105,15 +104,11 @@ public final class StageRenderer {
             try pass(into: target, clear: clear) { _ in }
             return
         }
-        let viewport = StudioViewport(width: target.width * 2, height: target.height * 2)
-        if sampleTarget?.width != viewport.width || sampleTarget?.height != viewport.height {
-            sampleTarget = StudioTargets.texture(device, .bgra8Unorm, viewport.width, viewport.height)
+        let viewport = StudioViewport(width: target.width, height: target.height)
+        guard let image = studio.render(stage, in: viewport, at: localTime, commandBuffer: buffer) else {
+            throw StageError("Could not encode 3D passes")
         }
-        guard let sampleTarget, let image = studio.render(stage, in: viewport, at: localTime, commandBuffer: buffer) else {
-            throw StageError("Could not encode supersampled 3D passes")
-        }
-        try pass(into: sampleTarget, clear: clear) { studio.composite(image, opacity: opacity, on: $0) }
-        try pass(into: target, clear: clear) { studio.resolve(sampleTarget, on: $0) }
+        try pass(into: target, clear: clear) { studio.composite(image, opacity: opacity, background: background, on: $0) }
     }
 
     /// Render offscreen on Metal. The background is an sRGB `#rrggbb`, or `transparent`.
@@ -129,21 +124,10 @@ public final class StageRenderer {
             clearColor = MTLClearColor(red: Double(color.x), green: Double(color.y), blue: Double(color.z), alpha: 1)
         }
 
-        let rowBytes = (width * 4 + 255) & ~255
         guard let target = StudioTargets.texture(device, .bgra8Unorm, width, height, read: false),
-              let pixels = device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
               let buffer = commandQueue.makeCommandBuffer() else { throw StageError("Could not allocate 3D snapshot") }
         try encode(at: time, into: target, on: buffer, background: clearColor)
-        guard let blit = buffer.makeBlitCommandEncoder() else { throw StageError("Could not read back 3D snapshot") }
-        blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                  sourceSize: MTLSize(width: width, height: height, depth: 1), to: pixels, destinationOffset: 0,
-                  destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
-        blit.endEncoding()
-        buffer.commit()
-        buffer.waitUntilCompleted()
-        if let error = buffer.error { throw error }
-
-        let bytes = Data(bytes: pixels.contents(), count: rowBytes * height)
+        let (bytes, rowBytes) = try readPixels(target, bytesPerPixel: 4, on: buffer)
         let layout = CGBitmapInfo.byteOrder32Little.union(
             CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
         guard let provider = CGDataProvider(data: bytes as CFData),
@@ -155,5 +139,39 @@ public final class StageRenderer {
             throw StageError("Could not encode 3D PNG")
         }
         return png
+    }
+
+    /// Read the render target before the display conversion can hide non-finite shader output.
+    @_spi(Testing) public func linearSamples(at time: Float) throws -> [Float16] {
+        guard time.isFinite, let buffer = commandQueue.makeCommandBuffer(),
+              let image = studio.render(stage, in: StudioViewport(width: width, height: height),
+                                        at: time, commandBuffer: buffer) else {
+            throw StageError("Could not capture linear studio samples")
+        }
+        let (bytes, rowBytes) = try readPixels(image, bytesPerPixel: 8, on: buffer)
+        return bytes.withUnsafeBytes { raw in
+            let values = raw.bindMemory(to: Float16.self)
+            let rowStride = rowBytes / MemoryLayout<Float16>.stride
+            return (0..<height).flatMap { y in
+                let start = y * rowStride
+                return values[start..<(start + width * 4)]
+            }
+        }
+    }
+
+    private func readPixels(_ target: MTLTexture, bytesPerPixel: Int,
+                            on buffer: MTLCommandBuffer) throws -> (Data, Int) {
+        let rowBytes = (target.width * bytesPerPixel + 255) & ~255
+        let size = rowBytes * target.height
+        guard let pixels = device.makeBuffer(length: size, options: .storageModeShared),
+              let blit = buffer.makeBlitCommandEncoder() else { throw StageError("Could not read back 3D snapshot") }
+        blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1), to: pixels, destinationOffset: 0,
+                  destinationBytesPerRow: rowBytes, destinationBytesPerImage: size)
+        blit.endEncoding()
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        if let error = buffer.error { throw error }
+        return (Data(bytes: pixels.contents(), count: size), rowBytes)
     }
 }
