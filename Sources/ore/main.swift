@@ -677,6 +677,7 @@ case "selftest":
     MainActor.assumeIsolated { providerTests() }
     MainActor.assumeIsolated { latencyAndRepairTests() }
     MainActor.assumeIsolated { geminiTests() }
+    MainActor.assumeIsolated { geminiLiveTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
