@@ -12,7 +12,7 @@ struct StageError: LocalizedError {
 public final class StageRenderer {
     private let device: MTLDevice
     public let commandQueue: MTLCommandQueue
-    private let stage: StudioStage
+    let stage: StudioStage
     private let studio: StudioRenderer
     private let width: Int
     private let height: Int
