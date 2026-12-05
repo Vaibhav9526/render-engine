@@ -27,6 +27,17 @@ public final class InkLiveCompositor {
     }
     var commandQueue: MTLCommandQueue { ink.commandQueue }
 
+    /// Blocks until every frame submitted so far has finished on the GPU (for benchmarks).
+    public func waitIdle() {
+        guard let buffer = ink.commandQueue.makeCommandBuffer() else { return }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+    }
+
+    public func setStageView(_ view: StageUserView) { ink.setStageView(view) }
+    public func stageInteractionRect(at time: Double) -> CGRect? { ink.stageInteractionRect(at: time) }
+    public func stageClock(at time: Double) -> Double { ink.stageClock(at: time) }
+
     func capture(at time: Double, scale: Int) throws -> (MTLCommandBuffer, InkFrameReadback) {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
             width: Int(canvas.width) * scale, height: Int(canvas.height) * scale, mipmapped: false)
@@ -47,7 +58,9 @@ public final class InkOverlayWindow {
     private let layer = CAMetalLayer()
     private var compositor: InkLiveCompositor?
     private var link: CADisplayLink?
-    private var view: NSView?
+    private var view: StageInputView?
+    private var orbit = OrbitControl()
+    private let screenSize: CGSize
     private var clock: () -> Double = { 0 }
     private var presentedTime: Double?
     private var pendingDismissal: UUID?
@@ -57,6 +70,7 @@ public final class InkOverlayWindow {
     public var frameCount = 0
 
     public init(screen: NSScreen = NSScreen.main ?? NSScreen.screens[0]) {
+        screenSize = screen.frame.size
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -64,7 +78,12 @@ public final class InkOverlayWindow {
         window.ignoresMouseEvents = true
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-        let view = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        let view = StageInputView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        view.onBegin = { [weak self] in self?.orbit.beginDrag(now: CACurrentMediaTime()) }
+        view.onDrag = { [weak self] yaw, pitch in self?.orbit.drag(yaw: yaw, pitch: pitch, now: CACurrentMediaTime()) }
+        view.onEnd = { [weak self] in self?.orbit.endDrag(now: CACurrentMediaTime()) }
+        view.onZoom = { [weak self] factor in self?.orbit.zoom(by: factor, now: CACurrentMediaTime()) }
+        view.onReset = { [weak self] in self?.orbit.reset(now: CACurrentMediaTime()) }
         view.wantsLayer = true
         layer.pixelFormat = .bgra8Unorm
         layer.isOpaque = false
@@ -98,10 +117,25 @@ public final class InkOverlayWindow {
         guard pendingDismissal == nil, let compositor, let drawable = layer.nextDrawable() else { return }
         do {
             let time = clock()
+            updateInteraction(compositor, time: time)
             try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
             presentedTime = time
             frameCount += 1
         } catch { lastError = "\(error)" }
+    }
+
+    /// Mouse events are taken only while the pointer is over the 3D card (or a drag that began there is still going); every
+    /// other point of the window stays click-through. Then the orbit state for this frame goes to the stage.
+    private func updateInteraction(_ compositor: InkLiveCompositor, time: Double) {
+        let now = CACurrentMediaTime()
+        let card = compositor.stageInteractionRect(at: time)
+        let mouse = NSEvent.mouseLocation
+        let local = CGPoint(x: mouse.x - window.frame.minX, y: mouse.y - window.frame.minY)
+        let over = OrbitHitTest.accepts(mouse: local, card: card, canvas: compositor.canvas, window: screenSize)
+        let wantsEvents = over || orbit.isDragging
+        if window.ignoresMouseEvents == wantsEvents { window.ignoresMouseEvents = !wantsEvents }
+        guard card != nil else { return }
+        compositor.setStageView(orbit.update(now: now, stageTime: compositor.stageClock(at: time)))
     }
 
     /// Show the window and start drawing; `clock` returns the current time on the scene's time axis.
@@ -132,6 +166,7 @@ public final class InkOverlayWindow {
     /// Freezes the current drawing and drives the peel or wipe in this same click-through window.
     public func dismiss(_ style: DismissStyle, completion: @escaping () -> Void) {
         dismissalCompletions.append(completion)
+        window.ignoresMouseEvents = true
         guard pendingDismissal == nil else { return }
         guard let compositor, window.isVisible, let time = presentedTime else { hide(); return }
         let token = UUID()
@@ -165,6 +200,8 @@ public final class InkOverlayWindow {
     public func hide() {
         link?.invalidate()
         link = nil
+        window.ignoresMouseEvents = true
+        orbit = OrbitControl()
         window.orderOut(nil)
         compositor = nil
         presentedTime = nil
