@@ -5,6 +5,10 @@ public enum CompanionActivity { case idle, listening, thinking, speaking }
 public enum CompanionColor: UInt32 {
     case amber = 0xE8A33A
     case blue = 0x2F6BFF
+    case electricBlue = 0x3380FF
+    case red = 0xFF4C4C
+    case yellow = 0xD4A017
+    case green = 0x26C281
 
     public static func choose(luminance: Double?, isTeal: Bool = false) -> Self {
         guard let luminance, luminance.isFinite else { return .blue }

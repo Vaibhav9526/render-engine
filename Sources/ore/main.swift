@@ -650,6 +650,7 @@ case "selftest":
     penCursorTests()
     snapTests()
     companionCursorTests()
+    namePillTests()
     cropPromptTests()
     modePromptTests()
     memoryTests()
@@ -713,6 +714,16 @@ case "cursor-frames":
         print("Wrote 18 companion cursor frames on dark and light backdrops.")
     } catch {
         print("Cursor preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "pill-frames":
+    guard arguments.count == 2 else { print("usage: ore pill-frames <directory>"); exit(2) }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try NamePillPreview.write(to: directory) }
+        print("Wrote five name pill frames and a four-color comparison on dark and light backdrops.")
+    } catch {
+        print("Name pill preview failed: \(error.localizedDescription)")
         exit(1)
     }
 case "pen-preview":
@@ -984,7 +995,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

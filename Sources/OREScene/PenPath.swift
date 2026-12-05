@@ -11,6 +11,7 @@ import Foundation
 /// - nil before the first mark, and for scenes whose marks carry no geometry (voice only).
 public struct PenPath {
     private struct Item {
+        let index: Int
         let start: Double
         let duration: Double
         let route: Polyline
@@ -49,7 +50,7 @@ public struct PenPath {
         let plan = (try? InkTimeline.plan(scene)) ?? []
         items = plan.compactMap { entry -> Item? in
             guard let route = Self.route(for: entry.mark, canvas: CGSize(width: scene.width, height: scene.height)) else { return nil }
-            return Item(start: entry.placement.start, duration: entry.placement.duration, route: route)
+            return Item(index: entry.placement.index, start: entry.placement.start, duration: entry.placement.duration, route: route)
         }.sorted { $0.start < $1.start }
     }
 
@@ -57,10 +58,23 @@ public struct PenPath {
     public var isEmpty: Bool { items.isEmpty }
     public var entry: CGPoint? { items.first?.route.first }
 
-    public func position(at time: Double) -> CGPoint? {
+    private func currentItem(at time: Double) -> Int? {
         guard time.isFinite, let firstItem = items.first, time >= firstItem.start else { return nil }
         var current = 0
         while current + 1 < items.count, items[current + 1].start <= time { current += 1 }
+        return current
+    }
+
+    /// The mark the pen is drawing or resting on. Between marks the pen is in transit.
+    public func stationaryMarkIndex(at time: Double) -> Int? {
+        guard let current = currentItem(at: time) else { return nil }
+        let item = items[current]
+        guard current == items.count - 1 || time < item.start + item.duration else { return nil }
+        return item.index
+    }
+
+    public func position(at time: Double) -> CGPoint? {
+        guard let current = currentItem(at: time) else { return nil }
         let item = items[current]
         let end = item.start + item.duration
         if time < end { return item.route.point(at: item.duration > 0 ? (time - item.start) / item.duration : 1) }

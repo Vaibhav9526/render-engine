@@ -17,6 +17,9 @@ public struct InkScene: Codable, Equatable {
 
     /// Canvas rectangles that hold real text on the screen (from OCR). Tags and name pills are placed so they do not cover them.
     public var busyRects: [CGRect]?
+    /// Optional style overrides for the live companion's guide marks and paper surfaces.
+    public var guideAccent: String?
+    public var guidePaperTint: String?
 
     public init(width: Int, height: Int, beats: [Beat], lineDurations: [Double]? = nil,
                 stage: StageScene? = nil, stageStart: Double? = nil, stageRect: CGRect? = nil,

@@ -1,4 +1,5 @@
 import AppKit
+import ORECursor
 import OREVoice
 import SwiftUI
 
@@ -12,16 +13,28 @@ final class SettingsModel: ObservableObject {
     private var savedVoiceID = ElevenLabsConfig.defaultVoiceID
     @Published private(set) var hasSaved = false
     @Published private(set) var message = ""
+    @Published private(set) var cursorColor: CursorColorChoice
+    var onCursorColorChange: ((CursorColorChoice) -> Void)?
+    private let cursorDefaults: UserDefaults
 
     let dictionary: DictationDictionary
     @Published private(set) var words: [DictionaryEntry] = []
     @Published var heardDraft = ""
     @Published var wordDraft = ""
 
-    init(cache: CredentialCache, dictionary: DictationDictionary = .shared) {
+    init(cache: CredentialCache, dictionary: DictationDictionary = .shared, cursorDefaults: UserDefaults = .standard) {
         self.cache = cache
         self.dictionary = dictionary
+        self.cursorDefaults = cursorDefaults
+        cursorColor = CursorColorChoice.load(from: cursorDefaults)
         words = dictionary.list()
+    }
+
+    func selectCursorColor(_ choice: CursorColorChoice) {
+        guard choice != cursorColor else { return }
+        choice.save(to: cursorDefaults)
+        cursorColor = choice
+        onCursorColorChange?(choice)
     }
 
     var canAddWord: Bool { !wordDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -159,6 +172,7 @@ struct SettingsView: View {
             .padding(12)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            CursorColorSettings(selection: model.cursorColor, select: model.selectCursorColor)
             dictionarySection
             Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)
                 .font(.system(size: 12)).foregroundStyle(.secondary)
