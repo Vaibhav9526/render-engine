@@ -52,10 +52,10 @@ private func gooeyTests() {
     let mirrored = rest.allSatisfy { p in rest.contains { abs($0.x - p.x) < 1e-6 && abs(($0.y - center.y) + (p.y - center.y)) < 1e-6 } }
     check("gooey: every point has a mirror image across the travel axis", mirrored)
 
-    let speeds: [CGFloat] = [0, 100, 250, 450, 700, 900, 1500, 5000]
+    let speeds: [CGFloat] = [0, 100, 250, 450, 700, 1000, 1500, 5000]
     let lengths = speeds.map { box(GooeyBody.outline(center: center, angle: 0, speed: $0, merge: 0)).width }
-    check("gooey: stretch grows with speed", lengths.prefix(6).adjacentPairs.allSatisfy { $0 < $1 } && lengths[5] > lengths[0] + 6)
-    check("gooey: stretch is capped", abs(lengths[5] - lengths[7]) < 1e-9 && abs(lengths[6] - lengths[7]) < 1e-9
+    check("gooey: stretch grows with speed", lengths.prefix(6).adjacentPairs.allSatisfy { $0 < $1 } && lengths[5] > lengths[0] + 4)
+    check("gooey: stretch is capped", abs(lengths[6] - lengths[7]) < 1e-9
           && lengths[7] < 2 * GooeyBody.restRadius + GooeyBody.maxSeparation + 2)
     func waist(_ speed: CGFloat) -> CGFloat {
         let local = GooeyBody.outline(center: .zero, angle: 0, speed: speed, merge: 0)
@@ -63,7 +63,7 @@ private func gooeyTests() {
         let widest = local.map { abs($0.y) }.max() ?? 0
         return mid / max(widest, 1e-6)
     }
-    check("gooey: fast flight pinches the middle, rest does not", waist(900) < 0.85 && waist(0) > 0.99)
+    check("gooey: fast flight pinches the middle, rest does not", waist(1100) < 0.9 && waist(0) > 0.99)
 
     let triangle = PenCursorStyle.triangle(center: center, size: PenCursorStyle.size)
     check("gooey: merge 1 is exactly the triangle", GooeyBody.outline(center: center, angle: 2.1, speed: 800, merge: 1) == triangle)

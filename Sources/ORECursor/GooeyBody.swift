@@ -16,20 +16,19 @@ public enum GooeyBody {
     /// Radius of the single circle at rest (the triangle of size 16 has the same area as a circle of radius 6).
     public static let restRadius: CGFloat = 6
     /// Speed (points per second) at which the stretch reaches its cap.
-    public static let capSpeed: CGFloat = 900
-    /// Largest distance between the two circle centres.
-    public static let maxSeparation: CGFloat = 11
+    public static let capSpeed: CGFloat = 1100
+    /// Largest distance between the two circle centres (the pinch comes from this: the neck is where the circles overlap).
+    public static let maxSeparation: CGFloat = 10
     /// How much the trailing circle shrinks at the cap (0.3 means to 70 percent).
     public static let tailShrink: CGFloat = 0.3
-    /// Neck fill of the smooth union: bigger is fatter. Falls to `neckFillFast` at the cap, which is the pinch.
-    public static let neckFillRest: CGFloat = 4.0
-    public static let neckFillFast: CGFloat = 0.9
+    /// The iso-level of the metaball field r1^2/d1^2 + r2^2/d2^2 = 2; 2 makes a single circle exact at rest.
+    static let isoLevel: CGFloat = 2
     /// Seconds over which the triangle becomes the blob at take-off and the blob becomes the triangle at landing.
     public static let takeoffMorph: TimeInterval = 0.10
     public static let landingMorph: TimeInterval = 0.18
 
     /// Points per outline: top profile, then bottom profile (see `outline`).
-    public static let samples = 24
+    public static let samples = 48
     public static var pointCount: Int { 2 * samples }
 
     /// 0...1 stretch for a speed, smooth and capped. 0 at rest, exactly 1 at `capSpeed` and above.
@@ -41,39 +40,42 @@ public enum GooeyBody {
 
     /// The shape at one moment, in the local frame of the body (x along travel, y to the side).
     struct Local {
-        let tail: CGFloat, head: CGFloat   // centre distances from the origin along x
+        let tail: CGFloat, head: CGFloat   // centre positions along x
         let rTail: CGFloat, rHead: CGFloat
-        let fill: CGFloat
-    }
-
-    /// Neck fill: none at rest (an exact circle), full once the circles part, thinning again towards the cap (the pinch).
-    static func neckFill(_ s: CGFloat) -> CGFloat {
-        let rise = min(max(s / 0.35, 0), 1)
-        let blend = rise * rise * (3 - 2 * rise)
-        let fall = neckFillFast / neckFillRest
-        return neckFillRest * blend * (1 - (1 - fall) * s)
     }
 
     static func local(stretch s: CGFloat) -> Local {
         let separation = maxSeparation * s
         let r = restRadius
-        return Local(tail: -separation / 2, head: separation / 2,
-                     rTail: r * (1 - tailShrink * s), rHead: r * (1 + 0.04 * s),
-                     fill: neckFill(s))
+        return Local(tail: -separation / 2, head: separation / 2, rTail: r * (1 - tailShrink * s * s), rHead: r * (1 + 0.04 * s))
     }
 
-    /// Half-width of the joined shape at x: a polynomial smooth union of the two circle profiles.
+    /// Half-width of the joined shape at x, from the metaball field of the two circles: sum of r^2 / distance^2 equals the
+    /// iso-level. Solving for y^2 is a quadratic, so the neck is exactly smooth (no corners) and the shape is the union of two
+    /// circles with a gooey bridge. 0 where the shape does not reach.
     static func halfWidth(_ x: CGFloat, _ l: Local) -> CGFloat {
-        func profile(_ c: CGFloat, _ r: CGFloat) -> CGFloat {
-            let d = x - c
-            return abs(d) >= r ? 0 : (r * r - d * d).squareRoot()
+        let t = isoLevel
+        let d1 = (x - l.tail) * (x - l.tail), d2 = (x - l.head) * (x - l.head)
+        let q1 = l.rTail * l.rTail, q2 = l.rHead * l.rHead
+        let b = t * (d1 + d2) - q1 - q2
+        let c = t * d1 * d2 - q1 * d2 - q2 * d1
+        let disc = b * b - 4 * t * c
+        guard disc >= 0 else { return 0 }
+        let w = (-b + disc.squareRoot()) / (2 * t)
+        return w > 0 ? w.squareRoot() : 0
+    }
+
+    /// Where the shape ends along x: bisection outwards from each circle centre.
+    static func extent(_ l: Local) -> (min: CGFloat, max: CGFloat) {
+        func edge(from inside: CGFloat, toward direction: CGFloat, radius: CGFloat) -> CGFloat {
+            var good = inside, bad = inside + direction * radius * 2.5
+            for _ in 0..<40 {
+                let mid = (good + bad) / 2
+                if halfWidth(mid, l) > 0 { good = mid } else { bad = mid }
+            }
+            return good
         }
-        let a = profile(l.tail, l.rTail), b = profile(l.head, l.rHead)
-        let k = max(l.fill, 1e-6)
-        let bridge = max(k - abs(a - b), 0)
-        // the bridge fades out where either circle ends, so the nose and the tail stay round
-        let weight = min(1, min(a, b) / k)
-        return max(a, b) + weight * bridge * bridge / (4 * k)
+        return (edge(from: l.tail, toward: -1, radius: l.rTail), edge(from: l.head, toward: 1, radius: l.rHead))
     }
 
     /// The blob outline for a travel angle (radians, in the flipped drawing space) and stretch 0...1, around `center`.
@@ -82,7 +84,7 @@ public enum GooeyBody {
     public static func blob(center: CGPoint, angle: CGFloat, stretch s: CGFloat) -> [CGPoint] {
         let s = min(max(s.isFinite ? s : 0, 0), 1)
         let l = local(stretch: s)
-        let xMin = l.tail - l.rTail, xMax = l.head + l.rHead
+        let (xMin, xMax) = extent(l)
         let c = cos(angle.isFinite ? angle : 0), sn = sin(angle.isFinite ? angle : 0)
         func place(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: center.x + x * c - y * sn, y: center.y + x * sn + y * c)
@@ -90,26 +92,29 @@ public enum GooeyBody {
         // cosine spacing: dense at the round ends where the width changes fastest
         func xAt(_ k: Int) -> CGFloat { xMax - (xMax - xMin) * (1 - cos(CGFloat.pi * CGFloat(k) / CGFloat(samples))) / 2 }
         var points: [CGPoint] = []
-        for k in 0..<samples { points.append(place(xAt(k), halfWidth(xAt(k), l))) }
+        points.append(place(xMax, 0))
+        for k in 1..<samples { points.append(place(xAt(k), halfWidth(xAt(k), l))) }
         points.append(place(xMin, 0))
         for k in stride(from: samples - 1, to: 0, by: -1) { points.append(place(xAt(k), -halfWidth(xAt(k), l))) }
         // The two profiles end at the nose, the tail and back; the loop closes onto the first point.
         return points
     }
 
-    /// The triangle sampled to `pointCount` points that includes its three vertices, in the same loop order as `blob`
-    /// (tip, then down to the lower base corner, then up to the upper one, then back to the tip).
+    /// The triangle sampled to `pointCount` points that include its three vertices and the middle of its base, in the same
+    /// loop order as `blob` (tip, down to the lower base corner, to the base middle = the blob's tail, up to the upper corner,
+    /// back to the tip). The blob's two halves then map onto the two sides of the triangle.
     public static func sampledTriangle(center: CGPoint, size: CGFloat = PenCursorStyle.size) -> [CGPoint] {
         let v = PenCursorStyle.triangle(center: center, size: size)   // upper base, lower base, tip
         let tip = v[2], lower = v[1], upper = v[0]
-        let n = pointCount / 3
-        func edge(_ a: CGPoint, _ b: CGPoint) -> [CGPoint] {
+        let middle = CGPoint(x: (lower.x + upper.x) / 2, y: (lower.y + upper.y) / 2)
+        let side = pointCount / 3, half = pointCount / 6
+        func edge(_ a: CGPoint, _ b: CGPoint, _ n: Int) -> [CGPoint] {
             (0..<n).map { i in
                 let f = CGFloat(i) / CGFloat(n)
                 return CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
             }
         }
-        return edge(tip, lower) + edge(lower, upper) + edge(upper, tip)
+        return edge(tip, lower, side) + edge(lower, middle, half) + edge(middle, upper, half) + edge(upper, tip, side)
     }
 
     /// The body at one moment of a flight.
