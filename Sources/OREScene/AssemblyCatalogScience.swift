@@ -77,7 +77,8 @@ extension AssemblyCatalog {
         Entry(info: AssemblyInfo(
             name: "volcano",
             summary: "A cutaway volcano: layers of ash and lava, the central conduit rising from a glowing magma chamber to the crater, with lava flows and an ash plume; the cut faces the viewer when the camera orbit is 0.",
-            parameters: ["eruption (1 shows lava flows and the ash plume, 0 a quiet volcano; default 1)"],
+            parameters: ["eruption (1 shows lava flows and the ash plume, 0 a quiet volcano; default 1)",
+                         "water_table (1 exposes groundwater and builds from the magma chamber up; default 0)"],
             partNames: ["magma_chamber", "conduit", "crater", "ash_layer_1", "lava_layer_1", "volcanic_rock", "topsoil", "bedrock", "lava_flow_1", "ash_plume_1"]),
               build: volcano),
         Entry(info: AssemblyInfo(
@@ -400,6 +401,7 @@ private func simpleCircuit(_ p: [String: Double]) -> [StagePartMotion] {
 private func volcano(_ p: [String: Double]) -> [StagePartMotion] {
     var b = Builder()
     let eruption = param(p, "eruption", 1, 0...1) >= 0.5
+    let waterTable = param(p, "water_table", 0, 0...1) >= 0.5
     let R = 2.1, G = 2.5, baseY = -0.6, lipR = 0.5, lipY = 1.4, cr = 0.17, floorY = 1.16
     let wedge: [String: Any] = ["cut": 120, "cutAt": 57, "seg": 72]
     func add(_ kind: String, _ name: String, _ fields: [String: Any]) { b.add(kind, name, fields.merging(wedge) { a, _ in a }) }
@@ -428,8 +430,43 @@ private func volcano(_ p: [String: Double]) -> [StagePartMotion] {
     var bedrock: [[Double]] = [[cr, baseY - 0.14], [G, baseY - 0.14], [G, -1.9], [0, -1.9], [0, cy - bb]]
     for i in 1...24 { let phi = phiTop * Double(i) / 24; bedrock.append([a * sin(phi), cy - bb * cos(phi)]) }
     bedrock.append([cr, baseY - 0.14]);
-    add("lathe", "bedrock", ["profile": bedrock, "mat": "matte", "color": "#8a6e50"])
+    if waterTable {
+        // Slice the closed bedrock profile horizontally, preserving the opening around the chamber.
+        func clipped(_ profile: [[Double]], at height: Double, keepingAbove: Bool) -> [[Double]] {
+            guard let last = profile.last else { return [] }
+            var prior = last
+            var result: [[Double]] = []
+            for point in profile {
+                let inside = keepingAbove ? point[1] >= height : point[1] <= height
+                let priorInside = keepingAbove ? prior[1] >= height : prior[1] <= height
+                if inside != priorInside {
+                    let u = (height - prior[1]) / (point[1] - prior[1])
+                    result.append([prior[0] + (point[0] - prior[0]) * u, height])
+                }
+                if inside { result.append(point) }
+                prior = point
+            }
+            return result
+        }
+        let profile = Array(bedrock.dropLast())
+        let lower = -1.13, upper = -0.91
+        let strata = [
+            ("bedrock", clipped(profile, at: lower, keepingAbove: false), "matte", "#8a6e50"),
+            ("water_table", clipped(clipped(profile, at: lower, keepingAbove: true), at: upper, keepingAbove: false), "bulb_light", "#0e88df"),
+            ("upper_bedrock", clipped(profile, at: upper, keepingAbove: true), "matte", "#8a6e50")
+        ]
+        for (name, slice, material, color) in strata {
+            if let first = slice.first {
+                add("lathe", name, ["profile": slice + [first], "mat": material, "color": color])
+            }
+        }
+    } else {
+        add("lathe", "bedrock", ["profile": bedrock, "mat": "matte", "color": "#8a6e50"])
+    }
     add("sphere", "magma_chamber", ["pos": v(0, cy, 0), "r": 1.0, "stretch": v(0.985 * a, 0.985 * bb, 0.985 * a), "mat": "glow:orange"])
+    if waterTable, let chamber = b.parts.popLast() {
+        b.parts.insert(chamber, at: 0)
+    }
     add("cyl", "conduit", ["pos": v(0, 0.175, 0), "r": cr * 0.985, "h": 2.03, "mat": "glow:orange"])
     add("tube", "crater", ["pos": v(0, lipY - 0.02, 0), "r": 0.58, "inner": 0.46, "h": 0.05, "mat": "matte", "color": "#4a4540"])
     if eruption {

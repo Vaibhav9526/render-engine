@@ -221,8 +221,10 @@ public enum StageBuilder {
                 scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
                 let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) ? Float($0) : nil }
                 let hasHost = hostID != nil
-                scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: hasHost ? nil : true,
+                let fitModel = mark.camera?.fitModel == true
+                scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: fitModel || !hasHost ? true : nil,
                                          title: mark.text, parts: parts)
+                scene.stage?.fitModel = fitModel ? true : nil
                 let found = emitters(from: mark, keys: keys)
                 scene.stage?.emitters = found.isEmpty ? nil : found
                 scene.stageStart = start
