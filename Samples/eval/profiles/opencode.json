@@ -1,8 +1,7 @@
 {
-  "provider": "opencode",
-  "effort": null,
+  "exemplarCount": 0,
+  "learned": [],
   "notes": [],
-  "exemplarCount": 2,
-  "repair": "lenient",
-  "learned": []
+  "provider": "opencode",
+  "repair": "lenient"
 }

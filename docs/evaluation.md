@@ -106,3 +106,28 @@ it. Scale: 0 blank, 3 recognisable but crude, 5 textbook illustration.
 - Metrics on the `fake` provider prove the metrics, not any model. Nothing here has been run against a real provider by the author.
 - Latency and real audio durations exist only with real providers and `--voice`.
 - 99 percent on this suite is 99 percent of these checklists on these ten objects, not "any object".
+
+## First real results (2026-12-05)
+
+Ten held-out objects, one run each, no voice. Mean score and checklist pass rate (items passed over items checked). Scores are
+over the objects that finished; timeouts and quota errors are not counted, so compare with care: one run per object is noisy.
+
+| Provider | Setup | Scored | Mean | Checklist |
+|---|---|---|---|---|
+| gemini-4-hydrogen | profile (2 examples), first 10 runs | 10 | 84.2 | 77% |
+| codex | no profile | 9 of 10 | 90.6 | 84.5% |
+| codex | 2 example answers + 6 learned rules | 10 | 74.1 | 66.1% |
+| codex | 6 learned rules only | 10 | 86.7 (90.7 without the crossbow) | 77.7% |
+| opencode / deepseek-v4.1-flash-free | no profile | 8 of 10 | 90.5 | 85.9% |
+| opencode / deepseek-v4.1-flash-free | 2 example answers | 7 of 10 | 88.9 | 82.7% |
+
+What this says, and what it does not:
+
+- The two gold example answers made Codex clearly worse (three mechanical objects collapsed to 0 to 6 parts) and did not help
+  opencode, so `exemplarCount` is now 0 for every provider. Learned rules did not move the score either (the same mean on the nine
+  objects that finished in both runs), so the shipped profiles carry no rules. `--learn` and the exemplar store remain, to be
+  re-tested with more runs per object.
+- Nothing is near the 99 percent target. Checklist pass rates sit between 77 and 86 percent.
+- The crossbow is hard for Codex (50 in both profile runs, a timeout in the baseline).
+- Gemini could not be tuned further: the free tier allows 20 requests per model per day and the quota was used up.
+- Visual realism is not part of these numbers.
