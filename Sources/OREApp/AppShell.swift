@@ -100,6 +100,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var screenText: Task<[ScreenTextBox], Never>?
     private var answer: Task<Void, Never>?
     private var playback: ReplyPlayback?
+    private var geminiLiveSession: GeminiLiveSession?
+    private var geminiLiveKey: String?
+    private var geminiLiveCanvas: CGSize?
+    private var geminiLiveReply: GeminiLiveReply?
+    private var geminiLiveSentBytes = 0
     private var turnID = UUID()
     private let pills = NextStepPills()
     private var suggestions: [String] = []
@@ -162,13 +167,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             self.updateNotch(level: level)
         }
         refreshPermissions()
-        if !permissionState.canContinue { openOnboarding() }
+        if !canTalk { openOnboarding() }
         warmUpModel()
-        if let config = CredentialCache.shared.config() { filler.prepare(config: config) }
+        if !settings.geminiLiveEnabled, let config = CredentialCache.shared.config() { filler.prepare(config: config) }
     }
 
     /// Starts the model connection now, so the first question does not pay for process start and handshake.
     private func warmUpModel() {
+        guard !settings.geminiLiveEnabled else { return }
         let canvas = LiveInk.fit((screen ?? NSScreen.main ?? NSScreen.screens[0]).frame.size)
         Task { [agent] in try? await agent.warmUp(canvas: canvas) }
     }
@@ -178,10 +184,15 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         cancelTurn()
         cancelQuestionCapture()
+        closeGeminiLive()
     }
 
     /// Clears the assistant's memory of earlier calls (it is kept on disk so follow-ups work across restarts).
-    @objc private func forgetConversation() { agent.memory.clear() }
+    @objc private func forgetConversation() {
+        if geminiLiveReply != nil { dismissResponse() }
+        closeGeminiLive()
+        agent.memory.clear()
+    }
 
     @objc private func openSettings() {
         settings.open()
@@ -210,10 +221,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }, openSettings: { permission in permission.openSettings() }, refresh: { [weak self] in
             self?.refreshPermissions()
         }, proceed: { [weak self] in
-            guard let self, self.permissionState.canContinue else { return }
+            guard let self, self.canTalk else { return }
             self.onboardingWindow.hide()
-            if CredentialCache.shared.config() == nil { self.openSettings() }
-        }, animated: true)
+            if self.settings.geminiLiveEnabled ? GeminiKey.resolve() == nil : CredentialCache.shared.config() == nil { self.openSettings() }
+        }, animated: true, requiresScreenRecording: !settings.geminiLiveEnabled)
         .id(onboardingPresentation)
     }
 
@@ -223,9 +234,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func beginListening(shortcut: Bool) {
-        guard activity != .listening else { return }
+        guard activity != .listening, activity != .dictating else { return }
         refreshPermissions()
-        guard permissionState.canContinue else { openOnboarding(); return }
+        guard canTalk else { openOnboarding(); return }
+        if settings.geminiLiveEnabled {
+            beginGeminiLive(shortcut: shortcut)
+            return
+        }
+        closeGeminiLive()
         guard CredentialCache.shared.config() != nil else { openSettings(); return }
         clearDrawing(.rub)   // a new question wipes the previous drawing, like rubbing the board
         cancelTurn()
@@ -256,6 +272,26 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func endListening() {
         guard activity == .listening else { return }
         holdingShortcut = false
+        if let geminiLiveReply {
+            let pcm = liveMic.stop()
+            liveMic.onChunk = nil
+            liveMic.onLevel = nil
+            caption.hide()
+            if pcm.count < QuestionTranscription.minimumPCMBytes {
+                cancelTurn()
+                changeActivity(.idle)
+                return
+            }
+            sounds.play(.listenEnd)
+            changeActivity(.thinking)
+            // Key-up may reach the main queue before callbacks for the last captured samples.
+            if pcm.count > geminiLiveSentBytes {
+                geminiLiveSession?.appendMicrophone(Data(pcm.dropFirst(geminiLiveSentBytes)))
+            }
+            guard self.geminiLiveReply === geminiLiveReply else { return }
+            geminiLiveSession?.endAudio()
+            return
+        }
         let microphoneAudio: QuestionInput?
         do { microphoneAudio = try finishQuestionCapture() }
         catch { showNotice("The recording could not be read."); return }
@@ -277,6 +313,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Asks a question that is already text (a tapped next-step pill) as if it had been spoken: no microphone, no transcription.
     private func ask(_ question: String) {
+        if settings.geminiLiveEnabled {
+            beginGeminiLive(shortcut: false, question: question)
+            return
+        }
+        closeGeminiLive()
         guard let config = CredentialCache.shared.config() else { openSettings(); return }
         clearDrawing(.rub)
         cancelTurn()
@@ -371,6 +412,97 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: Gemini Live
+
+    private var canTalk: Bool {
+        settings.geminiLiveEnabled ? permissionState.microphone : permissionState.canContinue
+    }
+
+    private func beginGeminiLive(shortcut: Bool, question: String? = nil) {
+        guard let key = GeminiKey.resolve() else { openSettings(); return }
+        clearDrawing(.rub)
+        cancelTurn()
+        caption.hide()
+        guard let display = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        screen = display
+        let ink = LiveInk(screen: display, companion: companion)
+        self.ink = ink
+        let memory = agent.memory
+        if geminiLiveKey != key || geminiLiveCanvas != ink.canvas {
+            closeGeminiLive()
+            let canvas = ink.canvas
+            geminiLiveSession = GeminiLiveSession(apiKey: key) {
+                GeminiLiveReply.instructions(canvas: canvas, history: memory.promptBlock())
+            }
+            geminiLiveKey = key
+            geminiLiveCanvas = canvas
+        }
+        guard let session = geminiLiveSession else { return }
+        let reply = GeminiLiveReply(ink: ink, memory: memory, typedQuestion: question)
+        geminiLiveReply = reply
+        geminiLiveSentBytes = 0
+        reply.onListeningCaption = { [weak self] text in
+            guard let self, self.activity == .listening || self.activity == .thinking else { return }
+            self.updateCaption(text, word: nil)
+        }
+        reply.onSpeaking = { [weak self] in
+            self?.caption.hide()
+            self?.changeActivity(.speaking)
+        }
+        reply.onCaption = { [weak self] in self?.updateCaption($0, word: nil) }
+        reply.onLevel = { [weak self] level in
+            if self?.activity == .speaking { self?.updateNotch(level: level) }
+        }
+        reply.onFinish = { [weak self, weak reply] in
+            guard let self else { return }
+            self.geminiLiveReply = nil
+            self.suggestions = reply?.suggestions ?? []
+            self.caption.hide()
+            self.changeActivity(.idle)
+            self.sounds.play(.done)
+            self.showPills()
+        }
+        reply.onInterruption = { [weak self] in self?.dismissResponse() }
+        reply.onFailure = { [weak self] in self?.showNotice($0.localizedDescription) }
+        session.onEvent = { [weak reply] in reply?.receive($0) }
+        session.onDraw = { [weak reply] in reply?.accept($0, jsonl: $1, at: $2) ?? false }
+
+        if let question {
+            changeActivity(.thinking)
+            session.sendText(question)
+            return
+        }
+        liveMic.onChunk = { [weak self, weak session, weak reply] pcm in
+            DispatchQueue.main.async {
+                guard let self, let reply, self.geminiLiveReply === reply, self.activity == .listening else { return }
+                self.geminiLiveSentBytes += pcm.count
+                session?.appendMicrophone(pcm)
+            }
+        }
+        liveMic.onLevel = { [weak self, weak reply] level in
+            DispatchQueue.main.async {
+                guard let reply, self?.geminiLiveReply === reply, self?.activity == .listening else { return }
+                self?.updateNotch(level: level)
+            }
+        }
+        do {
+            try liveMic.start()
+            holdingShortcut = shortcut
+            changeActivity(.listening)
+            sounds.play(.listenStart)
+            session.beginAudio()
+        } catch {
+            showNotice("The microphone could not start.")
+        }
+    }
+
+    private func closeGeminiLive() {
+        geminiLiveSession?.close()
+        geminiLiveSession = nil
+        geminiLiveKey = nil
+        geminiLiveCanvas = nil
+    }
+
     // MARK: Question capture (streaming, with the recorder as fallback)
 
     /// Streams the held question through the realtime transcriber; if the live microphone cannot start, records a WAV instead.
@@ -405,6 +537,16 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func cancelTurn() {
+        if geminiLiveReply != nil {
+            geminiLiveReply = nil
+            liveMic.stop()
+            liveMic.onChunk = nil
+            liveMic.onLevel = nil
+            holdingShortcut = false
+            geminiLiveSession?.onEvent = nil
+            geminiLiveSession?.onDraw = nil
+            geminiLiveSession?.interrupt()
+        }
         turnID = UUID()
         suggestions = []
         pills.hide()

@@ -164,11 +164,12 @@ struct OnboardingView: View {
     let refresh: () -> Void
     let proceed: () -> Void
     var animated = false
+    var requiresScreenRecording = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             Text("Welcome to ORE").font(.system(size: 26, weight: .medium)).tracking(-0.78)
-            Text("Set up screen and voice access to ask a question.")
+            Text(requiresScreenRecording ? "Set up screen and voice access to ask a question." : "Allow microphone access to ask a question.")
                 .font(.system(size: 14)).foregroundStyle(.secondary)
             ForEach(Array(AppPermission.allCases.enumerated()), id: \.element) { index, permission in
                 if animated {
@@ -181,7 +182,8 @@ struct OnboardingView: View {
                 Button("Refresh", action: refresh)
                 Spacer()
                 Button("Continue", action: proceed)
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(!permissions.canContinue)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(requiresScreenRecording ? !permissions.canContinue : !permissions.microphone)
             }
         }
         .padding(22)

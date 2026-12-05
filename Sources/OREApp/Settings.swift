@@ -28,10 +28,24 @@ final class SettingsModel: ObservableObject {
         self.dictionary = dictionary
         self.cursorDefaults = cursorDefaults
         cursorColor = CursorColorChoice.load(from: cursorDefaults)
+        useGeminiLive = cursorDefaults.bool(forKey: Self.geminiLiveDefaultsKey)
         words = dictionary.list()
     }
 
-    // MARK: Gemini (used when ORE_PROVIDER=gemini)
+    // MARK: Gemini
+
+    private static let geminiLiveDefaultsKey = "ore.voice.geminiLive"
+    @Published var useGeminiLive: Bool {
+        didSet { cursorDefaults.set(useGeminiLive, forKey: Self.geminiLiveDefaultsKey) }
+    }
+    var geminiLiveOverride: Bool? {
+        switch ProcessInfo.processInfo.environment["ORE_VOICE"] {
+        case "gemini-live": return true
+        case "elevenlabs": return false
+        default: return nil
+        }
+    }
+    var geminiLiveEnabled: Bool { geminiLiveOverride ?? useGeminiLive }
 
     @Published var geminiDraft = ""
     @Published private(set) var geminiSaved = false
@@ -50,7 +64,7 @@ final class SettingsModel: ObservableObject {
         if GeminiKey.clean(ProcessInfo.processInfo.environment[GeminiKey.environmentName]) != nil {
             geminiMessage = "Using GEMINI_API_KEY from your environment."
         } else {
-            geminiMessage = geminiSaved ? "Gemini key saved in the macOS Keychain." : "Optional: paste a Gemini key to use ORE_PROVIDER=gemini."
+            geminiMessage = geminiSaved ? "Gemini key saved in the macOS Keychain." : "Paste a Gemini API key to use Gemini voice or the Gemini model provider."
         }
     }
 
@@ -313,6 +327,9 @@ struct SettingsView: View {
             Toggle("Send screenshots to Gemini", isOn: $model.sendScreenshots)
             Text("Off by default. ORE cannot tell if your key is on the free tier, and Google may use free-tier prompts, screenshots included, to improve its products. Turn this on only with a paid key.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Use Gemini Live voice (experimental)",
+                   isOn: Binding(get: { model.geminiLiveEnabled }, set: { model.useGeminiLive = $0 }))
+                .disabled(model.geminiLiveOverride != nil)
             Text(model.geminiMessage).font(.system(size: 12)).foregroundStyle(.secondary)
         }
         .padding(12)
