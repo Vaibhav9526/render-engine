@@ -14,6 +14,8 @@ public struct StageScene: Codable, Equatable {
     public var elevation: Float?
     /// A model-authored sheet uses the rect as a placement hint and fits the mesh to the canvas.
     public var fitSheet: Bool?
+    /// Derive the camera fit from the mesh and its motion. Emitters still extend the depth range.
+    public var fitModel: Bool?
     public var title: String?
     public var parts: [StagePart]
     /// Particle emitters (sparks, smoke, spray). At most `StageEmitter.maxPerStage`.
@@ -200,6 +202,8 @@ public struct StageEmitter: Codable, Equatable {
     /// Stage seconds at which the emitter starts.
     public var start: Double?
     public var seed: Int?
+    /// If set, spawn a short burst every period (seconds) instead of a continuous spray.
+    public var period: Double?
 
     public init(pos: [Double], life: Double, rate: Double) { self.pos = pos; self.life = life; self.rate = rate }
 
@@ -222,6 +226,7 @@ public struct StageEmitter: Codable, Equatable {
             return "emitter color is two rrggbb hex values"
         }
         if let start, !(0...3600).contains(start) { return "emitter start out of range" }
+        if let period, !(life...60).contains(period) { return "emitter period must be between life and 60 seconds" }
         return nil
     }
 

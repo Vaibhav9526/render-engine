@@ -62,7 +62,7 @@ func orbitFrames(into directory: String, beats: String) throws {
     var wall = 1000.0
     var crops: [CGImage] = []
     var worstJump: Float = 0, overlaps = 0, samples = 0
-    var previous: [String: CGRect] = [:]
+    var previous: [Int: LabelDebug] = [:]
     // Warm up the labels at the authored view.
     for _ in 0..<45 { renderer.setStageView(control.update(now: wall, stageTime: renderer.stageClock(at: scene0))); _ = renderer.labelDebug(at: scene0); scene0 += 1.0 / 30; wall += 1.0 / 30 }
     var currentYaw: Float = 0, currentPitch: Float = 0
@@ -80,15 +80,15 @@ func orbitFrames(into directory: String, beats: String) throws {
             control.drag(yaw: yaw - lastYaw, pitch: pitch - lastPitch, now: wall)
             lastYaw = yaw; lastPitch = pitch
             renderer.setStageView(control.update(now: wall, stageTime: renderer.stageClock(at: scene0)))
-            for label in renderer.labelDebug(at: scene0) where label.alpha > 0.3 {
-                let key = "\(label.part)"
-                if let before = previous[key] {
-                    let jump = Float(hypot(label.rect.midX - before.midX, label.rect.midY - before.midY))
-                    worstJump = max(worstJump, jump)
-                }
-                previous[key] = label.rect
+            let labels = renderer.labelDebug(at: scene0)
+            for label in labels where label.alpha > 0.3 && !label.occluded {
+                guard let before = previous[label.part], before.alpha > 0.3, label.alpha + 0.0001 >= before.alpha else { continue }
+                let jump = max(hypot(label.rect.midX - before.rect.midX, label.rect.midY - before.rect.midY),
+                               hypot(label.anchor.x - before.anchor.x, label.anchor.y - before.anchor.y))
+                worstJump = max(worstJump, Float(jump))
             }
-            let visible = renderer.labelDebug(at: scene0).filter { $0.alpha > 0.3 }.map(\.rect)
+            previous = Dictionary(labels.map { ($0.part, $0) }, uniquingKeysWith: { _, latest in latest })
+            let visible = labels.filter { $0.alpha > 0.3 }.map(\.rect)
             for i in visible.indices { for j in visible.indices where j > i && visible[i].intersects(visible[j]) { overlaps += 1 } }
             samples += 1
         }
@@ -97,7 +97,7 @@ func orbitFrames(into directory: String, beats: String) throws {
         for _ in 0..<12 {
             wall += 1.0 / 30; scene0 += 1.0 / 30
             renderer.setStageView(control.update(now: wall, stageTime: renderer.stageClock(at: scene0)))
-            _ = renderer.labelDebug(at: scene0)
+            previous = Dictionary(renderer.labelDebug(at: scene0).map { ($0.part, $0) }, uniquingKeysWith: { _, latest in latest })
         }
         guard let frame = FrameKit.image(try renderer.png(at: scene0, background: "#e9edf3")),
               let piece = FrameKit.crop(frame, sheet, zoom: 1) else { continue }
@@ -114,15 +114,15 @@ func orbitFrames(into directory: String, beats: String) throws {
 func liveFrames(beats: String, into directory: String, first: Double, last: Double) throws {
     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     let scene = try FrameKit.scene(beatsFile: beats)
-    let sheet = scene.stageRect ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     let renderer = try InkRenderer(scene: scene)
+    let sheet = renderer.stageInteractionRect(at: .greatestFiniteMagnitude) ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     var crops: [CGImage] = []
     var t = max(0, first - 0.5)
     for k in 0..<8 {
         let time = first + (last - first) * Double(k) / 7
         while t < time { _ = renderer.labelDebug(at: t); t += 1.0 / 30 }
         guard let frame = FrameKit.image(try renderer.png(at: time, background: "#e9edf3")),
-              let piece = FrameKit.crop(frame, sheet.insetBy(dx: sheet.width * 0.2, dy: 0), zoom: 1) else { continue }
+              let piece = FrameKit.crop(frame, sheet, zoom: 1) else { continue }
         crops.append(piece)
         try FrameKit.write(piece, "\(directory)/frame-\(k).png")
     }

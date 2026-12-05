@@ -14,8 +14,11 @@ extension InkRenderer {
         let rect = stageRect ?? CGRect(x: 0, y: 0, width: Double(canvas.x), height: Double(canvas.y))
         let size = rect.size
         let elapsed = stageElapsed(at: time)
-        let anchors = stageRenderer.labelProjection(at: elapsed, canvas: size).mapValues {
-            LabelAnchor(point: CGPoint(x: rect.minX + $0.point.x, y: rect.minY + $0.point.y), occluded: $0.occluded)
+        let anchors = labelLayouts.projectAnchors(at: time) { previous in
+            stageRenderer.labelProjection(at: elapsed, canvas: size, previous: previous).mapValues {
+                LabelAnchor(point: CGPoint(x: rect.minX + $0.point.x, y: rect.minY + $0.point.y),
+                            occluded: $0.occluded, sample: $0.sample)
+            }
         }
         var silhouette: CGRect?
         let view = stageRenderer.userView

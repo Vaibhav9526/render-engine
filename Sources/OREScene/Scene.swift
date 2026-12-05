@@ -106,6 +106,8 @@ public struct StageCamera: Codable, Equatable {
     public var distance: Double?
     public var height: Double?
     public var orbit: Double?
+    /// Fit the sheet to the model, with the particle plume allowed to extend into its margins.
+    public var fitModel: Bool?
 }
 
 public struct StageMotion: Codable, Equatable {

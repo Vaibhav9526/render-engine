@@ -52,6 +52,7 @@ final class StudioStage {
         var partIndices: [Int: Int] = [:]
         var angleBounds: [Float] = []
         var cutDirections: [SIMD3<Float>] = []
+        let modelFit = scene.fitModel == true
         for (index, raw) in scene.parts.enumerated() {
             // Engine-style repairs first (double rotation, stretch remap, from/to, arrow and pipe re-centring).
             var source = StageRepair.apply(raw).part
@@ -132,7 +133,8 @@ final class StudioStage {
                 if simd_length(mean) > 1e-4 { cutDirections.append(-simd_normalize(mean)) }
             }
             // The outline points that frame the part: the real mesh's extreme vertices, each with the room its animation needs.
-            for local in mesh.index.extremes + mesh.index.corners {
+            let outline = modelFit ? mesh.index.extremes : mesh.index.extremes + mesh.index.corners
+            for local in outline {
                 let p = transform * SIMD4(local, 1)
                 let world = SIMD3(p.x, p.y, p.z)
                 var margin = simd_length(world - pos) * sweep + animation.displacement + loops.margin(reach: simd_length(world - pos))
@@ -148,14 +150,15 @@ final class StudioStage {
             parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
                                     pose: pose, parent: parent, animation: animation, loops: loops, units: 1, material: material, id: UInt32(index + 1)))
         }
+        let meshPointCount = points.count
         for emitter in scene.emitters?.filter({ $0.problem == nil }).prefix(StageEmitter.maxPerStage) ?? [] {
             for (position, margin) in ParticleField.framing(of: emitter) { points.append((position, margin)) }
         }
         // A wholly transparent stage is legal and yields an empty image.
-        let center = points.isEmpty ? .zero : (low + high) / 2
+        let center = meshPointCount == 0 ? .zero : (low + high) / 2
         let radius = max(points.map { simd_length($0.position - center) + $0.margin }.max() ?? 0, 0.0001)
         let extent = points.map { (($0.position - center) / radius, $0.margin / radius) }
-        let floor = points.isEmpty ? 0 : (low.y - center.y) / radius
+        let floor = meshPointCount == 0 ? 0 : (low.y - center.y) / radius
         let normalized = parts.map { $0.normalized(center: center, radius: radius) }
         emitters = Array(scene.emitters?.filter { $0.problem == nil }.prefix(StageEmitter.maxPerStage) ?? [])
         normCenter = center
@@ -178,10 +181,11 @@ final class StudioStage {
             let side = cutDirections.reduce(SIMD3<Float>.zero, +)
             if simd_length(SIMD2(side.x, side.z)) > 0.35 * Float(cutDirections.count) { yaw0 = atan2(side.x, side.z) }
         }
-        let framing = StageFraming(points: extent, orbit: orbit, elevation: elevation,
-                                   occupancy: scene.fitSheet == true ? 1 / 1.12 : 0.79, yaw0: yaw0,
+        let fitModel = modelFit && meshPointCount > 0
+        let framing = StageFraming(points: fitModel ? Array(extent.prefix(meshPointCount)) : extent, orbit: orbit, elevation: elevation,
+                                   occupancy: scene.fitSheet == true && !fitModel ? 1 / 1.12 : 0.79, yaw0: yaw0,
                                    sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil,
-                                   motion: motion)
+                                   motion: motion, particleExtent: fitModel ? Array(extent.dropFirst(meshPointCount)) : [])
         self.framing = framing
         projectedAspect = framing.projectedAspect()
         shadow = StudioShadowFrame(ground: floor)
@@ -218,7 +222,7 @@ final class StudioStage {
                 pos += offset
             }
             transforms.append((pos, pose))
-            guard growth > 0.001, loop.visible else { continue }
+            guard growth > 0.001, loop.visible, loop.opacity > 0.001 else { continue }
             let scale = part.scale * growth * loop.scale
             let rotation = pose * part.rotation
             let model = Mat.translation(pos) * rotation * Mat.scale(scale)
@@ -282,8 +286,6 @@ struct StageFraming {
     private final class Cache {
         let lock = NSLock()
         var tables: [Float: [Fit]] = [:]
-        /// Full-circle tables for a user-chosen pitch: keyed by aspect and 10-degree pitch bin.
-        var circles: [Int: [Fit]] = [:]
     }
 
     let orbit: Float
@@ -294,11 +296,12 @@ struct StageFraming {
     /// The product turntable; nil for a constant `orbit` (authored rate, tests) or a sway.
     let motion: TurntableMotion?
     let points: [(position: SIMD3<Float>, margin: Float)]
+    private let particleExtent: [(position: SIMD3<Float>, margin: Float)]
     private let cache = Cache()
 
     init(points: [(SIMD3<Float>, Float)], orbit: Float = Self.radiansPerSecond,
          elevation: Float = Self.defaultElevation, occupancy: Float = 0.79, yaw0: Float = Self.defaultYaw, sway: Sway? = nil,
-         motion: TurntableMotion? = nil) {
+         motion: TurntableMotion? = nil, particleExtent: [(SIMD3<Float>, Float)] = []) {
         self.motion = motion
         self.orbit = orbit
         self.tilt = elevation * .pi / 180
@@ -306,6 +309,7 @@ struct StageFraming {
         self.yaw0 = yaw0
         self.sway = sway
         self.points = points.map { (position: $0.0, margin: $0.1) }
+        self.particleExtent = particleExtent
     }
 
     /// Seconds for the camera to come back to where it started; zero when it holds still.
@@ -352,18 +356,8 @@ struct StageFraming {
         let count = yawSpan == 0 ? 1 : max(8, Int((yawSpan / (5 * .pi / 180)).rounded()))
         let stepYaw = periodic ? yawSpan / Float(count) : (count > 1 ? yawSpan / Float(count - 1) : 0)
         let hx = occupancy * tan(Self.fov / 2) * aspect, hy = occupancy * tan(Self.fov / 2)
-        // Pass 1: the best centring per yaw (closed form: a V-shaped bound on each side), then blurred.
-        var offsets: [SIMD2<Float>] = []
-        for k in 0..<count {
-            let b = basis(yawLow + Float(k) * stepYaw, tilt: tilt)
-            var lx = -Float.infinity, rx = lx, ly = lx, ry = lx
-            for point in points {
-                let x = simd_dot(point.position, b.right), y = simd_dot(point.position, b.up), z = simd_dot(point.position, b.dir)
-                let cx = z + point.margin / hx, cy = z + point.margin / hy
-                lx = max(lx, cx + x / hx); rx = max(rx, cx - x / hx)
-                ly = max(ly, cy + y / hy); ry = max(ry, cy - y / hy)
-            }
-            offsets.append(SIMD2((lx - rx) * hx / 2, (ly - ry) * hy / 2))
+        let offsets = (0..<count).map { k in
+            tightFit(basis(yawLow + Float(k) * stepYaw, tilt: tilt), hx: hx, hy: hy).offset
         }
         let reach = yawSpan == 0 ? 0 : max(1, Int(((periodic ? 45 : 20) * Float.pi / 180 / max(stepYaw, 1e-4)).rounded()))
         let smoothOffsets = blur(offsets, radius: reach, periodic: periodic)
@@ -432,38 +426,18 @@ struct StageFraming {
                    offset: table[lower].offset * (1 - t) + table[upper].offset * t)
     }
 
-    /// Fit for a camera the person has turned: a full-circle table at the pitch (tabulated every 10 degrees, interpolated), so any
-    /// yaw and pitch frames the whole model. Built on first use and cached.
-    private func userFit(yaw: Float, tilt: Float, aspect: Float) -> Fit {
-        let binSize: Float = 10 * .pi / 180
-        let position = tilt / binSize
-        let low = Int(position.rounded(.down))
-        let t = position - Float(low)
-        func table(_ bin: Int) -> [Fit] {
-            let key = bin * 1_000_000 + Int(aspect * 1000)
-            cache.lock.lock()
-            defer { cache.lock.unlock() }
-            if let known = cache.circles[key] { return known }
-            let value = min(max(Float(bin) * binSize, -Self.maxTilt), Self.maxTilt)
-            let built = buildTable(aspect: aspect, yawLow: 0, yawSpan: 2 * .pi, periodic: true, tilt: value)
-            cache.circles[key] = built
-            return built
+    /// Fits both sides of the view frustum at this orientation. The distance and target vary continuously as the camera moves.
+    private func tightFit(_ b: (dir: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>), hx: Float, hy: Float) -> Fit {
+        var left = -Float.infinity, right = left, top = left, bottom = left
+        for point in points {
+            let x = simd_dot(point.position, b.right), y = simd_dot(point.position, b.up), z = simd_dot(point.position, b.dir)
+            let cx = z + point.margin / hx, cy = z + point.margin / hy
+            left = max(left, cx + x / hx); right = max(right, cx - x / hx)
+            top = max(top, cy + y / hy); bottom = max(bottom, cy - y / hy)
         }
-        func sample(_ fits: [Fit]) -> Fit {
-            let n = fits.count
-            let step = 2 * Float.pi / Float(n)
-            var p = (yaw / step).truncatingRemainder(dividingBy: Float(n))
-            if p < 0 { p += Float(n) }
-            let lower = Int(p.rounded(.down)) % n
-            let upper = (lower + 1) % n
-            let f = p - p.rounded(.down)
-            return Fit(distance: fits[lower].distance * (1 - f) + fits[upper].distance * f,
-                       offset: fits[lower].offset * (1 - f) + fits[upper].offset * f)
-        }
-        let a = sample(table(low))
-        guard t > 0.001 else { return a }
-        let b = sample(table(low + 1))
-        return Fit(distance: a.distance * (1 - t) + b.distance * t, offset: a.offset * (1 - t) + b.offset * t)
+        guard !points.isEmpty else { return Fit(distance: 1.2, offset: .zero) }
+        return Fit(distance: max(1.2, (left + right) / 2, (top + bottom) / 2),
+                   offset: SIMD2((left - right) * hx / 2, (top - bottom) * hy / 2))
     }
 
     /// Steepest camera elevation, short of straight up or down where the basis is undefined.
@@ -483,7 +457,8 @@ struct StageFraming {
         let handled = abs(user.yaw) + abs(user.pitch)
         if handled > 1e-5 {
             let w = min(1, handled / 0.12)
-            let turned = userFit(yaw: yaw, tilt: min(max(tilt + user.pitch, -Self.maxTilt), Self.maxTilt), aspect: aspect)
+            let hy = occupancy * tan(Self.fov / 2)
+            let turned = tightFit(b, hx: hy * aspect, hy: hy)
             fit = Fit(distance: fit.distance * (1 - w) + turned.distance * w, offset: fit.offset * (1 - w) + turned.offset * w)
         }
         let zoom = min(max(user.zoom.isFinite ? user.zoom : 1, OrbitControl.zoomRange.lowerBound), OrbitControl.zoomRange.upperBound)
@@ -493,6 +468,11 @@ struct StageFraming {
         let view = Mat.lookAt(eye: eye, target: target, up: SIMD3(0, 1, 0))
         var closest: Float = -.infinity, farthest: Float = .infinity
         for point in points {
+            let z = simd_dot(point.position, b.dir)
+            closest = max(closest, z + point.margin)
+            farthest = min(farthest, z - point.margin)
+        }
+        for point in particleExtent {
             let z = simd_dot(point.position, b.dir)
             closest = max(closest, z + point.margin)
             farthest = min(farthest, z - point.margin)
@@ -603,6 +583,12 @@ struct StudioShadowFrame {
     let radius: Float = 1
     let depthRange: Float = 8
 
+    func opacity(eye: SIMD3<Float>, forward: SIMD3<Float>) -> Float {
+        let heightFade = PartLoops.smooth((eye.y - ground.z) / 0.18)
+        let pitchFade = PartLoops.smooth((sin(10 * .pi / 180) - forward.y) / sin(20 * .pi / 180))
+        return heightFade * pitchFade
+    }
+
     init(ground height: Float) {
         ground = SIMD4(0, 0, height, 2.8)
         let view = Mat.lookAt(eye: Self.light * 4, target: .zero, up: SIMD3(0, 1, 0))
@@ -611,13 +597,7 @@ struct StudioShadowFrame {
 }
 
 extension StudioStage {
-    /// Live particles at `time`, smoke (ordinary blending) and glow (sparks) apart, in normalised stage coordinates.
-    func particles(at time: Float) -> (smoke: [ParticleSample], glow: [ParticleSample]) {
-        var smoke: [ParticleSample] = [], glow: [ParticleSample] = []
-        for emitter in emitters {
-            let live = ParticleField.samples(of: emitter, at: time, center: normCenter, radius: normRadius)
-            if emitter.glow == true { glow += live } else { smoke += live }
-        }
-        return (smoke, glow)
+    func particles(at time: Float) -> [ParticleSample] {
+        emitters.flatMap { ParticleField.samples(of: $0, at: time, center: normCenter, radius: normRadius) }
     }
 }

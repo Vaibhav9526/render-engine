@@ -5,6 +5,8 @@ import simd
 struct LabelAnchor {
     var point: CGPoint
     var occluded: Bool
+    /// Mesh sample index, or -1 for the centre. Nil if no visible point was found.
+    var sample: Int? = nil
 }
 
 extension StageRenderer {
@@ -15,7 +17,7 @@ extension StageRenderer {
     /// Occlusion is a ray test against the generated triangles of the other opaque parts (`MeshIndex`), so hollow shells, rings, lathe
     /// profiles, radial blade rows and copies are what they really are, not a unit box times a scale. A sample is covered when any
     /// other part's surface lies between it and the eye. `only` limits the work to the parts that have labels.
-    func labelProjection(at time: Double, canvas: CGSize, only: Set<Int>? = nil) -> [Int: LabelAnchor] {
+    func labelProjection(at time: Double, canvas: CGSize, only: Set<Int>? = nil, previous: [Int: Int] = [:]) -> [Int: LabelAnchor] {
         guard let frame = labelFrame(at: time, canvas: canvas) else { return [:] }
         func screen(_ world: SIMD3<Float>) -> CGPoint? {
             let clip = frame.viewProjection * SIMD4(world, 1)
@@ -31,26 +33,40 @@ extension StageRenderer {
             let centre = object.model * SIMD4<Float>(index.centre, 1)
             let centreWorld = SIMD3(centre.x, centre.y, centre.z)
             guard let home = screen(centreWorld) else { continue }
+            let id = Int(object.id)
             let covered = Self.isCovered(centreWorld, by: object.id, in: frame)
             let inverse = object.model.inverse
-            // The centre of a ring, a cup or a row of blades can be empty space: the leader would end beside the part, not on it.
-            // The centre counts only when the eye's line through it meets the part's own mesh.
-            if !covered, Self.sightLineMeetsOwnMesh(object, centreWorld: centreWorld, inverse: inverse, frame: frame) {
-                result[Int(object.id)] = LabelAnchor(point: home, occluded: false)
+            // The centre of a ring, cup or blade row can be empty space.
+            let centreVisible = !covered && Self.sightLineMeetsOwnMesh(object, centreWorld: centreWorld, inverse: inverse, frame: frame)
+            let previousSample = previous[id]
+            if centreVisible, previousSample == nil || previousSample == -1 {
+                result[id] = LabelAnchor(point: home, occluded: false, sample: -1)
                 continue
             }
-            // The centre is hidden (or in empty space): try points on the part's own visible surface.
+
             let eyeLocal4 = inverse * SIMD4(frame.eye, 1)
             let eyeLocal = SIMD3(eyeLocal4.x, eyeLocal4.y, eyeLocal4.z)
-            var best: (CGPoint, CGFloat)?
-            for sample in index.surface where simd_dot(sample.normal, eyeLocal - sample.point) > 0 {
+            func visibleSample(_ i: Int) -> (point: CGPoint, distance: CGFloat, sample: Int)? {
+                let sample = index.surface[i]
+                guard simd_dot(sample.normal, eyeLocal - sample.point) > 0 else { return nil }
                 let w4 = object.model * SIMD4(sample.point, 1)
                 let world = SIMD3(w4.x, w4.y, w4.z)
-                guard let point = screen(world), !Self.isCovered(world, by: object.id, in: frame) else { continue }
-                let distance = hypot(point.x - home.x, point.y - home.y)
-                if best == nil || distance < best!.1 { best = (point, distance) }
+                guard let point = screen(world), !Self.isCovered(world, by: object.id, in: frame) else { return nil }
+                return (point, hypot(point.x - home.x, point.y - home.y), i)
             }
-            result[Int(object.id)] = LabelAnchor(point: best?.0 ?? home, occluded: best == nil && covered)
+            var best: (point: CGPoint, distance: CGFloat, sample: Int)? = centreVisible ? (home, 0, -1) : nil
+            // Keep a visible attachment until the alternative buys at least 8 points or a 15% improvement.
+            let held = previousSample.flatMap { index.surface.indices.contains($0) ? visibleSample($0) : nil }
+            if !centreVisible {
+                for i in index.surface.indices {
+                    let candidate = i == previousSample ? held : visibleSample(i)
+                    if let candidate, candidate.distance < (best?.distance ?? .infinity) { best = candidate }
+                }
+            }
+            if let held, let bestPoint = best, held.distance - bestPoint.distance <= max(8, held.distance * 0.15) {
+                best = held
+            }
+            result[id] = LabelAnchor(point: best?.point ?? home, occluded: best == nil && covered, sample: best?.sample)
         }
         return result
     }

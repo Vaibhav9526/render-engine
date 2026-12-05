@@ -26,19 +26,21 @@ How it works:
 - No jump on resume: the automatic camera runs on its own clock `autoTime = stageTime - paused`, where `paused` accumulates
   `(1 - weight) * dStage`. The weight is 0 while held, 0 for 2 s, then smoothly 1. The clock is therefore continuous and the
   turntable continues from the dragged orientation.
-- Framing: the fit (distance and centring) is tabulated per yaw at the authored elevation. For a turned view a full-circle table
-  is built per 10 degrees of pitch (lazily, cached) and interpolated, then blended in over the first 0.12 rad of offset so the
-  first touch does not change the size. Near and far planes come from the real basis.
+- Framing: the fit (distance and centring) is tabulated per yaw at the authored elevation. During a drag the fit uses the
+  projected bounds at the current yaw and pitch. It blends in over the first 0.12 rad of offset so the first touch keeps the
+  authored framing. The ground shadow fades as the view crosses level or the eye approaches the ground plane.
 - Labels: anchors, occlusion and fading use the same `StudioStage.frame`, so they follow the same camera. While the view is
   turned, the label columns use the silhouette over a whole turn of yaw at the user's pitch and zoom (cached per 0.05 rad and
-  0.05 zoom), so columns stay put while dragging.
+  0.05 zoom). Column positions ease toward those targets. A visible anchor stays selected until a candidate improves the
+  distance to the part centre by more than 8 points and 15%. If the old point becomes hidden, the selection changes
+  immediately. The leader eases towards the selected point over about 120 ms, with a speed cap on longer moves.
 - Mouse events: the overlay window is click-through (`ignoresMouseEvents`). Each frame the pointer position is polled; when it is
   inside the 3D sheet rectangle (`OrbitHitTest.accepts`, canvas to window mapping, AppKit y flip) and a 3D card is visible, the
   window takes events; a drag that began on the card keeps them. Elsewhere clicks pass through. Dismiss and hide turn events
   off and reset the orbit.
 
 `ore orbit-frames <dir> [beats.jsonl]` renders the turbofan at yaw 0, 60, 120, 180, 240, 300 and a pitched view (55 degrees)
-as a simulated drag (21 frames at 30 fps, eased, then released), with labels (`docs/images/orbit-frames.png`).
+as a simulated drag (21 frames at 30 fps, eased, then released), with labels ([contact sheet](../images/orbit-after.png)).
 
 ## 2. Live motion
 
@@ -54,7 +56,7 @@ Part `loop` (up to 4 per part), starting the moment the part has finished growin
 | bob | axis, amp, period | sinusoidal offset |
 | pulse | amp, period | scale 1 +- amp |
 | flow | path (2..12 points), period, from, to, fall, count (1..6) | the part slides along the path and loops; hidden outside `from..to` of the cycle; shrinks in and out at the ends; `fall` accelerates like a falling drop |
-| ripple | period, amp (final radius factor), from, to, count (1..6) | a thin torus expands in x and z and fades (a translucent part from the start) |
+| ripple | period, amp (final radius factor), from, to, count (1..6) | a torus expands in x and z and fades (a translucent part from the start) |
 
 `count` expands into separate parts with phases spread over the cycle (for example 4 lava blobs, 3 rings). The old `spin` and
 `bob` fields become loops.
@@ -62,10 +64,11 @@ Part `loop` (up to 4 per part), starting the moment the part has finished growin
 Stage `emitters` (up to 3 per stage, up to 300 particles each): `pos`, `dir`, `spread`, `radius`, `speed [min,max]`, `life`
 (0.2..6 s), `rate` (live count = rate * life, capped), `gravity`, `drag`, `size [start,end]`, `color [from,to]` (hex, with or
 without `#`), `alpha [start,end]`, `glow`, `after` (a part name; the emitter starts once that part has grown in) or `start`.
-Particles are a pure function of the stage clock: slot k is reborn every `life` seconds, offset by `k * life / count`, with
-launch direction, speed and spawn point hashed from (seed, slot, cycle). Same time gives the same field, so snapshots, live
-frames and seeks agree. They are drawn as point sprites in one pass after the model, depth-tested against it, `glow` ones with a
-hot core. The framing includes each emitter's origin and typical apex.
+Particles are a pure function of the stage clock. For a continuous spray, slot k is reborn every `life` seconds, offset by
+`k * life / count`. With `period` set, the slots launch together within a burst of at most 40 ms and wait for the next cycle.
+Launch direction, speed and spawn point are hashed from (seed, slot, cycle), so snapshots, live frames and seeks agree.
+Visible sprites are sorted back to front across emitters. Opaque depth rejects hidden pixels. The nearest transparent
+surface depth splits particles into pixels that blend under or over the transparent parts. Glow sprites have a hot core.
 
 Clock: every loop and emitter is a function of the one stage clock that the audio-driven timeline already supplies
 (`InkRenderer.stageElapsed`). Nothing has state, so there is nothing to stop: when the drawing is dismissed the window freezes
@@ -76,10 +79,13 @@ whole stage), at most 4 loops per part, 3 emitters per stage, `max` clamped to 3
 
 Prompt: a short section in `AgentPrompt.swift`; the whole prompt (`ore prompt | wc -c`) is 17733 characters (limit 24000).
 
-Samples: `Samples/live-motion-volcano.jsonl` (volcano assembly without its static plume, lava stream with 4 flowing blobs, pulsing
-magma, ash, sparks and bombs emitters) and `Samples/live-motion-fountain.jsonl` (stone basin, a falling drop, 3 ripples, splash
-spray). Frame strips: `ore live-frames <beats.jsonl> <dir> <first> <last>`; images `docs/images/live-motion-volcano.png`,
-`docs/images/live-motion-fountain.png`.
+The [volcano sample](../../Samples/live-motion-volcano.jsonl) exposes a translucent groundwater layer and grows the
+magma chamber before the central vent. The [fountain sample](../../Samples/live-motion-fountain.jsonl) launches a
+splash burst and a soft-edged ripple at every landing. See the [motion contact sheet](../images/live-motion-after.png),
+rendered with `ore live-frames <beats.jsonl> <dir> <first> <last>`.
+
+The volcano sets `camera.fitModel` to size the sheet and camera to the moving mesh. The eruption still contributes to
+the near and far clipping planes. The fitted model covers roughly 70% of the sheet width.
 
 ## Verified and not verified
 
@@ -88,11 +94,16 @@ mapping, user camera finite over a yaw, pitch and zoom grid, anchors follow the 
 ripple expansion and fade, bob and pulse bounds, spin easing), particle determinism and the 300 cap, validator limits, builder
 expansion, renders at extreme user views.
 
-`ore bench-live` (`Samples/ink-stage-labels.json`, frame throughput including GPU): 9.7 to 9.8 ms per frame before and
-9.8 to 9.9 ms after (within noise, below the 10 percent limit). The volcano sample with three emitters: 3.6 ms per frame.
+The 147-frame turbofan replay moved visible labels and leaders by at most 10.0 points per frame. The projected
+size at 55° was 0.871 times the size at 0°. Headless pixel checks exercise the ground shadow and particle depth.
 
-Not verified: real mouse and trackpad interaction (cannot be tested headlessly: the pure state machine and the hit-test function
-are tested, the NSView event handlers and the `ignoresMouseEvents` toggling were not run against a live window); the cursor
-does not change to a hand over the card. Looking from below (pitch below 0) shows the ground shadow through the model's
-underside only roughly. A label may jump up to about 110 points in one 30 fps frame when its anchor switches between visible
-points during a fast drag (no overlaps were seen). Particles are not occluded by transparent parts and are unsorted.
+The median of five alternating `ore bench-live Samples/ink-stage-labels.json` runs was 2.58 ms per frame on main
+and 2.56 ms after the changes, including GPU work. With the original volcano sample, throughput was 1.95 ms on main
+and 1.97 ms on this branch at 10 s. The larger volcano cutaway with the new water layer took 5.61 ms per frame.
+
+### Known problems
+
+- Real mouse and trackpad handling still needs a live-window check. Headless checks exercise the orbit control and hit test.
+- The cursor does not change to a hand over the card.
+- Particle compositing uses the nearest transparent surface at each pixel. Particles between overlapping transparent
+  objects may blend under a farther layer.
