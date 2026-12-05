@@ -131,9 +131,21 @@ enum Bakeoff {
 
     // MARK: running
 
+    /// `gemini/<model>` (also `gemini/flash`, `gemini/pro`, or bare `gemini` for the default) names a Gemini model; else nil.
+    static func geminiModel(_ spec: String) -> String? {
+        if spec.lowercased() == "gemini" { return GeminiConfig.fastModel }
+        guard spec.lowercased().hasPrefix("gemini/") else { return nil }
+        return GeminiConfig.resolveModel(String(spec.dropFirst("gemini/".count)))
+    }
+
     @MainActor
     static func makeProvider(_ model: String) -> any AgentProvider {
         if model == "codex" { return CodexAppServer(config: .fromEnvironment()) }
+        if let geminiModel = geminiModel(model) {
+            var config = GeminiConfig.fromEnvironment()
+            config.model = geminiModel
+            return GeminiProvider(config: config)
+        }
         let name = model.hasPrefix("opencode/") ? String(model.dropFirst("opencode/".count)) : model
         return OpenCodeProvider(config: OpenCodeConfig(executable: ProcessInfo.processInfo.environment["ORE_OPENCODE_EXECUTABLE"] ?? "opencode", model: name))
     }

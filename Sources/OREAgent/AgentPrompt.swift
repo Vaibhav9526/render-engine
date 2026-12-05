@@ -98,6 +98,9 @@ public enum AgentPrompt {
           "camera":{"orbit":0}. Name every part and call it by that name in labels, never by a number. Keep each part compact.
           Label parts with label3d: "stageID","partID" (the part's name),"text" (add "style":"handwritten" for a handwritten label).
         - If the screen target cannot be seen, explain what is missing and keep the target area clear.
+        - Objects not in the library: build them from the generators above. If a REFERENCE block is given, follow its parts and
+          proportions exactly; with no block, use the real proportions you know. Never add a part you do not label, and never label
+          a part that is not there.
 
         Worked excerpt for a lever:
         {"say":"A lever is a beam that pivots around a fulcrum.","marks":[{"do":"card","rect":[80,80,380,240],"text":"The lever","board":"dot"},{"do":"line","pts":[[120,160],[410,130]],"size":6}]}
@@ -129,6 +132,21 @@ public enum AgentPrompt {
             lines.append(line)
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Two-step answer, step 1: only the talk beats, so speech starts at once while the reference research finishes.
+    public static let stepOne = """
+
+        TWO-STEP ANSWER, step 1 of 2: write ONLY 3 or 4 talk beats ("marks":[]) that answer and introduce what you are about to build. \
+        Do NOT write a card, a stage3d or labels yet; they come in step 2.
+        """
+
+    /// Step 2: the 3D scene, with the searched reference when there is one.
+    public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
+        var text = "\n\nTWO-STEP ANSWER, step 2 of 2. You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n")
+        text += "\nNow write ONLY the card + stage3d beat, one label beat per label, then the closing beat with the suggest marks. No more talk beats before the stage; do not repeat what you said."
+        if let reference { text += "\n\n" + reference.promptBlock }
+        return text
     }
 
     public static func user(question: String, displays: [ScreenshotDisplay], spatialContext: String? = nil, cropImages: Int = 0, history: String? = nil) -> String {

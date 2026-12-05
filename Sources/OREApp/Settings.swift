@@ -1,5 +1,6 @@
 import AppKit
 import ORECursor
+import OREAgent
 import OREVoice
 import SwiftUI
 
@@ -30,6 +31,55 @@ final class SettingsModel: ObservableObject {
         words = dictionary.list()
     }
 
+    // MARK: Gemini (used when ORE_PROVIDER=gemini)
+
+    @Published var geminiDraft = ""
+    @Published private(set) var geminiSaved = false
+    @Published private(set) var geminiMessage = ""
+    @Published private(set) var geminiTesting = false
+    /// 'Send screenshots to Gemini'. Default OFF: the app cannot tell whether the key is on the free tier.
+    @Published var sendScreenshots = false {
+        didSet { if sendScreenshots != oldValue { cursorDefaults.set(sendScreenshots, forKey: GeminiPrivacy.defaultsKey) } }
+    }
+    var geminiTest: (String) async -> String = { await GeminiProvider.testKey($0) }
+
+    func openGemini() {
+        geminiDraft = ""
+        geminiSaved = GeminiKeychain.read() != nil
+        sendScreenshots = cursorDefaults.bool(forKey: GeminiPrivacy.defaultsKey)
+        if GeminiKey.clean(ProcessInfo.processInfo.environment[GeminiKey.environmentName]) != nil {
+            geminiMessage = "Using GEMINI_API_KEY from your environment."
+        } else {
+            geminiMessage = geminiSaved ? "Gemini key saved in the macOS Keychain." : "Optional: paste a Gemini key to use ORE_PROVIDER=gemini."
+        }
+    }
+
+    func pasteGemini() {
+        guard let value = GeminiKey.clean(pasteboard.string(forType: .string)) else { geminiMessage = "The pasteboard has no text."; return }
+        geminiDraft = value
+        geminiMessage = "Key pasted. Choose Save Gemini key to store it."
+    }
+
+    func saveGemini() {
+        guard let key = GeminiKey.clean(geminiDraft) else { return }
+        do { try GeminiKeychain.write(key); openGemini() } catch { geminiMessage = error.localizedDescription }
+    }
+
+    func removeGemini() {
+        do { try GeminiKeychain.remove(); openGemini() } catch { geminiMessage = error.localizedDescription }
+    }
+
+    /// Tests the typed key, else the environment key, else the saved key, against the models endpoint.
+    func testGemini() {
+        guard let key = GeminiKey.clean(geminiDraft) ?? GeminiKey.resolve() else { geminiMessage = "No Gemini key to test."; return }
+        geminiTesting = true
+        geminiMessage = "Testing..."
+        Task { @MainActor in
+            geminiMessage = await geminiTest(key)
+            geminiTesting = false
+        }
+    }
+
     func selectCursorColor(_ choice: CursorColorChoice) {
         guard choice != cursorColor else { return }
         choice.save(to: cursorDefaults)
@@ -53,6 +103,7 @@ final class SettingsModel: ObservableObject {
     func open() {
         dictionary.reload()
         words = dictionary.list()
+        openGemini()
         draft = ""
         let stored = cache.saved
         hasSaved = stored.key != nil
@@ -172,6 +223,7 @@ struct SettingsView: View {
             .padding(12)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            geminiSection
             CursorColorSettings(selection: model.cursorColor, select: model.selectCursorColor)
             dictionarySection
             Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)
@@ -238,6 +290,34 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var geminiSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Gemini key (optional)").font(.system(size: 13, weight: .medium))
+            HStack(spacing: 10) {
+                let label = model.geminiSaved ? "Paste a new key to replace the saved key" : "Paste your Gemini API key"
+                if preview {
+                    Text(label).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    KeyField(text: $model.geminiDraft, placeholder: label, paste: model.pasteGemini).frame(height: 26)
+                        .accessibilityLabel("Gemini API key")
+                }
+                Button("Paste", action: model.pasteGemini)
+            }
+            HStack(spacing: 8) {
+                Button("Save Gemini key", action: model.saveGemini).disabled(GeminiKey.clean(model.geminiDraft) == nil)
+                Button("Test", action: model.testGemini).disabled(model.geminiTesting)
+                Button("Remove", action: model.removeGemini).disabled(!model.geminiSaved)
+            }
+            Toggle("Send screenshots to Gemini", isOn: $model.sendScreenshots)
+            Text("Off by default. ORE cannot tell if your key is on the free tier, and Google may use free-tier prompts, screenshots included, to improve its products. Turn this on only with a paid key.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(model.geminiMessage).font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 
     private func voiceButton(_ choice: VoiceChoice) -> some View {

@@ -65,6 +65,7 @@ public final class CodexAgent {
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
                        spatialContext: String? = nil,
                        extraImages: [URL] = [],
+                       referenceImages: [URL] = [],
                        queue: SayQueue? = nil,
                        onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
         let displays = screenshots.map(\.display)
@@ -92,21 +93,45 @@ public final class CodexAgent {
                 }
             }
         }
-        do {
-            try await server.ask(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas),
-                                 prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
-                                                          cropImages: extraImages.count, history: history),
-                                 attachments: screenshots.map(\.url) + extraImages,
-                                 effort: AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
-                                                            explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"])) { delta in
-                queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
-                if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
-                    // Debugging aid: append the model's raw output to the given file.
-                    if let handle = FileHandle(forWritingAtPath: dump) ?? { FileManager.default.createFile(atPath: dump, contents: nil); return FileHandle(forWritingAtPath: dump) }() {
-                        handle.seekToEndOfFile(); handle.write(Data(delta.utf8)); try? handle.close()
-                    }
+        let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas)
+        let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
+                                          cropImages: extraImages.count, history: history)
+        let effort = AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
+                                        explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"])
+        // Reference research (Gemini only): a 3D or drawing ask for an object that is not an authored assembly is answered in two
+        // calls. Step 1 speaks the talk beats at once while the web research runs in parallel (6 s budget); step 2 writes the
+        // 3D scene with the verified REFERENCE and its beats are appended to the same parser, so the scene builds in after
+        // the first sentences. If research fails or times out, step 2 still runs without a REFERENCE block.
+        let researcher = server as? ReferenceResearching
+        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question, assemblyNames: AssemblyCatalog.all.map(\.name))
+        var research: Task<ReferenceStructure?, Never>?
+        if twoStep, let researcher {
+            let images = Array(referenceImages.prefix(ReferenceResearch.maxImages))
+            research = Task { @MainActor in await researcher.research(question: question, images: images, budget: ReferenceResearch.budget) }
+        }
+        defer { research?.cancel() }
+        func onDelta(_ delta: String) {
+            queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
+            if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
+                // Debugging aid: append the model's raw output to the given file.
+                if let handle = FileHandle(forWritingAtPath: dump) ?? { FileManager.default.createFile(atPath: dump, contents: nil); return FileHandle(forWritingAtPath: dump) }() {
+                    handle.seekToEndOfFile(); handle.write(Data(delta.utf8)); try? handle.close()
                 }
-                emit(parser.feed(delta))
+            }
+            emit(parser.feed(delta))
+        }
+        do {
+            try await server.ask(instructions: instructions,
+                                 prompt: basePrompt + (twoStep ? AgentPrompt.stepOne : ""),
+                                 attachments: screenshots.map(\.url) + extraImages,
+                                 effort: effort, onText: onDelta)
+            if twoStep {
+                onDelta("\n")   // end the last line of step 1 before step 2's beats continue in the same parser
+                let reference = await research?.value
+                try Task.checkCancellation()
+                try await server.ask(instructions: instructions,
+                                     prompt: basePrompt + AgentPrompt.stepTwo(said: finished.map(\.say), reference: reference),
+                                     attachments: [], effort: "medium", onText: onDelta)
             }
         } catch {
             // Close already-started narration even when the server stopped partway through its marks.

@@ -674,6 +674,7 @@ case "selftest":
     renderTests()
     MainActor.assumeIsolated { appTests() }
     MainActor.assumeIsolated { providerTests() }
+    MainActor.assumeIsolated { geminiTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
@@ -907,10 +908,12 @@ case "snapshot3d":
     }
 case "ask":
     // ore ask "how does a lever work": model, voice and live drawing, no microphone. Draws on the real screen and speaks.
-    guard arguments.count >= 2 else { print("usage: ore ask \"<question>\""); exit(2) }
+    // --image <file> (up to 3) gives reference pictures of the object to draw; with ORE_PROVIDER=gemini they feed the research step.
+    let askParts = AskRunner.splitImages(Array(arguments.dropFirst()))
+    guard !askParts.question.isEmpty else { print("usage: ore ask \"<question>\" [--image <file>]..."); exit(2) }
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
+    Task { @MainActor in exit(await AskRunner.run(question: askParts.question, referenceImages: askParts.images)) }
     NSApp.run()
 case "anim-frames":
     // ore anim-frames <dir>: 12 frames each of a label write-on, the turntable and the card and stage entry (light and dark).
