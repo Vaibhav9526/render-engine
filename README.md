@@ -2,9 +2,9 @@
 
 # ORE
 
-**A voice buddy for your Mac that talks, points at your screen, and shows you ideas on little cards, with a 3D model when a picture teaches better.**
+**A voice buddy for your Mac that talks, points at your screen, underlines what matters, and sketches ideas on the screen, with a lit 3D model and handwritten labels when a picture teaches better.**
 
-Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor guides your eye.
+Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor flies to the spot and the drawing writes itself in time with the words. Press `Escape` and the drawing peels away like a sticky note.
 
 <img src="docs/images/notch-states.png" alt="The notch pill growing out of the notch and changing from Listening to Thinking" width="720">
 
@@ -12,22 +12,24 @@ Hold a key, ask out loud, and it answers in a cheerful voice while a blue cursor
 
 </div>
 
-> **Status: working prototype.** The pieces below are built and tested headless (621 checks), and the whole chain was run
-> end to end from a typed question. The microphone and hotkey loop, and how it feels on a real desktop, have **not**
-> been verified by a person yet. See [What is verified](#what-is-verified-and-what-is-not).
+> **Status: working prototype.** The pieces below are built and tested headless (698 checks), and the whole chain was run
+> end to end from a typed question. Some real-desktop paths (typing into other apps, the live overlay's motion, hotkeys
+> on every Mac) have **not** been verified by a person yet. See [What is verified](#what-is-verified-and-what-is-not).
 
 ## What it does
 
 - 🎙️ **Hold to talk.** `Control` + `Option` + `Space` (no permission needed), or the bare `Control` + `Option` chord once Input Monitoring is granted. Or use the menu-bar item.
 - 🗣️ **Talks by default.** Most answers are just speech. It points when you ask about something on screen, and shows a card only when a picture explains better.
-- 🧊 **3D when it helps.** The model's parts become a lit 3D scene on a white sheet sized to the model, with numbered labels and leader lines.
+- 🧊 **3D when it helps.** The model's parts become a lit 3D scene on a white card sized to the model. Handwritten labels are written in letter by letter with a thin leader line, stay put as the model turns, and fade when their part is hidden. The model turns slowly on a turntable; cutaways gently sway.
 - ✏️ **Pen-drawn cards.** Felt-pen strokes, paper cards, handwriting, and a contrast halo so ink stays readable on any backdrop.
-- 🔵 **A guiding cursor.** A small blue triangle with a ghost behind it follows the pen from mark to mark.
+- 🔵 **A guiding cursor.** A small blue triangle (amber on dark) that listens (ticks), thinks (dots), and flies to a target as a stretchy blob that merges back into the triangle. A glossy name pill appears beside it when it points at something named, placed so it never covers the target or text. It arrives *before* each mark draws.
+- 🖍️ **Marks that draw themselves.** A capsule around a word, a snug underline, a dashed ring or box, and a tag that pops in, each drawn on over a fraction of a second.
 - 👆 **Hold and hover.** Keep the keys down and rest on, circle, or scribble across something: a salmon trail follows your pointer and the question carries that spot (a crop of it, plus the real button or field under it if Accessibility is allowed).
 - 🧰 **A library of 26 real-world objects.** The model can pick an authored 3D assembly by name, tune its parameters, and label its parts. The library covers machines, anatomy, cells, and astronomy, including the [ten newest assemblies](docs/images/assemblies-extra.png). Other objects are built from parts using generators such as revolved profiles, radial copies, and cutaways.
 - ⌨️ **Dictation.** Hold `Control` + `Fn` (or `Control` + `Option` + `D`), speak, and it is typed into the focused field: streamed, with digits for numbers, safe insertion, and learned corrections. Double-tap for hands-free.
 - 🎯 **Highlights that hug the text.** Underlines, outlines and tags snap onto the real words on screen.
 - 🔌 **Pluggable model.** Codex is the default; an opencode route (for example `deepseek-v4.1-flash-free`) and a bake-off command compare models. See `docs/providers.md`.
+- 🧠 **Remembers the conversation**, and offers three next-step pills after an answer.
 - ⎋ **Escape stops everything.** Speech, drawing, cursor, captions and the notch all clear.
 
 <table>
@@ -101,11 +103,13 @@ Open **Settings…** in the menu bar to save the key in the Keychain and pick a 
 |---|---|
 | `ore assistant` | The menu-bar app |
 | `ore ask "…"` | Question → model → voice → live drawing, no microphone |
-| `ore selftest` · `selftest-audio` | Headless checks (621 + 11) |
+| `ore selftest` · `selftest-audio` | Headless checks (698 + 11) |
 | `ore voice-live [--play]` | Streams four live sentences and measures gaps (spends a few credits) |
 | `ore snapshot2d` · `snapshot3d` · `snapshot-agent` | Offscreen renders to PNG; `snapshot-agent` takes the model's own JSON Lines |
 | `ore bench-live` | Draws live frames headlessly and reports encode time |
 | `ore notch-preview` · `notch-frames` · `pen-preview` · `spatial-preview` | Renders of the UI pieces |
+| `ore anim-frames <directory>` | Label write-on, turntable and card entry frame strips |
+| `ore anim-cursor-frames <directory>` | Gooey cursor flight, mark draw-ons and pill drops |
 | `ore cursor-frames <directory>` | 18 companion cursor frames on synthetic dark and light backdrops |
 | `ore pill-frames <directory>` | Name pill arrival, departure and all four fixed colors on synthetic dark and light backdrops |
 | `ore spatial-live` · `spatial-check` | Try hold-and-hover on a real screen |
@@ -120,7 +124,7 @@ One module per concern; dependencies point down only ([`docs/ARCHITECTURE.md`](d
 | `ORERender` | Metal ink, paper cards, 3D studio (shadows, AO, outlines), live compositor and overlay window |
 | `OREVoice` | ElevenLabs streaming TTS/STT, chunk parser, gapless player, device-change rebuild |
 | `OREAgent` | Codex app-server session, say-first beat parser, validator and repairs, answer-mode prompt |
-| `ORECursor` | Blue triangle pen cursor, spring follower, screen-point mapping |
+| `ORECursor` | Guide cursor (triangle, ghost, ticks, dots, gooey flight), name pill, colors, spring follower |
 | `ORESpatial` | Pointer trail, gesture classes, screenshot crop, Accessibility element and context |
 | `OREApp` | Menu bar, notch, settings, onboarding, hotkeys, wiring |
 
@@ -128,18 +132,18 @@ One module per concern; dependencies point down only ([`docs/ARCHITECTURE.md`](d
 
 **Verified** (headless, or measured against the real services on one Mac):
 
-- 621 self-checks plus 11 audio checks pass: timing, parsing, validation, geometry, hotkey registration, spatial gestures, dictation, snapping, labels, generators, assemblies, prompts.
+- 698 self-checks plus 11 audio checks pass: timing, parsing, validation, geometry, hotkey registration, spatial gestures, dictation, snapping, labels, generators, assemblies, prompts.
 - Streaming voice with a real key: first sound about 0.3 s after the requests, about 50 ms of silence over four sentences, every word event reported.
 - The whole chain from a typed question: model → speech → live drawing, with the sentence ready before its first mark in every beat. The model's own first output (about 5 s) is the main delay.
 - Live frames encode in well under a millisecond on the main thread; the 3D pass is synchronised on the GPU, not by waiting.
 
 **Not verified by a person yet:** the microphone and `Control`+`Option` loop on a real desktop, hold-and-hover on real apps and multiple displays, how the drawing looks live next to real content, Bluetooth output changes, and the audible mix of the sound effects.
 
-**Known gaps:** window-style cards with a rocking 3D model (the real product's look) are planned; labels are numbered chips, not handwriting; the notch is the observed shape but its audio-level glyphs are unseen live; part-by-part 3D motion on the voice is not wired; answers need the Codex account to have usage available.
+**Known gaps:** many animation timings are our own choices where the real product's values are not recoverable (each constant is marked observed or chosen in [`docs/animation`](docs/animation)); dragging the 3D model with the mouse and ambient motion (particles, flowing lava, ripples) are in progress; objects outside the 26 authored assemblies are built from generic parts and look less accurate; answers need the Codex account to have usage available.
 
 ## Docs
 
-[Architecture](docs/ARCHITECTURE.md) · [Voice sync design](docs/voice-sync-design.md) · [Product behaviour](docs/product-behavior.md) · [What the real product does (from a screen recording)](docs/reference-recording-notes.md) · [Spatial context integration](docs/spatial-integration.md)
+[Architecture](docs/ARCHITECTURE.md) · [Voice sync design](docs/voice-sync-design.md) · [Product behaviour](docs/product-behavior.md) · [What the real product does (from a screen recording)](docs/reference-recording-notes.md) · [Spatial context integration](docs/spatial-integration.md) · [Guide cursor notes](docs/guide-cursor-notes.md) · [Model providers](docs/providers.md) · [3D label and cursor animation constants](docs/animation)
 
 ## Credits and licensing
 
