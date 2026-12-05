@@ -57,7 +57,7 @@ extension InkRenderer {
             }
             encoder.endEncoding()
 
-            let scale = 0.94 + 0.06 * Double(appearance)
+            let scale = StageEntry.cardScale(progress: appearance)
             let w = Double(surface.size.x) * scale, h = Double(surface.size.y) * scale
             let destination = CGRect(x: window.bounds.midX - w / 2, y: window.bounds.midY - h / 2, width: w, height: h)
             windowLayers.append((texture, destination, appearance))

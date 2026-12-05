@@ -26,8 +26,7 @@ struct InkWindow {
     }
 
     func appearance(at time: Double) -> Float {
-        let t = Float(min(1, max(0, (time - start) / 0.45)))
-        return 1 - pow(1 - t, 3)
+        StageEntry.cardProgress(elapsed: time - start)
     }
 
     func repositioned(_ original: Mark) -> Mark {

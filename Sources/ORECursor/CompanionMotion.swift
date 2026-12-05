@@ -5,6 +5,10 @@ public enum CompanionActivity { case idle, listening, thinking, speaking }
 public enum CompanionColor: UInt32 {
     case amber = 0xE8A33A
     case blue = 0x2F6BFF
+    case electricBlue = 0x3380FF
+    case red = 0xFF4C4C
+    case yellow = 0xD4A017
+    case green = 0x26C281
 
     public static func choose(luminance: Double?, isTeal: Bool = false) -> Self {
         guard let luminance, luminance.isFinite else { return .blue }
@@ -37,6 +41,15 @@ public struct CompanionMotion {
         public let thinking: CGFloat
         public let level: CGFloat
         public let time: TimeInterval
+        /// Set only while flying: the gooey body's state. nil at rest, where the body is the triangle.
+        public let flight: Flight?
+    }
+
+    /// The gooey body's inputs during a flight. `angle` is in the flipped drawing space (positive y down).
+    public struct Flight: Equatable {
+        public let angle: CGFloat
+        public let speed: CGFloat
+        public let merge: CGFloat
     }
 
     public static let linger = 2.0
@@ -106,11 +119,14 @@ public struct CompanionMotion {
         }
 
         var scale: CGFloat = 1
+        var body: Flight?
         if let flight {
             let elapsed = now - departure
             let pose = flight.pose(at: elapsed)
             position = pose.position
             scale = pose.scale
+            body = Flight(angle: -pose.travelAngle, speed: flight.speed(at: elapsed),
+                          merge: GooeyBody.merge(elapsed: elapsed, duration: flight.duration))
             if elapsed >= flight.duration {
                 if phase == .outbound { phase = .drawing; self.flight = nil }
                 else { resetFollow(at: flight.to) }
@@ -129,7 +145,7 @@ public struct CompanionMotion {
         trail.record(position, at: now)
         return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: trail.opacity,
                      scale: scale, opacity: min(1, max(0, (Self.linger - quiet) / 0.24)),
-                     listening: listening.position.x, thinking: thinking.position.x, level: level, time: now)
+                     listening: listening.position.x, thinking: thinking.position.x, level: level, time: now, flight: body)
     }
 
     private mutating func resetFollow(at point: CGPoint) {

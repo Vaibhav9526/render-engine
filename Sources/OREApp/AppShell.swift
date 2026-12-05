@@ -107,6 +107,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         SettingsModel.installMenus()
+        settings.onCursorColorChange = { [weak self] choice in
+            self?.companion.colorChoice = choice
+            self?.ink?.cursorColorChanged()
+        }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let icon = ReferenceStyle.menuIcon?.copy() as? NSImage {
             icon.size = NSSize(width: 18, height: 18)
@@ -316,7 +320,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onLineStarted = { [weak self] index, at in self?.filler.stop(); ink.lineStarted(index, at: at) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
-        if let textBoxes { Task { @MainActor in ink.setScreenText(await textBoxes.value) } }
+        if let textBoxes {
+            Task { @MainActor in ink.setScreenText(await textBoxes.value) }
+        } else if let screenshot {
+            Task { @MainActor in
+                guard let capture = await screenshot.value else { return }
+                ink.setScreenText(await ScreenText.recognizeInBackground(file: capture.image.url, canvas: canvas))
+            }
+        }
         answer = Task { [weak self, reply] in
             do {
                 let question = try await source.resolve { try await $0.transcribe(config: config) }

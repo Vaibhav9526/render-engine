@@ -641,6 +641,7 @@ let command = arguments.first ?? ""
 switch command {
 case "selftest":
     labelTests()
+    animLabelTests()
     framingTests()
     sceneTests()
     voiceTests()
@@ -650,6 +651,7 @@ case "selftest":
     penCursorTests()
     snapTests()
     companionCursorTests()
+    namePillTests()
     cropPromptTests()
     modePromptTests()
     memoryTests()
@@ -658,11 +660,13 @@ case "selftest":
     dictationTests()
     liveMicrophoneTests()
     pillTests()
+    animCursorTests()
     dictionaryTests()
     dictationSessionTests()
     hotKeyTests()
     stageBuilderTests(); generatorTests(); promptTeachingTests(); assemblyMechanicalTests()
     assemblyScienceTests()
+    assemblyPolishTests()
     sketchSoundTests()
     realModelStageTests()
     parserTests()
@@ -713,6 +717,26 @@ case "cursor-frames":
         print("Wrote 18 companion cursor frames on dark and light backdrops.")
     } catch {
         print("Cursor preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "pill-frames":
+    guard arguments.count == 2 else { print("usage: ore pill-frames <directory>"); exit(2) }
+    do {
+        let directory = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        try MainActor.assumeIsolated { try NamePillPreview.write(to: directory) }
+        print("Wrote five name pill frames and a four-color comparison on dark and light backdrops.")
+    } catch {
+        print("Name pill preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "anim-cursor-frames":
+    guard arguments.count == 2 else { print("usage: ore anim-cursor-frames <directory>"); exit(2) }
+    _ = NSApplication.shared
+    do {
+        try MainActor.assumeIsolated { try AnimCursorPreview.write(to: URL(fileURLWithPath: arguments[1], isDirectory: true)) }
+        print("Wrote gooey flight, mark draw-on and pill drop strips on light and dark backdrops.")
+    } catch {
+        print("anim-cursor-frames failed: \(error.localizedDescription)")
         exit(1)
     }
 case "pen-preview":
@@ -887,6 +911,10 @@ case "ask":
     NSApp.setActivationPolicy(.accessory)
     Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
     NSApp.run()
+case "anim-frames":
+    // ore anim-frames <dir>: 12 frames each of a label write-on, the turntable and the card and stage entry (light and dark).
+    guard arguments.count == 2 else { print("usage: ore anim-frames <dir>"); exit(2) }
+    do { try animFrames(into: arguments[1]) } catch { print("anim-frames failed:", error); exit(1) }
 case "snapshot-agent":
     // ore snapshot-agent <beats.jsonl> <seconds> <out.png> <#rrggbb|transparent>: the model's own JSON Lines, through the real
     // parser and stage builder, rendered offscreen.
@@ -984,7 +1012,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {

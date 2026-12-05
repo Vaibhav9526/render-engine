@@ -58,15 +58,15 @@ extension AssemblyCatalog {
               build: dnaHelix),
         Entry(info: AssemblyInfo(
             name: "human_heart",
-            summary: "A stylised human heart seen from the front: red oxygenated left side, blue deoxygenated right side, four chambers, the aorta arch, pulmonary arteries and veins, and both venae cavae.",
-            parameters: [],
+            summary: "A human heart with four muscular chambers, four valves in frontal section, and the great vessels.",
+            parameters: ["section (0): set to 1 to expose tricuspid_valve, mitral_valve, pulmonary_valve and aortic_valve"],
             partNames: ["right_atrium", "right_ventricle", "left_atrium", "left_ventricle", "aorta", "pulmonary_artery", "superior_vena_cava", "inferior_vena_cava"]),
               build: humanHeart),
         Entry(info: AssemblyInfo(
             name: "animal_cell",
             summary: "An animal cell with a wedge cut out of its membrane: nucleus with nucleolus, mitochondria, rough ER, Golgi apparatus, ribosomes, vacuole, lysosome and centrioles; the cut faces the viewer when the camera orbit is 0.",
             parameters: [],
-            partNames: ["cell_membrane", "nucleus", "nucleolus", "mitochondria", "rough_er", "golgi_apparatus", "ribosome_1", "vacuole", "lysosome", "centriole_1"]),
+            partNames: ["cell_membrane", "nucleus", "nucleolus", "mitochondria", "cristae", "rough_er", "golgi_apparatus", "ribosome_1", "vacuole", "lysosome", "centriole_1"]),
               build: animalCell),
         Entry(info: AssemblyInfo(
             name: "simple_circuit",
@@ -103,7 +103,7 @@ private func solarSystem(_ p: [String: Double]) -> [StagePartMotion] {
         ("uranus", 2.14, 0.16, "#8fd4da", 290), ("neptune", 2.40, 0.155, "#3d5fd0", 60)
     ]
     for (name, orbit, radius, colour, angle) in planets {
-        if showOrbits { b.add("torus", "orbit_\(name)", ["r": orbit, "tube": 0.005, "seg": 96, "mat": "matte", "color": "#c3cad6"]) }
+        if showOrbits { b.add("torus", "orbit_\(name)", ["r": orbit, "tube": 0.008, "seg": 96, "mat": "orbit_guide"]) }
         let x = orbit * cos(rad(angle)), z = orbit * sin(rad(angle))
         b.add("sphere", name, ["pos": v(x, 0, z), "r": radius, "mat": "gloss", "color": colour, "seg": 40])
         if name == "earth" {
@@ -231,24 +231,74 @@ private func shell(_ inner: Double, _ outer: Double, steps: Int = 36) -> [[Doubl
 
 private func humanHeart(_ p: [String: Double]) -> [StagePartMotion] {
     var b = Builder()
-    let red = "#c0392b", darkRed = "#a52f26", blue = "#4a6fb5", darkBlue = "#3c5a9c"
-    // Chambers. The viewer faces the patient: the patient's right (blue) side is on the viewer's left.
-    b.add("sphere", "right_atrium", ["pos": v(-1.1, 0.25, 0.05), "r": 0.6, "stretch": v(0.9, 1.25, 0.85), "mat": "gloss", "color": blue, "seg": 40])
-    b.add("sphere", "right_ventricle", ["pos": v(-0.2, -0.4, 0.4), "rot": v(0, 0, 22), "r": 0.82, "stretch": v(1.0, 1.3, 0.72), "mat": "gloss", "color": "#5a6fb8", "seg": 48])
-    b.add("sphere", "left_atrium", ["pos": v(0.75, 0.9, -0.5), "r": 0.5, "stretch": v(1.3, 0.8, 0.85), "mat": "gloss", "color": darkRed, "seg": 40])
-    b.add("sphere", "left_ventricle", ["pos": v(0.55, -0.5, -0.1), "rot": v(0, 0, 30), "r": 0.95, "stretch": v(0.9, 1.45, 0.9), "mat": "gloss", "color": red, "seg": 48])
-    // Great vessels.
-    b.add("pipe", "aorta", ["points": [v(0.25, 0.45, 0.05), v(0.15, 1.2, 0.0), v(0.35, 1.78, -0.05), v(0.85, 1.98, -0.15), v(1.3, 1.68, -0.25), v(1.45, 1.0, -0.3), v(1.5, 0.2, -0.35)],
-                             "r": 0.26, "seg": 24, "mat": "gloss", "color": red])
-    b.add("pipe", "pulmonary_artery", ["points": [v(-0.3, 0.35, 0.5), v(-0.22, 0.85, 0.46), v(-0.1, 1.2, 0.36)], "r": 0.23, "seg": 24, "mat": "gloss", "color": blue])
-    b.add("pipe", "right_pulmonary_artery", ["points": [v(-0.1, 1.2, 0.36), v(-0.5, 1.45, 0.2), v(-0.95, 1.38, 0.0)], "r": 0.17, "seg": 20, "mat": "gloss", "color": blue])
-    b.add("pipe", "left_pulmonary_artery", ["points": [v(-0.1, 1.2, 0.36), v(0.4, 1.25, 0.28), v(0.95, 1.1, 0.05)], "r": 0.17, "seg": 20, "mat": "gloss", "color": blue])
-    b.add("pipe", "superior_vena_cava", ["points": [v(-1.0, 1.95, 0.0), v(-1.08, 0.75, 0.05)], "r": 0.2, "seg": 20, "mat": "gloss", "color": darkBlue])
-    b.add("pipe", "inferior_vena_cava", ["points": [v(-1.05, -0.2, 0.05), v(-1.0, -1.35, -0.05)], "r": 0.2, "seg": 20, "mat": "gloss", "color": darkBlue])
-    b.add("pipe", "pulmonary_vein_1", ["points": [v(1.1, 1.1, -0.5), v(1.65, 1.25, -0.5), v(2.1, 1.45, -0.45)], "r": 0.12, "seg": 16, "mat": "gloss", "color": darkRed])
-    b.add("pipe", "pulmonary_vein_2", ["points": [v(1.1, 0.75, -0.55), v(1.65, 0.65, -0.55), v(2.1, 0.55, -0.5)], "r": 0.12, "seg": 16, "mat": "gloss", "color": darkRed])
-    // A coronary artery running down the front of the left ventricle.
-    b.add("pipe", "coronary_artery", ["points": [v(0.12, 0.5, 0.42), v(0.3, 0.0, 0.7), v(0.55, -0.5, 0.74), v(0.85, -1.0, 0.5)], "r": 0.04, "seg": 10, "mat": "gloss", "color": "#e8665a"])
+    let section = param(p, "section", 0, 0...1) >= 0.5
+    let muscle = "#aa3f4b", darkMuscle = "#893644", aorticRed = "#bd5558", vein = "#655777"
+    // Anterior view: the patient’s right is on the left, the left ventricle forms the apex.
+    let atrium = shell(0.78, 1, steps: 24)
+    let ventricle: [[Double]] = [[0, -1], [0.22, -0.96], [0.43, -0.83], [0.68, -0.58], [0.84, -0.28],
+        [0.97, 0.08], [1, 0.39], [0.93, 0.68], [0.72, 0.9], [0.39, 0.99], [0, 1]]
+    func chamber(_ name: String, at: [Double], size: [Double], tilt: Double, colour: String,
+                 outline: [[Double]], thickness: Double) {
+        // The inside profile follows the outside with a thicker left ventricular wall.
+        var profile = outline + outline.reversed().map { [$0[0] * thickness, $0[1] * 0.88] }
+        profile += [outline[0]]
+        var fields: [String: Any] = ["pos": at, "stretch": size, "rot": v(0, 0, tilt),
+                                     "profile": profile, "seg": 64, "mat": "gloss", "color": colour]
+        if section { fields["cut"] = 180; fields["cutAt"] = 90 }
+        b.add("lathe", name, fields)
+    }
+    chamber("right_atrium", at: v(-0.68, 0.26, -0.02), size: v(0.57, 0.69, 0.56), tilt: -14,
+            colour: darkMuscle, outline: Array(atrium.prefix(25)), thickness: 0.83)
+    chamber("left_atrium", at: v(0.46, 0.43, -0.36), size: v(0.62, 0.51, 0.49), tilt: 17,
+            colour: darkMuscle, outline: Array(atrium.prefix(25)), thickness: 0.82)
+    chamber("right_ventricle", at: v(-0.24, -0.55, 0.29), size: v(0.73, 0.84, 0.5), tilt: 28,
+            colour: "#a44453", outline: ventricle, thickness: 0.82)
+    chamber("left_ventricle", at: v(0.41, -0.64, -0.08), size: v(0.82, 1.22, 0.72), tilt: 31,
+            colour: muscle, outline: ventricle, thickness: 0.68)
+    func vessel(_ name: String, _ colour: String, _ radius: Double, _ points: [[Double]]) {
+        b.add("pipe", name, ["points": points, "r": radius, "seg": 32, "mat": "gloss", "color": colour])
+    }
+    vessel("aorta", aorticRed, 0.24, [section ? v(0.08, 0.38, -0.15) : v(0.17, -0.13, -0.2), v(0.06, 0.65, -0.20), v(0.19, 1.28, -0.27),
+                                     v(0.64, 1.55, -0.44), v(1.01, 1.26, -0.66), v(1.06, 0.49, -0.78), v(1.02, -0.3, -0.83)])
+    for (i, x) in [0.28, 0.57, 0.84].enumerated() {
+        vessel(["brachiocephalic_trunk", "left_carotid_artery", "left_subclavian_artery"][i], aorticRed,
+               i == 0 ? 0.13 : 0.095, [v(x, 1.36, -0.42), v(x - 0.04, 1.61, -0.44), v(x - 0.13, 1.84, -0.42)])
+    }
+    vessel("pulmonary_artery", "#a66c89", 0.21, [v(-0.36, section ? 0.35 : -0.05, 0.42), v(-0.39, 0.63, 0.40),
+                                                v(-0.26, 0.98, 0.26), v(0.01, 1.16, -0.05), v(0.22, 1.14, -0.21)])
+    vessel("left_pulmonary_artery", "#a66c89", 0.176, [v(0.13, 1.15, -0.15), v(0.43, 1.09, -0.35), v(0.98, 0.93, -0.55)])
+    vessel("right_pulmonary_artery", "#a66c89", 0.155, [v(-0.04, 1.1, -0.09), v(-0.44, 1.07, -0.38), v(-1.31, 0.96, -0.48)])
+    vessel("superior_vena_cava", vein, 0.22, [v(-0.74, 0.32, -0.16), v(-0.91, 0.89, -0.17), v(-0.91, 1.71, -0.16)])
+    vessel("inferior_vena_cava", vein, 0.195, [v(-0.76, -0.07, -0.16), v(-0.94, -0.56, -0.19), v(-1.04, -1.02, -0.23)])
+    for i in 0..<2 {
+        let y = 0.36 + Double(i) * 0.23
+        vessel("pulmonary_vein_\(i + 1)", "#a66272", 0.115, [v(0.52, y, -0.5), v(1.0, y + 0.05, -0.52), v(1.43, y + 0.13, -0.47)])
+    }
+    if section {
+        b.add("sphere", "interventricular_septum", ["pos": v(0.25, -0.53, -0.26), "r": 1, "stretch": v(0.14, 0.88, 0.32),
+                                                    "rot": v(0, 0, 27), "mat": "gloss", "color": "#d28587"])
+        for (name, x, y, z, radius, leaflets) in [
+            ("tricuspid_valve", -0.56, -0.24, 0.14, 0.26, 3), ("mitral_valve", 0.57, 0.04, -0.02, 0.23, 2),
+            ("pulmonary_valve", -0.36, 0.35, 0.41, 0.18, 3), ("aortic_valve", 0.08, 0.38, -0.06, 0.19, 3)
+        ] {
+            let tilt = 26.0
+            b.add("torus", name, ["pos": v(x, y, z), "rot": v(tilt, 0, 0), "r": radius, "tube": 0.034,
+                                  "mat": "gloss", "color": "#f0bdb0"])
+            b.add("sphere", "\(name)_leaflets", ["pos": v(x, y - 0.04, z), "rot": v(tilt, 0, 0), "r": radius * 0.52,
+                "stretch": v(0.48, 0.34, 0.9), "around": ["n": leaflets, "axis": "y", "offset": v(0, 0, radius * 0.51)],
+                "mat": "gloss", "color": "#e6a599"])
+        }
+        for (i, start) in [-0.63, -0.42, 0.49, 0.68].enumerated() {
+            let top = i < 2 ? -0.25 : 0.02
+            vessel("chorda_tendinea_\(i + 1)", "#edad94", 0.012, [v(start, top, 0.16), v(start + 0.09, top - 0.24, 0.12),
+                                                                                v(start + 0.18, top - 0.58, -0.03)])
+        }
+    } else {
+        vessel("coronary_artery", "#e7917e", 0.027, [v(0.01, 0.62, 0.29), v(-0.19, 0.29, 0.57),
+                                                     v(0.02, -0.15, 0.68), v(0.29, -0.58, 0.58), v(0.55, -1.1, 0.35)])
+        vessel("diagonal_coronary_branch", "#e7917e", 0.019, [v(0.02, -0.15, 0.68), v(0.41, -0.22, 0.63), v(0.77, -0.43, 0.49)])
+        vessel("right_coronary_artery", "#df967f", 0.02, [v(-0.18, 0.25, 0.56), v(-0.62, 0.08, 0.55), v(-0.84, -0.22, 0.44)])
+    }
     return b.parts
 }
 
@@ -272,7 +322,19 @@ private func animalCell(_ p: [String: Double]) -> [StagePartMotion] {
     }
     let mito: [(String, [Double], Double)] = [("mitochondria", v(0.85, 0.55, 0.3), 70), ("mitochondria_2", v(0.15, -0.9, 0.45), -25), ("mitochondria_3", v(-1.4, -0.85, 0.1), 100)]
     for (name, at, tilt) in mito {
-        b.add("capsule", name, ["pos": at, "rot": v(0, 0, tilt), "r": 0.19, "h": 0.5, "mat": "gloss", "color": "#d86a3f", "seg": 28])
+        // A cut outer membrane and invaginations of the inner membrane on its exposed face.
+        b.add("lathe", name, ["pos": at, "rot": v(0, 0, tilt), "profile": shell(0.81, 1, steps: 24),
+            "stretch": v(0.20, 0.42, 0.19), "cut": 180, "cutAt": 90, "mat": "gloss", "color": "#cc6339", "seg": 32])
+        let folds: [[Double]] = (0...24).map { j in
+            let t = Double(j) / 24
+            let x = 0.14 * sin(12 * .pi * t) * sin(.pi * t)
+            let y = 0.67 * (t - 0.5)
+            return v(at[0] + x * cos(rad(tilt)) - y * sin(rad(tilt)),
+                     at[1] + x * sin(rad(tilt)) + y * cos(rad(tilt)), at[2] - 0.015)
+        }
+        b.add("pipe", name == "mitochondria" ? "cristae" : "\(name)_cristae",
+              ["points": folds, "r": 0.021, "seg": 10, "mat": "gloss", "color": "#f2a65f"])
+
     }
     b.add("tube", "golgi_apparatus", ["pos": v(1.0, -0.4, -0.1), "r": 0.6, "inner": 0.5, "h": 0.08, "copies": ["n": 5, "step": v(0, 0.13, 0)],
                                      "cut": 220, "cutAt": 237, "seg": 48, "mat": "gloss", "color": "#e7b34a"])
@@ -320,7 +382,11 @@ private func simpleCircuit(_ p: [String: Double]) -> [StagePartMotion] {
     b.add("spring", "filament", ["pos": v(2.1, 1.05, 0), "r": 0.045, "wire": 0.014, "coils": 9, "h": 0.22, "mat": closed ? "glow:yellow" : "steel"])
     b.add("cyl", "filament_support_1", ["from": v(2.1 - 0.06, 0.75, 0), "to": v(2.1 - 0.045, 0.96, 0), "r": 0.012, "mat": "steel"])
     b.add("cyl", "filament_support_2", ["from": v(2.1 + 0.06, 0.75, 0), "to": v(2.1 + 0.045, 0.96, 0), "r": 0.012, "mat": "steel"])
-    if closed { b.add("sphere", "bulb_light", ["pos": v(2.1, 1.1, 0), "r": 0.2, "stretch": v(1, 1.35, 1), "mat": "glow:yellow", "seg": 32]) }
+    if closed {
+        for (name, radius) in [("bulb_light", 0.135), ("bulb_halo_middle", 0.25), ("bulb_halo_outer", 0.43)] {
+            b.add("sphere", name, ["pos": v(2.1, 1.1, 0), "r": radius, "mat": name, "seg": 36])
+        }
+    }
     // Insulated wires: red from the + terminal through the switch to the bulb, black back through the resistor to the - terminal.
     b.add("pipe", "wire_1", ["points": [v(-2.1, 0.27, 0.7), v(-2.1, 0.09, 1.1), v(-1.3, 0.09, 1.1), v(-0.55, 0.3, 1.1)], "r": 0.045, "seg": 12, "mat": "gloss", "color": "#c2302a"])
     b.add("pipe", "wire_2", ["points": [v(0.55, 0.3, 1.1), v(1.3, 0.09, 1.1), v(2.1, 0.09, 1.1), v(2.1, 0.2, 0.38)], "r": 0.045, "seg": 12, "mat": "gloss", "color": "#c2302a"])

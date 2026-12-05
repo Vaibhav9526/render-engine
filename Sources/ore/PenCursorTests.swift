@@ -34,7 +34,7 @@ func penCursorTests() {
                                                                                     mark("dot", duration: 0.2, advance: 1) { $0.at = CGPoint(x: 100, y: 200) }])], lineDurations: [2.2])
     let glide = PenPath(scene: spaced)
     let mid = glide.position(at: 1.1)
-    check("between marks the pen glides from the last position toward the next", mid != nil && mid!.x > 10 && mid!.x < 90 && near(mid, 50, 100, tolerance: 6))
+    check("between marks the pen glides from the last position toward the next", mid != nil && mid!.x > 10 && mid!.x < 90 && near(mid, 50, 100, tolerance: 20))   // the pen arrives PenPath.arrivalLead early, so the middle of the gap is a little past half way
     check("the glide is monotone toward the next mark", glide.position(at: 0.8)!.x < glide.position(at: 1.4)!.x)
 
     // Voice only: marks without geometry give nothing.

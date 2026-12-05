@@ -26,8 +26,23 @@ extension AssemblyCatalog {
         b.add("tube", "stator", "iron", at: [-0.1, 0, 0]) { $0.r = 0.89; $0.inner = 0.74; $0.h = 1.6; $0.axis = [1, 0, 0]; open(&$0) }
         for (name, deg) in [("top", 0.0), ("bottom", 180.0), ("back", 270.0)] {
             b.add("box", "stator_pole_\(name)", "iron", at: radial(-0.1, deg, 0.6), rot: [deg, 0, 0]) { $0.size = [1.4, 0.36, 0.3]; $0.bevel = 0.015 }
-            b.add("box", "pole_shoe_\(name)", "iron", at: radial(-0.1, deg, 0.42), rot: [deg, 0, 0]) { $0.size = [1.4, 0.07, 0.62]; $0.bevel = 0.025 }
-            b.add("box", "winding_\(name)", "copper", at: radial(-0.1, deg, 0.64), rot: [deg, 0, 0]) { $0.size = [1.2, 0.22, 0.52]; $0.bevel = 0.07 }
+            b.add("loft", "pole_shoe_\(name)", "iron", at: [-0.1, 0, 0], rot: [deg, 0, -90]) {
+                $0.sections = [Float(-0.7), -0.66, 0.66, 0.7].map { y in
+                    let inner: Float = abs(y) > 0.68 ? 0.414 : 0.401
+                    let outer: Float = abs(y) > 0.68 ? 0.48 : 0.495
+                    let angles = (0...12).map { Float($0) * 0.112 - 0.672 }
+                    let back: [[Float]] = angles.reversed().map { [-outer * cos($0), y, outer * sin($0)] }
+                    return angles.map { [-inner * cos($0), y, inner * sin($0)] } + back
+                }
+            }
+            b.add("pipe", "winding_\(name)", "copper", at: radial(-0.1, deg, 0.52), rot: [deg, 0, 0]) {
+                $0.points = [[-0.42, 0, 0.224], [-0.61, 0, 0.196], [-0.68, 0, 0], [-0.61, 0, -0.196],
+                             [-0.42, 0, -0.224], [0.42, 0, -0.224], [0.61, 0, -0.196], [0.68, 0, 0],
+                             [0.61, 0, 0.196], [0.42, 0, 0.224], [-0.42, 0, 0.224]]
+                $0.repaired = true
+                $0.r = 0.019; $0.seg = 8
+                $0.copies = StageCopies(n: 7, step: [0, 0.035, 0])
+            }
         }
         // Rotor: laminated core, copper windings in its slots, and the shaft through everything.
         b.add("cyl", "rotor", "steel", at: [-0.1, 0, 0]) { $0.r = 0.33; $0.h = 1.1; $0.axis = [1, 0, 0]; $0.bevel = 0.01 }

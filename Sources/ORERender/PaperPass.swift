@@ -49,9 +49,9 @@ struct PaperPass {
         uncoveredPipeline = try pipeline("paper_ink", source: .oneMinusDestinationAlpha, destination: .one)
     }
 
-    func draw(_ shape: PaperShape, elapsed: Float, scale: Float, quad: inout CompUniforms,
+    func draw(_ shape: PaperShape, paperTint: SIMD4<Float>?, elapsed: Float, scale: Float, quad: inout CompUniforms,
               encoder: MTLRenderCommandEncoder) {
-        var style = PaperShapeUniforms(base: shape.base, accent: shape.accent,
+        var style = PaperShapeUniforms(base: paperTint ?? shape.base, accent: shape.accent,
                                       size: InkPoint(shape.rect.z, shape.rect.w), radius: shape.radius, elapsed: elapsed,
                                       kind: shape.kind.rawValue, board: shape.board,
                                       wash: shape.wash ? 1 : 0,

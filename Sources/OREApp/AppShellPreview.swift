@@ -20,8 +20,15 @@ public enum AppShellPreview {
                                   refresh: {}, proceed: {}), name: "onboarding", to: directory)
         // Previews never read the person's real dictionary.
         let noWords = DictationDictionary(url: FileManager.default.temporaryDirectory.appendingPathComponent("ore-none-\(UUID().uuidString).json"))
-        let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}), dictionary: noWords)
+        let suite = "ore.settings-preview.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw CocoaError(.fileWriteUnknown) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}),
+                                  dictionary: noWords, cursorDefaults: defaults)
         try export(SettingsView(model: model, preview: true), name: "settings", to: directory)
+        model.selectCursorColor(.green)
+        try export(SettingsView(model: model, preview: true), name: "settings-cursor-color", to: directory)
+        model.selectCursorColor(.auto)
         model.voice = .rachel
         try export(SettingsView(model: model, preview: true), name: "settings-rachel", to: directory)
         model.voice = .custom
@@ -33,7 +40,8 @@ public enum AppShellPreview {
         for (heard, word) in [("klaud", "Claude"), ("cooper nettys", "Kubernetes"), (nil, "Vaibhav"), ("or e", "ORE")] as [(String?, String)] {
             words.add(original: heard, replacement: word)
         }
-        let dictionaryModel = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}), dictionary: words)
+        let dictionaryModel = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}),
+                                            dictionary: words, cursorDefaults: defaults)
         try export(SettingsView(model: dictionaryModel, preview: true), name: "settings-dictionary", to: directory)
         if let icon = ReferenceStyle.menuIcon {
             try export(Image(nsImage: icon).resizable().scaledToFit().frame(width: 20, height: 20).padding(8)

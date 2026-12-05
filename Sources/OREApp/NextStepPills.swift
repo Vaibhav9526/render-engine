@@ -94,48 +94,6 @@ final class PillView: NSView {
     }
 }
 
-/// How the pills move. One place, so a nicer spring can replace this later without touching the panel.
-enum PillMotion {
-    static let stagger = 0.08
-
-    /// Springs in from slightly small and transparent, with a little overshoot.
-    static func appear(_ view: NSView, index: Int) {
-        guard let layer = view.layer else { return }
-        let delay = Double(index) * stagger
-        // Anchor the scale at the pill's centre.
-        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        layer.position = CGPoint(x: view.frame.midX, y: view.frame.midY)
-        let spring = CASpringAnimation(keyPath: "transform.scale")
-        spring.fromValue = 0.6
-        spring.toValue = 1
-        spring.mass = 1; spring.stiffness = 300; spring.damping = 15   // under-damped: a slight overshoot
-        spring.duration = spring.settlingDuration
-        spring.beginTime = CACurrentMediaTime() + delay
-        spring.fillMode = .backwards
-        layer.add(spring, forKey: "pill.spring")
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.18
-        fade.beginTime = CACurrentMediaTime() + delay
-        fade.fillMode = .backwards
-        layer.add(fade, forKey: "pill.fade")
-    }
-
-    static func disappear(_ view: NSView, completion: @escaping () -> Void) {
-        guard let layer = view.layer else { completion(); return }
-        CATransaction.begin()
-        CATransaction.setCompletionBlock(completion)
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = 0
-        fade.duration = 0.15
-        layer.opacity = 0
-        layer.add(fade, forKey: "pill.out")
-        CATransaction.commit()
-    }
-}
-
 /// The panel that holds the pills: borderless, always on top, takes clicks but never activates the app.
 @MainActor
 final class NextStepPills {

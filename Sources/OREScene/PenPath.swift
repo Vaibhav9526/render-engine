@@ -11,6 +11,7 @@ import Foundation
 /// - nil before the first mark, and for scenes whose marks carry no geometry (voice only).
 public struct PenPath {
     private struct Item {
+        let index: Int
         let start: Double
         let duration: Double
         let route: Polyline
@@ -43,13 +44,17 @@ public struct PenPath {
         }
     }
 
+    /// How long before a mark starts the pen is already at its first point, when there is a gap to travel in (our choice).
+    /// The guide cursor leads the ink: it arrives, then the mark draws.
+    public static let arrivalLead = 0.18
+
     private let items: [Item]
 
     public init(scene: InkScene) {
         let plan = (try? InkTimeline.plan(scene)) ?? []
         items = plan.compactMap { entry -> Item? in
             guard let route = Self.route(for: entry.mark, canvas: CGSize(width: scene.width, height: scene.height)) else { return nil }
-            return Item(start: entry.placement.start, duration: entry.placement.duration, route: route)
+            return Item(index: entry.placement.index, start: entry.placement.start, duration: entry.placement.duration, route: route)
         }.sorted { $0.start < $1.start }
     }
 
@@ -57,10 +62,33 @@ public struct PenPath {
     public var isEmpty: Bool { items.isEmpty }
     public var entry: CGPoint? { items.first?.route.first }
 
-    public func position(at time: Double) -> CGPoint? {
+    /// The time the pen is first at the first point of each mark, in plan order (start minus the lead, or the start when
+    /// the previous mark is still drawing and the pen has to jump).
+    public var arrivals: [(start: Double, arrival: Double, point: CGPoint)] {
+        items.enumerated().map { index, item in
+            guard index > 0 else { return (item.start, item.start, item.route.first) }
+            let gap = item.start - (items[index - 1].start + items[index - 1].duration)
+            return (item.start, gap > 0 ? item.start - min(Self.arrivalLead, gap * 0.6) : item.start, item.route.first)
+        }
+    }
+
+    private func currentItem(at time: Double) -> Int? {
         guard time.isFinite, let firstItem = items.first, time >= firstItem.start else { return nil }
         var current = 0
         while current + 1 < items.count, items[current + 1].start <= time { current += 1 }
+        return current
+    }
+
+    /// The mark the pen is drawing or resting on. Between marks the pen is in transit.
+    public func stationaryMarkIndex(at time: Double) -> Int? {
+        guard let current = currentItem(at: time) else { return nil }
+        let item = items[current]
+        guard current == items.count - 1 || time < item.start + item.duration else { return nil }
+        return item.index
+    }
+
+    public func position(at time: Double) -> CGPoint? {
+        guard let current = currentItem(at: time) else { return nil }
         let item = items[current]
         let end = item.start + item.duration
         if time < end { return item.route.point(at: item.duration > 0 ? (time - item.start) / item.duration : 1) }
@@ -68,7 +96,9 @@ public struct PenPath {
         let next = items[current + 1]
         let gap = next.start - end
         guard gap > 0 else { return next.route.first }
-        let u = (time - end) / gap
+        // glide so that the pen has arrived `lead` before the next mark starts, and waits there
+        let lead = min(Self.arrivalLead, gap * 0.6)
+        let u = min(1, (time - end) / max(gap - lead, 1e-9))
         let eased = u * u * (3 - 2 * u)
         let a = item.route.last, b = next.route.first
         return CGPoint(x: a.x + (b.x - a.x) * CGFloat(eased), y: a.y + (b.y - a.y) * CGFloat(eased))
