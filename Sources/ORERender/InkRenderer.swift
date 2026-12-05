@@ -105,6 +105,18 @@ public final class InkRenderer {
     private let notePipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
     let labelLayouts = LabelLayouts()
+
+    /// The mouse offset of the 3D camera for the frames drawn from now on (no-op without a stage).
+    public func setStageView(_ view: StageUserView) { stageRenderer?.userView = view }
+
+    /// The 3D sheet in top-left canvas points while a stage is on screen at `time` (the area that takes mouse drags), else nil.
+    public func stageInteractionRect(at time: Double) -> CGRect? {
+        guard stageRenderer != nil, let rect = stageRect, time >= stageStart + 0.2 else { return nil }
+        return rect
+    }
+
+    /// Stage clock (seconds since the 3D sheet started) at a scene time; zero without a stage.
+    public func stageClock(at time: Double) -> Double { stageElapsed(at: time) }
     private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
     private let guideAccent: SIMD4<Float>?
     private let guidePaperTint: SIMD4<Float>?

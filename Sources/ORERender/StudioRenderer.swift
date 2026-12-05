@@ -66,6 +66,7 @@ final class StudioRenderer {
     private let depthOff: MTLDepthStencilState
     private let depthRead: MTLDepthStencilState
     private var shadowMap: MTLTexture?
+    private let particles: StudioParticles
 
     init(device: MTLDevice) throws {
         self.device = device
@@ -73,6 +74,7 @@ final class StudioRenderer {
         ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
         outline = try StudioOutline(device: device, library: library)
         room = try StudioRoomLighting(device: device, library: library)
+        particles = try StudioParticles(device: device)
         shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
         groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
@@ -162,7 +164,8 @@ final class StudioRenderer {
         colorPass.depthAttachment.texture = targets.depth
         colorPass.depthAttachment.loadAction = .clear
         colorPass.depthAttachment.clearDepth = 1
-        colorPass.depthAttachment.storeAction = .dontCare
+        let live = stage.emitters.isEmpty ? nil : stage.particles(at: time)
+        colorPass.depthAttachment.storeAction = live == nil ? .dontCare : .store
         guard let colorEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: colorPass) else { return nil }
         colorEncoder.label = "Studio ground and parts"
         Self.setFrame(&uniforms, on: colorEncoder, fragment: true)
@@ -187,6 +190,10 @@ final class StudioRenderer {
             for object in transparent { Self.draw(object, on: colorEncoder, fragment: true) }
         }
         colorEncoder.endEncoding()
+        if let live {
+            particles.encode(smoke: live.smoke, glow: live.glow, viewProjection: frame.viewProjection, viewportHeight: viewport.height,
+                             color: targets.color, depth: targets.depth, depthState: depthRead, on: commandBuffer)
+        }
         guard outline.render(targets.ids, objects: frame.objects, frame: &uniforms, depthState: depthOn,
                              commandBuffer: commandBuffer) else { return nil }
         return StudioImage(texture: targets.color, ids: targets.ids)

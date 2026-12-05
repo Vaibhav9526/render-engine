@@ -6,9 +6,27 @@ extension StageRenderer {
     /// outline points of every part's real mesh, in the same top-left points as `labelProjection`. `time` should be late enough for
     /// every part to have grown.
     func labelSilhouette(at time: Double, canvas: CGSize) -> CGRect? {
+        // The sweep is of the authored camera: the person's offset is left out (see labelSilhouette(turned:)).
+        silhouette(of: stageSweepTimes(count: 12).map { (time + Double($0), StageUserView.identity) }, canvas: canvas)
+    }
+
+    /// Horizontal extent of the model at the person's pitch and zoom over a whole turn of yaw, so label columns stay put while the
+    /// model is dragged round (and do not breathe once the turntable carries on from the dragged view).
+    func labelSilhouette(turned view: StageUserView, at time: Double, canvas: CGSize) -> CGRect? {
+        var base = view
+        base.autoTime = base.autoTime ?? Float(time)
+        let steps = (0..<12).map { k -> (Double, StageUserView) in
+            var v = base
+            v.yaw += Float(k) * 2 * .pi / 12
+            return (time, v)
+        }
+        return silhouette(of: steps, canvas: canvas)
+    }
+
+    private func silhouette(of samples: [(Double, StageUserView)], canvas: CGSize) -> CGRect? {
         var lo = SIMD2<Double>(.infinity, .infinity), hi = SIMD2<Double>(-.infinity, -.infinity)
-        for offset in stageSweepTimes(count: 12) {
-            guard let frame = labelFrame(at: time + Double(offset), canvas: canvas) else { continue }
+        for (when, view) in samples {
+            guard let frame = labelFrame(at: when, canvas: canvas, user: view) else { continue }
             for object in frame.objects {
                 let index = object.mesh.index
                 for local in index.extremes + index.corners {

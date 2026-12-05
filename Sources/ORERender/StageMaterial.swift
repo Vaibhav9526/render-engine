@@ -75,6 +75,15 @@ struct StageMaterial {
         SIMD3(Float((hex >> 16) & 255), Float((hex >> 8) & 255), Float(hex & 255)) / 255
     }
 
+    private init(color: SIMD4<Float>, surface: SIMD4<Float>, effects: SIMD4<Float>) {
+        self.color = color; self.surface = surface; self.effects = effects
+    }
+
+    /// The same material with its alpha scaled (a fading ripple).
+    func withOpacity(_ factor: Float) -> StageMaterial {
+        StageMaterial(color: SIMD4(color.x, color.y, color.z, color.w * min(max(factor, 0), 1)), surface: surface, effects: effects)
+    }
+
     init(part: StagePart) throws {
         let material = (part.mat ?? "gloss").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let fields = material.split(separator: ":", omittingEmptySubsequences: false)
