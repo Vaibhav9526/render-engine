@@ -1,8 +1,7 @@
 {
-  "provider": "codex",
-  "effort": null,
+  "exemplarCount": 0,
+  "learned": [],
   "notes": [],
-  "exemplarCount": 2,
-  "repair": "lenient",
-  "learned": []
+  "provider": "codex",
+  "repair": "lenient"
 }

@@ -218,8 +218,11 @@ func evalTests() {
           loaded.effort == "high" && loaded.repair == .strict && loaded.learned == many.learned && loaded.provider == "gemini")
     check("eval profile: a missing file gives a plain default (no exemplars, lenient repair)",
           ProviderProfile.load(provider: "nobody", directory: temp) == ProviderProfile(provider: "nobody"))
-    check("eval profile: the four shipped profiles load",
-          ["codex", "opencode", "gemini", "fake"].allSatisfy { ProviderProfile.load(provider: $0, directory: dir).exemplarCount == 2 })
+    // The real providers ship with no example answers (measured: they hurt Codex and did not help opencode); `fake` keeps two so the
+    // exemplar plumbing stays exercised.
+    check("eval profile: the four shipped profiles load (real providers without examples, fake with two)",
+          ["codex", "opencode", "gemini"].allSatisfy { ProviderProfile.load(provider: $0, directory: dir).exemplarCount == 0 }
+          && ProviderProfile.load(provider: "fake", directory: dir).exemplarCount == 2)
     ProviderProfile.override = many
     check("eval profile: ProviderProfile.current is the one hook and honours an override", ProviderProfile.current == many)
     ProviderProfile.override = nil
