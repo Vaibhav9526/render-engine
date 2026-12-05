@@ -679,6 +679,7 @@ case "selftest":
     MainActor.assumeIsolated { latencyAndRepairTests() }
     MainActor.assumeIsolated { geminiTests() }
     MainActor.assumeIsolated { geminiLiveTests() }
+    MainActor.assumeIsolated { evalTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
@@ -691,6 +692,12 @@ case "bakeoff":
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     Task { @MainActor in exit(await Bakeoff.main(Array(arguments.dropFirst()))) }
+    NSApp.run()
+case "eval":
+    // ore eval --providers fake,codex,opencode/<model>,gemini/<model> --suite builtin|<file> --runs N --out <dir> [--voice] [--learn] [--no-profile] [--report-only]
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    Task { @MainActor in exit(await Eval.main(Array(arguments.dropFirst()))) }
     NSApp.run()
 case "assistant":
     MainActor.assumeIsolated { AppShell.run() }
@@ -1039,7 +1046,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: eval, anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, pill-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
