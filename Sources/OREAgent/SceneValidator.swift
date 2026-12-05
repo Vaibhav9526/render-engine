@@ -41,6 +41,8 @@ struct SceneValidator {
         let knownAssembly = assembly.map { AssemblyCatalog.parts(name: $0, params: [:]) != nil } ?? false
         if Self.paths.contains(kind) {
             guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
+            // A line or arrow whose points all coincide draws nothing.
+            if let path, let first = path.first, path.allSatisfy({ hypot($0.x - first.x, $0.y - first.y) < 2 }) { return nil }
         } else if Self.anchored.contains(kind) {
             guard at != nil || (rect != nil && ["rect", "highlight"].contains(kind)) else { return nil }
             if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
@@ -51,6 +53,8 @@ struct SceneValidator {
         } else if !Self.stageActions.contains(kind) {
             return nil
         }
+        // A 3D label needs something to say or a part to name: an empty chip is never drawn.
+        if kind == "label3d", text?.isEmpty != false, wire.partID?.name == nil { return nil }
 
         let timing = Self.timing(kind: kind, text: text, path: path)
         var mark = Mark(kind: kind, text: text, duration: timing.duration, advance: timing.advance)
@@ -62,9 +66,10 @@ struct SceneValidator {
             mark.height = wire.height.map { min(max($0, 0), max(0, Double(canvas.height - at.y))) }
         }
         mark.pad = wire.pad.map { min(max($0, 0), 40) }
-        mark.radius = wire.radius.map { max($0, 0) }
-        mark.radiusX = wire.radiusX.map { max($0, 0) }
-        mark.radiusY = wire.radiusY.map { max($0, 0) }
+        // A zero or tiny radius would draw nothing; leave it unset so the renderer's default size is used.
+        mark.radius = wire.radius.flatMap { $0 >= 1 ? $0 : nil }
+        mark.radiusX = wire.radiusX.flatMap { $0 >= 1 ? $0 : nil }
+        mark.radiusY = wire.radiusY.flatMap { $0 >= 1 ? $0 : nil }
         mark.size = wire.size.map { min(max($0, 1), 80) }
         mark.color = wire.color
         mark.tint = wire.tint
@@ -90,6 +95,10 @@ struct SceneValidator {
 
     private func clampedPoint(_ raw: [Double]) -> CGPoint? {
         guard raw.count == 2, raw.allSatisfy(\.isFinite) else { return nil }
+        // Overshoot is clamped to the edge; a point more than a whole canvas outside it is a wrong placement and is dropped.
+        let slackX = Double(canvas.width), slackY = Double(canvas.height)
+        guard raw[0] >= -slackX, raw[0] <= Double(canvas.width) + slackX,
+              raw[1] >= -slackY, raw[1] <= Double(canvas.height) + slackY else { return nil }
         return CGPoint(x: min(max(raw[0], 0), max(0, Double(canvas.width))),
                        y: min(max(raw[1], 0), max(0, Double(canvas.height))))
     }

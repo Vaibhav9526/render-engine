@@ -31,12 +31,15 @@ extension StageRenderer {
             let centre = object.model * SIMD4<Float>(index.centre, 1)
             let centreWorld = SIMD3(centre.x, centre.y, centre.z)
             guard let home = screen(centreWorld) else { continue }
-            if !Self.isCovered(centreWorld, by: object.id, in: frame) {
+            let covered = Self.isCovered(centreWorld, by: object.id, in: frame)
+            let inverse = object.model.inverse
+            // The centre of a ring, a cup or a row of blades can be empty space: the leader would end beside the part, not on it.
+            // The centre counts only when the eye's line through it meets the part's own mesh.
+            if !covered, Self.sightLineMeetsOwnMesh(object, centreWorld: centreWorld, inverse: inverse, frame: frame) {
                 result[Int(object.id)] = LabelAnchor(point: home, occluded: false)
                 continue
             }
-            // The centre is hidden (or in empty space behind a shell): try points on the part's own visible surface.
-            let inverse = object.model.inverse
+            // The centre is hidden (or in empty space): try points on the part's own visible surface.
             let eyeLocal4 = inverse * SIMD4(frame.eye, 1)
             let eyeLocal = SIMD3(eyeLocal4.x, eyeLocal4.y, eyeLocal4.z)
             var best: (CGPoint, CGFloat)?
@@ -47,9 +50,16 @@ extension StageRenderer {
                 let distance = hypot(point.x - home.x, point.y - home.y)
                 if best == nil || distance < best!.1 { best = (point, distance) }
             }
-            result[Int(object.id)] = LabelAnchor(point: best?.0 ?? home, occluded: best == nil)
+            result[Int(object.id)] = LabelAnchor(point: best?.0 ?? home, occluded: best == nil && covered)
         }
         return result
+    }
+
+    /// Does the line from the eye through `centreWorld` cross the part's own surface (so a mark there is drawn on the part)?
+    static func sightLineMeetsOwnMesh(_ object: StudioObject, centreWorld: SIMD3<Float>, inverse: float4x4, frame: StudioFrame) -> Bool {
+        let o4 = inverse * SIMD4(frame.eye, 1), c4 = inverse * SIMD4(centreWorld, 1)
+        let origin = SIMD3(o4.x, o4.y, o4.z)
+        return object.mesh.index.blocks(origin: origin, direction: SIMD3(c4.x, c4.y, c4.z) - origin, tMax: 1000)
     }
 
     /// Is any other opaque part's real surface between the eye and `world`?

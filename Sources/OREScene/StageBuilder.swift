@@ -21,6 +21,12 @@ public enum StageBuilder {
     /// The renderer's parts plus, parallel to them, the key the model used to refer to each (its name, its number, or its
     /// position). The renderer numbers parts 1...N in this order, which is what a label's `partID` must be.
     public static func resolved(from mark: Mark) -> (parts: [StagePart], keys: [String]) {
+        let full = resolvedFull(from: mark)
+        return (full.parts, full.keys)
+    }
+
+    /// `resolved`, plus how the model named each part (its own spelling and number) for label matching.
+    public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
         var own = Array((mark.parts ?? []).prefix(40))
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
         // more likely to be integers, so a small, fractional set of angles is read as radians. Assembly parts are always degrees.
@@ -39,6 +45,7 @@ public enum StageBuilder {
         motions += own.map { ($0, true) }
         var parts: [StagePart] = []
         var keys: [String] = []
+        var identities: [LabelResolver.Identity] = []
         for (index, entry) in motions.enumerated() {
             let p = entry.part
             var rot = vector(p.rot)
@@ -49,9 +56,11 @@ public enum StageBuilder {
             let part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
                                  mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
             parts.append(StageRepair.apply(part).part)
-            keys.append((p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased())
+            let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
+            keys.append(key)
+            identities.append(LabelResolver.Identity(key: key, name: p.name, id: p.id))
         }
-        return (parts, keys)
+        return (parts, keys, identities)
     }
 
     /// What the engine-style repairs changed in the model's parts, worded for the model (for example "turned the same way by axis and rot").
@@ -126,31 +135,21 @@ public enum StageBuilder {
     /// The scene for a reply: if one beat carries a `stage3d` mark, the stage, its sheet and its start time (the start of that
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
-        var beats = beats
+        // A 3D model never appears in silence: it waits for a beat that has narration.
+        var beats = SceneRepair.holdSilentStages(beats)
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                let (parts, keys) = resolved(from: mark)
+                let (parts, _, identities) = resolvedFull(from: mark)
                 guard !parts.isEmpty else { break }
-                // Point every label at the renderer's part number (1...N in part order), whichever way the model named it.
-                let stageID = mark.stageID
-                for b in beats.indices {
-                    beats[b].marks = beats[b].marks.compactMap { m in
-                        guard m.kind == "label3d", m.stageID == nil || stageID == nil || m.stageID == stageID else { return m }
-                        let key = (m.partName ?? m.partID.map(String.init))?.lowercased()
-                        // First exact match wins; failing that, the first part whose name starts with or contains the word ("valve" finds "intake_valve").
-                        guard let key, let position = keys.firstIndex(of: key) ?? keys.firstIndex(where: { $0.hasPrefix(key) })
-                            ?? keys.firstIndex(where: { $0.contains(key) }) else { return nil }   // a label for a missing part is dropped
-                        var fixed = m
-                        fixed.partID = position + 1
-                        fixed.partName = nil
-                        return fixed
-                    }
-                }
+                // Point every label at the renderer's part number (1...N in part order), whichever way the model named it. A label
+                // whose part is not in the stage is dropped (with a logged reason), never drawn pointing at nothing.
+                beats = LabelResolver.repair(beats: beats, identities: identities, stageID: mark.stageID, hasStage: true)
                 let canvas = CGSize(width: width, height: height)
-                var hostID: String?
                 var sheet = sheetRect(parts: parts, requested: mark.rect, canvas: canvas)
+                beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
+                var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
                 // around), so a white square never floats inside a much larger card.
                 let header: CGFloat = 30, pad: CGFloat = 8
@@ -184,6 +183,12 @@ public enum StageBuilder {
                 break
             }
             start += index < lineDurations.count ? lineDurations[index] : 0
+        }
+        if scene.stage == nil {
+            // No usable stage: labels have nothing to point at and a window card has nothing to hold.
+            beats = LabelResolver.repair(beats: beats, identities: [], stageID: nil, hasStage: false)
+            beats = SceneRepair.dropEmptyCards(beats, stageRect: nil)
+            scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         }
         return scene
     }
