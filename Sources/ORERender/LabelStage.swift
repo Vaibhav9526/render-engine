@@ -18,7 +18,20 @@ extension InkRenderer {
             LabelAnchor(point: CGPoint(x: rect.minX + $0.point.x, y: rect.minY + $0.point.y), occluded: $0.occluded)
         }
         var silhouette: CGRect?
-        if let known = labelLayouts.silhouette {
+        let view = stageRenderer.userView
+        if !view.isIdentity {
+            // The person has turned the model: columns follow the silhouette at their pitch and zoom, over a whole turn of yaw. The
+            // result is cached by a coarse key so it is not rebuilt on every frame of a drag.
+            let key = SIMD3<Int>(Int((view.pitch * 20).rounded()), Int((view.zoom * 20).rounded()), Int(size.width))
+            if labelLayouts.turnedKey != key || labelLayouts.turned == nil {
+                var probe = view
+                probe.autoTime = 4 + 0.12 * Float(anchors.count + 8)
+                let found = stageRenderer.labelSilhouette(turned: probe, at: Double(probe.autoTime ?? 4), canvas: size)
+                labelLayouts.turned = found.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
+                labelLayouts.turnedKey = key
+            }
+            silhouette = labelLayouts.turned.map { CGRect(x: rect.minX + $0.minX, y: rect.minY + $0.minY, width: $0.width, height: $0.height) }
+        } else if let known = labelLayouts.silhouette {
             silhouette = known
         } else {
             let settled = 4 + 0.12 * Double(anchors.count + 8)

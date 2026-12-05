@@ -79,6 +79,13 @@ public enum AgentPrompt {
           Example: {"kind":"tube","name":"wall","pos":[0,1.1,0],"r":0.6,"inner":0.5,"h":2.2,"cut":180,"cutAt":90,"mat":"steel"}.
           Motion: "pose":[{"time":1,"rotation":[0,0,14]},{"time":3,"rotation":[0,0,-14]}] (seconds, degrees) rocks a part, for example a
           seesaw beam; "parent" (that part's name) rides it on another. A "motion" mark (spin, bob, move) shows moving parts.
+          Live motion (things move while you talk, starting once their part has grown in): per part "loop":[{"type":"spin","axis":"y",
+          "period":4} | {"type":"bob","axis":"y","amp":0.1,"period":2} | {"type":"pulse","amp":0.2,"period":1.2} | {"type":"flow",
+          "path":[[x,y,z],..],"period":3,"count":4,"fall":true} (the part slides along the path and loops; "count" copies; "from"/"to" 0..1 limit
+          it to part of the cycle) | {"type":"ripple","period":2.4,"amp":1.5,"from":0.45,"to":1,"count":3} (a thin torus on water that
+          expands and fades)]. Stage "emitters":[{"pos":[x,y,z],"after":"crater","dir":[0,1,0],"spread":30,"speed":[1,3],"life":1.3,
+          "rate":80,"gravity":-4,"size":[0.1,0.03],"color":["ffe08a","ff4a10"],"alpha":[1,0],"glow":true}] spray particles (sparks
+          glow:true; smoke glow:false with gravity>0, size growing). Use at most 3 emitters, 4 loops per part, life 0.2-6, period 0.2-60.
           Materials: steel, alu, titanium, chrome, brass, gold, copper, iron, rubber, glass, water, wood, ceramic, paper, black, glow,
           paint, plastic; tint with "paint:leaf", "paint:blue" or "glow:orange". Pick by what the real object is made of (metal engine, glass cell wall).
           REALISM RULES. Real proportions beat decoration: a mug is about 0.8 as wide as tall, a bottle 3 to 4 times taller than wide, a

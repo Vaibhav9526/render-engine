@@ -34,6 +34,9 @@ struct SceneValidator {
         let rect = wire.rect.flatMap(clampedRect)
         let parts = wire.parts?.filter { Self.partKinds.contains($0.kind) }.map { part in
             var part = part
+            // Looping motions: keep the valid ones (at most 4 per part); a bad range drops that loop, never the part.
+            if let loops = part.loop { part.loop = Array(loops.filter { $0.problem == nil }.prefix(StagePartLoop.maxPerPart)) }
+            if part.loop?.isEmpty == true { part.loop = nil }
             if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
         }
@@ -84,6 +87,13 @@ struct SceneValidator {
         }
         mark.camera = wire.camera
         mark.motion = wire.motion
+        // Particle emitters: at most 3 per stage, bad ranges dropped, at most 300 particles each.
+        let emitters = wire.emitters?.filter { $0.problem == nil }.prefix(StageEmitter.maxPerStage).map { emitter -> StageEmitter in
+            var e = emitter
+            e.max = min(e.max ?? StageEmitter.maxParticles, StageEmitter.maxParticles)
+            return e
+        }
+        mark.emitters = (emitters?.isEmpty ?? true) ? nil : emitters
         mark.side = wire.side
         return mark
     }
@@ -271,11 +281,12 @@ private struct WireMark: Decodable {
     let params: LenientNumbers?
     let camera: StageCamera?
     let motion: StageMotion?
+    let emitters: [StageEmitter]?
     let side: String?
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, side
+        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, emitters, side
     }
 }
 
