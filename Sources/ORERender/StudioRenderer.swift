@@ -4,20 +4,23 @@ import Foundation
 
 struct StudioTargets {
     let color: MTLTexture
+    let samples: MTLTexture
     let depth: MTLTexture
+    let contact: MTLTexture
     let ao: StudioAOTargets
-    let ids: StudioIDTargets
 
-    init?(device: MTLDevice, width: Int, height: Int, hasTransparency: Bool) {
-        guard let color = Self.texture(device, .bgra8Unorm, width, height),
-              let depth = Self.texture(device, .depth32Float, width, height, read: false),
+    init?(device: MTLDevice, width: Int, height: Int, sampleCount: Int) {
+        guard let color = Self.texture(device, .rgba16Float, width, height),
+              let depth = Self.attachment(device, .depth32Float, width, height, samples: sampleCount),
+              let contact = Self.texture(device, .r16Float, (width + 3) / 4, (height + 3) / 4),
               let ao = StudioAOTargets(device: device, width: width, height: height),
-              let ids = StudioIDTargets(device: device, width: width, height: height,
-                                        hasTransparency: hasTransparency) else { return nil }
+              let samples = sampleCount == 1 ? color :
+                  Self.attachment(device, .rgba16Float, width, height, samples: sampleCount) else { return nil }
         self.color = color
+        self.samples = samples
         self.depth = depth
+        self.contact = contact
         self.ao = ao
-        self.ids = ids
     }
 
     static func texture(_ device: MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
@@ -27,11 +30,15 @@ struct StudioTargets {
         d.usage = read ? [.renderTarget, .shaderRead] : .renderTarget
         return device.makeTexture(descriptor: d)
     }
-}
-
-struct StudioImage {
-    let texture: MTLTexture
-    let ids: StudioIDTargets
+    private static func attachment(_ device: MTLDevice, _ format: MTLPixelFormat,
+                                   _ width: Int, _ height: Int, samples: Int) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        d.textureType = samples > 1 ? .type2DMultisample : .type2D
+        d.sampleCount = samples
+        d.storageMode = device.supportsFamily(.apple1) ? .memoryless : .private
+        d.usage = .renderTarget
+        return device.makeTexture(descriptor: d)
+    }
 }
 
 struct StudioFrameUniforms {
@@ -55,13 +62,13 @@ private struct StudioObjectUniforms {
 final class StudioRenderer {
     private let device: MTLDevice
     private let ambientOcclusion: StudioAmbientOcclusion
-    private let outline: StudioOutline
+    private let sampleCount: Int
     private let room: StudioRoomLighting
     private let shadowPipeline: MTLRenderPipelineState
+    private let contactPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
     private let surfacePipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
-    private let resolvePipeline: MTLRenderPipelineState
     private let depthOn: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private let depthRead: MTLDepthStencilState
@@ -70,16 +77,19 @@ final class StudioRenderer {
 
     init(device: MTLDevice) throws {
         self.device = device
+        sampleCount = [4, 2, 1].first(where: { device.supportsTextureSampleCount($0) }) ?? 1
         let library = try device.makeLibrary(source: StudioShaders.source, options: nil)
         ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
-        outline = try StudioOutline(device: device, library: library)
         room = try StudioRoomLighting(device: device, library: library)
-        particles = try StudioParticles(device: device)
+        particles = try StudioParticles(device: device, sampleCount: sampleCount)
         shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
-        groundPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact", blend: true)
-        surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface", blend: true)
-        compositePipeline = try Self.pipeline(device, library, "studio_quad", "studio_composite", depth: false, blend: true)
-        resolvePipeline = try Self.pipeline(device, library, "studio_quad", "studio_resolve", depth: false)
+        contactPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact_mask",
+                                            color: .r16Float, depth: false)
+        groundPipeline = try Self.pipeline(device, library, "studio_quad", "studio_contact",
+                                           color: .rgba16Float, blend: true, samples: sampleCount)
+        surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface",
+                                            color: .rgba16Float, blend: true, samples: sampleCount)
+        compositePipeline = try Self.pipeline(device, library, "studio_quad", "studio_composite", depth: false)
 
         let ds = MTLDepthStencilDescriptor()
         ds.depthCompareFunction = .less
@@ -100,12 +110,13 @@ final class StudioRenderer {
 
     static func pipeline(_ device: MTLDevice, _ library: MTLLibrary, _ vertex: String, _ fragment: String?,
                          color: MTLPixelFormat = .bgra8Unorm, depth: Bool = true,
-                         blend: Bool = false) throws -> MTLRenderPipelineState {
+                         blend: Bool = false, samples: Int = 1) throws -> MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment ?? vertex
         d.vertexFunction = library.makeFunction(name: vertex)
         d.fragmentFunction = fragment.flatMap { library.makeFunction(name: $0) }
         d.depthAttachmentPixelFormat = depth ? .depth32Float : .invalid
+        d.rasterSampleCount = samples
         let c = d.colorAttachments[0]!
         c.pixelFormat = color
         c.isBlendingEnabled = blend
@@ -119,11 +130,11 @@ final class StudioRenderer {
     }
 
     func render(_ stage: StudioStage, in viewport: StudioViewport, at time: Float,
-                commandBuffer: MTLCommandBuffer) -> StudioImage? {
+                commandBuffer: MTLCommandBuffer) -> MTLTexture? {
         let frame = stage.frame(at: time, viewport: viewport)
         if stage.targets?.color.width != viewport.width || stage.targets?.color.height != viewport.height {
             stage.targets = StudioTargets(device: device, width: viewport.width, height: viewport.height,
-                                          hasTransparency: stage.hasTransparency)
+                                          sampleCount: sampleCount)
         }
         if shadowMap == nil {
             let size = StudioShadowFrame.mapSize
@@ -135,7 +146,7 @@ final class StudioRenderer {
         var uniforms = StudioFrameUniforms(viewProjection: frame.viewProjection,
                                            lightProjection: frame.shadow.viewProjection, eye: SIMD4(frame.eye, 1),
                                            light: SIMD4(frame.shadow.direction, frame.shadow.radius), ground: frame.shadow.ground,
-                                           shadow: SIMD4(frame.shadow.depthRange, 3.0, 0, 0),
+                                           shadow: SIMD4(frame.shadow.depthRange, 0, Float(viewport.width), Float(viewport.height)),
                                            environment: SIMD4(cos(frame.yaw), sin(frame.yaw), 0, 0))
         let lightPass = MTLRenderPassDescriptor()
         lightPass.depthAttachment.texture = shadowMap
@@ -152,29 +163,43 @@ final class StudioRenderer {
         }
         lightEncoder.endEncoding()
 
+        let contactPass = MTLRenderPassDescriptor()
+        contactPass.colorAttachments[0].texture = targets.contact
+        contactPass.colorAttachments[0].loadAction = .clear
+        contactPass.colorAttachments[0].clearColor = MTLClearColor()
+        contactPass.colorAttachments[0].storeAction = .store
+        guard let contactEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: contactPass) else { return nil }
+        contactEncoder.label = "Studio contact shadow mask"
+        contactEncoder.setRenderPipelineState(contactPipeline)
+        Self.setFrame(&uniforms, on: contactEncoder, fragment: true)
+        contactEncoder.setFragmentTexture(shadowMap, index: 0)
+        contactEncoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        contactEncoder.endEncoding()
+
         var ao = StudioAOUniforms(frame: frame, width: viewport.width, height: viewport.height)
         guard ambientOcclusion.render(targets.ao, frame: frame, frameUniforms: &uniforms, uniforms: &ao,
                                       depthOn: depthOn, commandBuffer: commandBuffer) else { return nil }
 
         let colorPass = MTLRenderPassDescriptor()
-        colorPass.colorAttachments[0].texture = targets.color
+        colorPass.colorAttachments[0].texture = targets.samples
         colorPass.colorAttachments[0].loadAction = .clear
         colorPass.colorAttachments[0].clearColor = .init(red: 0, green: 0, blue: 0, alpha: 0)
-        colorPass.colorAttachments[0].storeAction = .store
+        colorPass.colorAttachments[0].storeAction = sampleCount > 1 ? .multisampleResolve : .store
+        if sampleCount > 1 { colorPass.colorAttachments[0].resolveTexture = targets.color }
         colorPass.depthAttachment.texture = targets.depth
         colorPass.depthAttachment.loadAction = .clear
         colorPass.depthAttachment.clearDepth = 1
-        let live = stage.emitters.isEmpty ? nil : stage.particles(at: time)
-        colorPass.depthAttachment.storeAction = live == nil ? .dontCare : .store
+        colorPass.depthAttachment.storeAction = .dontCare
         guard let colorEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: colorPass) else { return nil }
-        colorEncoder.label = "Studio ground and parts"
+        colorEncoder.label = "Studio ground, parts and particles"
         Self.setFrame(&uniforms, on: colorEncoder, fragment: true)
-        colorEncoder.setFragmentTexture(shadowMap, index: 0)
+        colorEncoder.setFragmentTexture(targets.contact, index: 0)
         colorEncoder.setRenderPipelineState(groundPipeline)
         colorEncoder.setDepthStencilState(depthOff)
         colorEncoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         colorEncoder.setRenderPipelineState(surfacePipeline)
         colorEncoder.setDepthStencilState(depthOn)
+        colorEncoder.setFragmentTexture(shadowMap, index: 0)
         colorEncoder.setFragmentTexture(targets.ao.distance, index: 1)
         colorEncoder.setFragmentTexture(targets.ao.blurred, index: 2)
         colorEncoder.setFragmentTexture(radiance, index: 3)
@@ -183,31 +208,38 @@ final class StudioRenderer {
         for object in frame.objects where object.opaque { Self.draw(object, on: colorEncoder, fragment: true) }
         if stage.hasTransparency {
             let forward = SIMD4(frame.forward, 0)
-            let transparent = frame.objects.filter { !$0.opaque }.sorted {
-                simd_dot(forward, $0.model.columns.3) > simd_dot(forward, $1.model.columns.3)
+            var transparent: [(object: StudioObject, depth: Float)] = []
+            for object in frame.objects where !object.opaque && object.material.color.w > 0 {
+                // Profile and endpoint meshes can be offset from their pivot.
+                let index = object.mesh.index
+                let localCenter: SIMD3<Float> = (index.low + index.high) * 0.5
+                let center = simd_mul(object.model, SIMD4(localCenter, 1))
+                transparent.append((object, simd_dot(forward, center)))
+            }
+            transparent.sort {
+                $0.depth == $1.depth ? $0.object.id < $1.object.id : $0.depth > $1.depth
             }
             colorEncoder.setDepthStencilState(depthRead)
-            for object in transparent { Self.draw(object, on: colorEncoder, fragment: true) }
+            for layer in transparent { Self.draw(layer.object, on: colorEncoder, fragment: true) }
+        }
+        if !stage.emitters.isEmpty {
+            let live = stage.particles(at: time)
+            colorEncoder.setDepthStencilState(depthRead)
+            particles.encode(smoke: live.smoke, glow: live.glow, viewProjection: frame.viewProjection, viewportHeight: viewport.height,
+                             on: colorEncoder)
         }
         colorEncoder.endEncoding()
-        if let live {
-            particles.encode(smoke: live.smoke, glow: live.glow, viewProjection: frame.viewProjection, viewportHeight: viewport.height,
-                             color: targets.color, depth: targets.depth, depthState: depthRead, on: commandBuffer)
-        }
-        guard outline.render(targets.ids, objects: frame.objects, frame: &uniforms, depthState: depthOn,
-                             commandBuffer: commandBuffer) else { return nil }
-        return StudioImage(texture: targets.color, ids: targets.ids)
+        return targets.color
     }
 
-    func composite(_ image: StudioImage, opacity: Float, on encoder: MTLRenderCommandEncoder) {
-        outline.bind(image, opacity: opacity, to: encoder)
+    func composite(_ texture: MTLTexture, opacity: Float, background: MTLClearColor?, on encoder: MTLRenderCommandEncoder) {
+        let clear = background ?? MTLClearColor()
+        var backdrop = SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), Float(clear.alpha))
+        var fade = opacity
         encoder.setRenderPipelineState(compositePipeline)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-    }
-
-    func resolve(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) {
-        encoder.setRenderPipelineState(resolvePipeline)
         encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentBytes(&backdrop, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&fade, length: MemoryLayout<Float>.stride, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 

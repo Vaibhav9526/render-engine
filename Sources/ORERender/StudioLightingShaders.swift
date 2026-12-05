@@ -1,9 +1,6 @@
 extension StudioShaders {
     static let lighting = """
-    static float3 srgbDecode(float3 encoded) {
-        return select(pow((encoded + 0.055) / 1.055, float3(2.4)), encoded / 12.92, encoded <= 0.04045);
-    }
-
+    // Tone-map the light on each surface before the display-linear transparency and coverage resolve.
     static float3 agx(float3 linear) {
         const float3x3 toRec2020 = float3x3(float3(0.6274, 0.0691, 0.0164),
                                            float3(0.3293, 0.9195, 0.0880),
@@ -17,14 +14,14 @@ extension StudioShaders {
         const float3x3 outset = float3x3(float3(1.1271005818, -0.1413297635, -0.1413297635),
                                         float3(-0.1106066431, 1.1578237022, -0.1106066431),
                                         float3(-0.0164939387, -0.0164939387, 1.2519364066));
-        float3 exposed = inset * (toRec2020 * (1.7 * linear));
+        float3 exposed = inset * (toRec2020 * (1.55 * linear));
         float3 ev = clamp(log2(max(exposed, 1e-10)), -12.47393, 4.026069);
         float3 x = (ev + 12.47393) / 16.5;
         float3 curve = (((((15.5 * x - 40.14) * x + 31.96) * x - 6.868) * x + 0.4298) * x + 0.1191) * x - 0.00232;
-        float grey = dot(curve, float3(0.2126, 0.7152, 0.0722));
-        float3 look = mix(float3(grey), pow(max(curve, 0.0), float3(1.3)), 1.16);
+        float grey = dot(curve, float3(0.2627, 0.6780, 0.0593));
+        float3 look = mix(float3(grey), pow(max(curve, 0.0), float3(1.22)), 1.14);
         float3 display = toSRGB * pow(max(outset * look, 0.0), float3(2.2));
-        return srgbEncode(saturate(display));
+        return saturate(display);
     }
 
     static float3 orientProbe(float3 direction, float2 yaw) {
@@ -33,7 +30,9 @@ extension StudioShaders {
     }
 
     static float fresnelWeight(float cosine) {
-        return pow(1 - saturate(cosine), 5);
+        float x = 1 - saturate(cosine);
+        float x2 = x * x;
+        return x2 * x2 * x;
     }
 
     static float ggx(float ndl, float ndv, float ndh, float roughness) {
@@ -51,7 +50,8 @@ extension StudioShaders {
         float ndl = saturate(dot(n, l));
         if (ndl <= 0) return 0;
         float ndv = max(dot(n, v), 1e-4);
-        float3 h = normalize(v + l);
+        float3 halfVector = v + l;
+        float3 h = halfVector * rsqrt(max(dot(halfVector, halfVector), 1e-12));
         float ndh = saturate(dot(n, h));
         float weight = fresnelWeight(dot(v, h));
         float3 fresnel = mix(f0, float3(1), weight);
@@ -73,56 +73,75 @@ extension StudioShaders {
                                    texturecube<half> radiance [[texture(3)]], texturecube<half> irradiance [[texture(4)]],
                                    constant AOFrame& aoFrame [[buffer(3)]]) {
         constexpr sampler linear(filter::linear, mip_filter::linear);
-        float3 v = normalize(frame.eye.xyz - in.world);
+        float3 view = frame.eye.xyz - in.world;
+        float3 v = view * rsqrt(max(dot(view, view), 1e-12));
         float3 n = dot(in.normal, in.normal) > 1e-12 ? normalize(in.normal) : v;
         float glass = object.effects.y;
-        float ndv = saturate(dot(n, v));
+        float facing = dot(n, v);
+        float3 base = srgbDecode(object.color.rgb);
         if (glass < 0) {
             // An emissive halo fades to zero at its silhouette and never reflects the studio lights.
-            if (ndv <= 0) discard_fragment();
-            float opacity = object.color.a * smoothstep(0.0, 1.0, ndv);
-            return float4(object.color.rgb * opacity, opacity);
+            if (facing <= 0) discard_fragment();
+            float opacity = object.color.a * smoothstep(0.0, 1.0, facing);
+            return float4(base * opacity, opacity);
         }
-        if (glass > 0 && dot(n, v) < 0) discard_fragment();
-        float3 base = srgbDecode(object.color.rgb);
-        float grainAxis = in.local.x + 0.15 * sin(in.local.z * 7)
-                        + 0.035 * sin(in.local.y * 21 + in.local.z * 13);
-        float grain = 0.5 + 0.5 * sin(grainAxis * 52);
-        base *= 1 - object.effects.w * 0.16 * grain * (1 - smoothstep(0.25, 0.65, fwidth(grainAxis * 52)));
-        float3 f0 = mix(float3(0.04), base, object.surface.y);
-        float3 diffuse = base * (1 - object.surface.y) * (1 - 0.90 * glass);
-        bool opaque = object.color.a >= 1 && glass == 0;
-        float visibility = opaque ? shadowVisibility(in.world, n, frame, map) : 1;
-        float ao = opaque ? resolveAO(in.position.xy, in.world, cameraDepth, occlusion, aoFrame) : 1;
+        // Filter sharp highlights where a curved normal changes across a pixel.
         float3 nx = dfdx(n), ny = dfdy(n);
-        float variation = min(0.18, dot(nx, nx) + dot(ny, ny));
+        float variation = min(0.20, 0.65 * (dot(nx, nx) + dot(ny, ny)));
         float roughness = min(1.0, sqrt(object.surface.x * object.surface.x + variation));
-        float coatRoughness = min(1.0, sqrt(object.surface.w * object.surface.w + variation));
-        float coat = object.surface.z;
-
-        float3 key = directLight(diffuse, f0, n, v, frame.light.xyz, roughness, coat, coatRoughness, float3(2.4))
-                   * mix(0.55, 1.0, visibility) * mix(0.7, 1.0, ao);
-        float3 rimDirection = normalize(float3(-0.65, 0.35, -0.65));
-        float3 rim = directLight(diffuse, f0, n, v, rimDirection, roughness, coat, coatRoughness,
-                                 float3(0.40, 0.47, 0.55));
-
-        float3 ambient = float3(irradiance.sample(linear, orientProbe(n, frame.environment.xy), level(0)).rgb);
+        float ndv = saturate(facing);
         float3 reflection = orientProbe(reflect(-v, n), frame.environment.xy);
         float levels = float(radiance.get_num_mip_levels() - 1);
         float3 prefiltered = float3(radiance.sample(linear, reflection, level(roughness * levels)).rgb);
+        if (glass > 0) {
+            // A single visible interface per surface. Alpha is intercepted light, split into reflection and body tint.
+            if (facing < 0) discard_fragment();
+            float edge = fresnelWeight(ndv);
+            float reflected = min(0.86, mix(object.surface.w, 1.0, edge)) * saturate(6 * object.color.a);
+            float density = 1 - pow(max(0.0, 1 - object.color.a), 0.42 + 0.5 * (1 - ndv));
+            density *= 1 - reflected;
+            float3 reflectedColor = agx(0.12 + prefiltered);
+            float3 body = base * (0.65 + 0.35 * object.color.a);
+            return float4(reflectedColor * reflected + body * density, reflected + density);
+        }
+
+        if (object.effects.w > 0) {
+            float grainAxis = in.local.x + 0.15 * sin(in.local.z * 7)
+                            + 0.035 * sin(in.local.y * 21 + in.local.z * 13);
+            float grain = 0.5 + 0.5 * sin(grainAxis * 52);
+            base *= 1 - 0.16 * grain * (1 - smoothstep(0.25, 0.65, fwidth(grainAxis * 52)));
+        }
+        float3 f0 = mix(float3(0.04), base, object.surface.y);
+        float3 diffuse = base * (1 - object.surface.y);
+        bool opaque = object.color.a >= 1;
+        float visibility = opaque ? shadowVisibility(in.world, n, frame, map) : 1;
+        float ao = opaque ? resolveAO(in.position.xy, in.world, cameraDepth, occlusion, aoFrame) : 1;
+        float coat = object.surface.z;
+        float coatRoughness = min(1.0, sqrt(object.surface.w * object.surface.w + variation));
+
+        float3 key = directLight(diffuse, f0, n, v, frame.light.xyz, roughness, coat, coatRoughness,
+                                 float3(2.28, 2.19, 2.07))
+                   * mix(0.34, 1.0, visibility) * mix(0.76, 1.0, ao);
+        float3 rimDirection = orientProbe(float3(-0.676, 0.302, -0.672),
+                                          float2(frame.environment.x, -frame.environment.y));
+        float3 rim = directLight(diffuse, f0, n, v, rimDirection, roughness, coat, coatRoughness,
+                                 float3(0.41, 0.50, 0.63)) * mix(0.64, 1.0, ao);
+
+        float3 ambient = float3(irradiance.sample(linear, orientProbe(n, frame.environment.xy), level(0)).rgb);
         float2 fit = splitSum(ndv, roughness);
         float3 specular = prefiltered * max(0.0, f0 * fit.x + fit.y);
         float2 coatFit = splitSum(ndv, coatRoughness);
         float3 coatReflection = float3(radiance.sample(linear, reflection, level(coatRoughness * levels)).rgb);
         float coatWeight = coat * mix(0.04, 1.0, fresnelWeight(ndv));
-        float3 environment = (0.72 * diffuse * ambient + specular) * (1 - coatWeight)
+        float3 bounce = max(-n.y, 0.0) * float3(0.16, 0.13, 0.10);
+        float3 environment = (diffuse * (0.74 * ambient + bounce) + specular) * (1 - coatWeight)
                            + coat * coatReflection * max(0.0, 0.04 * coatFit.x + coatFit.y);
-        environment *= mix(0.25, 1.0, ao);
+        environment *= mix(0.12, 1.0, ao);
         float3 sheen = object.effects.x * pow(1 - ndv, 3) * ambient * 0.32;
         float emission = object.effects.z;
         float3 lit = agx(key + rim + environment + sheen + base * emission);
-        lit = mix(lit, max(lit * 0.64, object.color.rgb), emission * 0.72);
-        float opacity = mix(object.color.a, mix(object.color.a, 0.88, fresnelWeight(ndv)), glass);
+        lit = mix(lit, max(lit * 0.64, base), emission * 0.72);
+        float opacity = object.color.a;
         return float4(lit * opacity, opacity);
     }
     """

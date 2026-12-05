@@ -4,7 +4,7 @@ import OREScene
 struct StageMaterial {
     let color: SIMD4<Float>
     // Packed to keep the Swift and Metal uniform layouts identical.
-    let surface: SIMD4<Float> // roughness, metalness, clearcoat, coat roughness
+    let surface: SIMD4<Float> // roughness, metalness, clearcoat, coat roughness (or interface reflectance)
     let effects: SIMD4<Float> // sheen, optical effect (glass > 0, halo < 0), emission, wood grain
 
     private struct Preset {
@@ -14,7 +14,7 @@ struct StageMaterial {
         let coat: Float
         let coatRoughness: Float
         var sheen: Float = 0
-        var glass: Float = 0
+        var interfaceReflectance: Float = 0
         var glow: Float = 0
         var opacity: Float = 1
         var halo: Bool = false
@@ -30,8 +30,9 @@ struct StageMaterial {
         "copper": .init(hex: 0xb37f60, roughness: 0.31, metalness: 0.95, coat: 0.13, coatRoughness: 0.22),
         "iron": .init(hex: 0x585d65, roughness: 0.52, metalness: 0.90, coat: 0.05, coatRoughness: 0.33),
         "rubber": .init(hex: 0x34383d, roughness: 0.81, metalness: 0, coat: 0, coatRoughness: 0.5, sheen: 0.55),
-        "glass": .init(hex: 0x9ebfcb, roughness: 0.09, metalness: 0, coat: 0.55, coatRoughness: 0.12, glass: 1, opacity: 0.24),
-        "water": .init(hex: 0x3f7390, roughness: 0.15, metalness: 0, coat: 0.32, coatRoughness: 0.16, glass: 1, opacity: 0.35),
+        // Normal-incidence reflectance for n = 1.50 (glass) and n = 1.33 (water).
+        "glass": .init(hex: 0x9ebfcb, roughness: 0.11, metalness: 0, coat: 0.55, coatRoughness: 0.12, interfaceReflectance: 0.04, opacity: 0.24),
+        "water": .init(hex: 0x3f7390, roughness: 0.17, metalness: 0, coat: 0.32, coatRoughness: 0.16, interfaceReflectance: 0.02, opacity: 0.35),
         "wood": .init(hex: 0xc99a68, roughness: 0.63, metalness: 0, coat: 0.17, coatRoughness: 0.40),
         "ceramic": .init(hex: 0xfaf7f0, roughness: 0.33, metalness: 0, coat: 0.65, coatRoughness: 0.18),
         "paper": .init(hex: 0xe8e6e1, roughness: 0.93, metalness: 0, coat: 0, coatRoughness: 0.70),
@@ -101,8 +102,9 @@ struct StageMaterial {
             guard (0...1).contains(value) else { throw StageError("3D material overrides must be within 0...1") }
         }
         color = SIMD4(Self.rgb(hex), part.opacity ?? preset.opacity)
+        let optical = preset.interfaceReflectance > 0
         surface = SIMD4(max(0.045, part.roughness ?? preset.roughness), part.metalness ?? preset.metalness,
-                         part.clearcoat ?? preset.coat, preset.coatRoughness)
-        effects = SIMD4(preset.sheen, preset.halo ? -1 : preset.glass, preset.glow, name == "wood" ? 1 : 0)
+                         part.clearcoat ?? preset.coat, optical ? preset.interfaceReflectance : preset.coatRoughness)
+        effects = SIMD4(preset.sheen, preset.halo ? -1 : (optical ? 1 : 0), preset.glow, name == "wood" ? 1 : 0)
     }
 }
