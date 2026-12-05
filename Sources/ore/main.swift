@@ -641,6 +641,7 @@ let command = arguments.first ?? ""
 switch command {
 case "selftest":
     labelTests()
+    animLabelTests()
     framingTests()
     sceneTests()
     voiceTests()
@@ -887,6 +888,10 @@ case "ask":
     NSApp.setActivationPolicy(.accessory)
     Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
     NSApp.run()
+case "anim-frames":
+    // ore anim-frames <dir>: 12 frames each of a label write-on, the turntable and the card and stage entry (light and dark).
+    guard arguments.count == 2 else { print("usage: ore anim-frames <dir>"); exit(2) }
+    do { try animFrames(into: arguments[1]) } catch { print("anim-frames failed:", error); exit(1) }
 case "snapshot-agent":
     // ore snapshot-agent <beats.jsonl> <seconds> <out.png> <#rrggbb|transparent>: the model's own JSON Lines, through the real
     // parser and stage builder, rendered offscreen.

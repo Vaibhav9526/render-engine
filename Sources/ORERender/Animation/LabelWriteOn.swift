@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 /// Timing of one handwritten 3D label being written on. Pure: everything is a function of the seconds since the label started and
@@ -57,4 +58,31 @@ public enum LabelWriteOn {
 
     /// Seconds until the last letter is down (not counting the pen fade).
     public static func duration(characters: Int) -> Double { textLead + Double(max(0, characters)) / charactersPerSecond }
+
+    /// x offsets in points (from the line start) of the N + 1 letter edges of `text`, N = `text.count` (grapheme clusters, so
+    /// accents, emoji and CJK are one letter each). Nil when the line has no usable edges (right to left or mixed direction text,
+    /// whose caret offsets are not increasing), in which case callers sweep left to right.
+    static func glyphEdges(line: CTLine, text: String) -> [Float]? {
+        guard !text.isEmpty else { return nil }
+        let range = CTLineGetStringRange(line)
+        let shown = range.location + range.length
+        let total = Float(CTLineGetTypographicBounds(line, nil, nil, nil))
+        var edges: [Float] = []
+        var utf16 = 0
+        for character in text {
+            edges.append(utf16 < shown ? Float(CTLineGetOffsetForStringIndex(line, utf16, nil)) : total)
+            utf16 += String(character).utf16.count
+        }
+        edges.append(total)
+        for i in 1..<edges.count where edges[i] < edges[i - 1] - 0.01 { return nil }
+        return edges.last! > edges.first! ? edges : nil
+    }
+
+    /// Letter edges for a label drawn in `fontName` at `size`; nil as above.
+    public static func glyphEdges(text: String, fontName: String, size: CGFloat) -> [Float]? {
+        InkFonts.ensureRegistered()
+        let attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(fontName as CFString, size, nil)]
+        return glyphEdges(line: CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs)), text: text)
+    }
+    public static var labelFontName: String { InkFonts.handwriting }
 }
