@@ -673,6 +673,7 @@ case "selftest":
     renderTests()
     MainActor.assumeIsolated { appTests() }
     MainActor.assumeIsolated { providerTests() }
+    MainActor.assumeIsolated { geminiTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)

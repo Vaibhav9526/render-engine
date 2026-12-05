@@ -15,8 +15,12 @@ public struct ReferenceStructure: Equatable {
         public var proportions: String
         public var material: String
         public var attachesTo: String
+        public init(name: String, shape: String, proportions: String = "", material: String = "", attachesTo: String = "") {
+            self.name = name; self.shape = shape; self.proportions = proportions; self.material = material; self.attachesTo = attachesTo
+        }
     }
 
+    public init(object: String, overall: String, parts: [Part]) { self.object = object; self.overall = overall; self.parts = parts }
     public var object: String
     public var overall: String
     public var parts: [Part]
@@ -72,7 +76,7 @@ public enum ReferenceResearch {
     }
 
     /// Strips control characters and characters that could break the JSON-lines prompt, collapses spaces, caps the length.
-    static func clean(_ value: Any?, max: Int) -> String {
+    public static func clean(_ value: Any?, max: Int) -> String {
         guard let text = value as? String else { return "" }
         let blocked = CharacterSet(charactersIn: "{}[]\"\\<>`")
         let mapped = text.unicodeScalars.map { scalar -> Character in
