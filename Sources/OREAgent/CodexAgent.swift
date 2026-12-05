@@ -101,11 +101,12 @@ public final class CodexAgent {
                 }
             }
         }
-        let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas)
+        let profile = ProviderProfile.current   // the one profile hook: effort, notes, lessons, exemplars
+        let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
         let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                           cropImages: extraImages.count, history: history)
         let effort = AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
-                                        explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"])
+                                        explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"] ?? profile.effort)
         // Reference research (Gemini only): a 3D or drawing ask for an object that is not an authored assembly is answered in two
         // calls. Step 1 speaks the talk beats at once while the web research runs in parallel (6 s budget); step 2 writes the
         // 3D scene with the verified REFERENCE and its beats are appended to the same parser, so the scene builds in after

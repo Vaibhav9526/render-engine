@@ -1,4 +1,5 @@
 import AppKit
+import OREAgent
 import OREScene
 import ORECursor
 import ORERender
@@ -166,6 +167,8 @@ final class LiveInk {
                 lengths.append(0)
             }
         }
+        // Fix label references (near-miss part names, labels for nothing) without touching any geometry.
+        lined = AgentRepair.repair(lined, strictness: ProviderProfile.current.repair).beats
         // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
         var scene = StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
         scene.busyRects = screenText.filter(\.isLine).map(\.rect)
