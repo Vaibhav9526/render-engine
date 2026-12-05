@@ -17,6 +17,17 @@ public enum SoundCue: String, CaseIterable {
     case markerBoardLoop = "marker_board_loop"
     case boardRub = "board_rub"
     case stickyPeel = "sticky_peel"
+    /// General effects for what a model does: a block sliding on a hard or a smooth surface, a heavy load set down, a wooden
+    /// knock (a latch or pivot), a light metal tap, a water drop, and three loops (gears ticking, air from a fan, a motor hum).
+    case slideHard = "slide_hard"
+    case slideSmooth = "slide_smooth"
+    case thudHeavy = "thud_heavy"
+    case clackWood = "clack_wood"
+    case metalClink = "metal_clink"
+    case waterDrip = "water_drip"
+    case gearTickLoop = "gear_tick_loop"
+    case airWhooshLoop = "air_whoosh_loop"
+    case motorHumLoop = "motor_hum_loop"
 }
 
 /// UI and renderer callers supply the cue at the event that should make it audible.
@@ -29,6 +40,7 @@ public final class SoundPlayer {
     public init(resourceURL: ((SoundCue) -> URL?)? = nil) {
         self.resourceURL = resourceURL ?? {
             Bundle.module.url(forResource: $0.rawValue, withExtension: "mp3", subdirectory: "Sounds")
+                ?? Bundle.module.url(forResource: $0.rawValue, withExtension: "m4a", subdirectory: "Sounds")
         }
     }
 

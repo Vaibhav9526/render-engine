@@ -385,7 +385,7 @@ func appTests() {
     } catch { check("voice settings round-trip", false) }
     check("caption word springs and onboarding stagger respect Reduce Motion", AppShell.testMotion())
     let sounds = SoundPlayer()
-    check("all nine sounds decode without playing", SoundCue.allCases.allSatisfy { (sounds.duration(of: $0) ?? 0) > 0 })
+    check("every bundled sound decodes without playing", SoundCue.allCases.allSatisfy { (sounds.duration(of: $0) ?? 0) > 0 })
     var lookups = 0
     let missingSounds = SoundPlayer(resourceURL: { _ in lookups += 1; return nil })
     missingSounds.play(.done)
