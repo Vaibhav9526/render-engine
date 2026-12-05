@@ -680,6 +680,7 @@ case "selftest":
     MainActor.assumeIsolated { providerTests() }
     MainActor.assumeIsolated { latencyAndRepairTests() }
     MainActor.assumeIsolated { geminiTests() }
+    MainActor.assumeIsolated { codexTierTests() }
     MainActor.assumeIsolated { geminiLiveTests() }
     MainActor.assumeIsolated { evalTests() }
     notchTests()
