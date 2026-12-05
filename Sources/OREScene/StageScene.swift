@@ -56,6 +56,9 @@ public struct StagePart: Codable, Equatable {
     public var shape: StageShape?
     /// Continuous motions that loop for as long as the stage is shown, starting when the part has grown in.
     public var loops: [StagePartLoop]?
+    /// The model's name for the part and its optional sound hint (a cue name or "none"); only the sound score reads them.
+    public var name: String?
+    public var sfx: String?
 
     public init(kind: String, pos: SIMD3<Float>? = nil, scale: SIMD3<Float>? = nil,
                 rot: SIMD3<Float>? = nil, mat: String? = nil, color: String? = nil,
