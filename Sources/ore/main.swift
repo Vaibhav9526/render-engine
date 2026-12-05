@@ -674,10 +674,15 @@ case "selftest":
     renderTests()
     MainActor.assumeIsolated { appTests() }
     MainActor.assumeIsolated { providerTests() }
+    MainActor.assumeIsolated { latencyAndRepairTests() }
     MainActor.assumeIsolated { geminiTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
+case "turn-latency":
+    // ore turn-latency: replays a fixture with a fake model and voice and prints where OUR time goes (see TurnLatency.swift).
+    _ = NSApplication.shared
+    exit(MainActor.assumeIsolated { TurnLatency.main() })
 case "bakeoff":
     // ore bakeoff --models codex,opencode/<model> --prompts builtin|<file> --runs N --out <dir> [--limit K]
     _ = NSApplication.shared

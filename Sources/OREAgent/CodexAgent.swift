@@ -60,6 +60,12 @@ public final class CodexAgent {
     }
 
     public func start() async throws { try await server.start() }
+
+    /// Warm connection plus the next turn's thread, opened before the person has asked anything.
+    public func warmUp(canvas: CGSize) async throws {
+        try await server.start()
+        server.prepare(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas))
+    }
     public func stop() { server.stop() }
 
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
@@ -67,6 +73,7 @@ public final class CodexAgent {
                        extraImages: [URL] = [],
                        referenceImages: [URL] = [],
                        queue: SayQueue? = nil,
+                       clock: TurnClock? = nil,
                        onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
         let displays = screenshots.map(\.display)
         var parser = BeatStreamParser(canvas: canvas, displays: displays)
@@ -79,6 +86,7 @@ public final class CodexAgent {
         func emit(_ events: [BeatStreamEvent]) {
             queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
             for event in events {
+                if case .sayReady = event { clock?.mark(.firstBeat) }
                 if case let .beatDone(_, beat) = event { completedBeat = true; finished.append(beat) }
                 onEvent(event)
             }
@@ -111,6 +119,7 @@ public final class CodexAgent {
         }
         defer { research?.cancel() }
         func onDelta(_ delta: String) {
+            clock?.mark(.firstDelta)
             queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
             if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
                 // Debugging aid: append the model's raw output to the given file.
@@ -121,6 +130,7 @@ public final class CodexAgent {
             emit(parser.feed(delta))
         }
         do {
+            clock?.mark(.modelStart)
             try await server.ask(instructions: instructions,
                                  prompt: basePrompt + (twoStep ? AgentPrompt.stepOne : ""),
                                  attachments: screenshots.map(\.url) + extraImages,

@@ -31,6 +31,15 @@ public struct SynthesisResult {
 }
 
 public enum ElevenLabsClient {
+    /// Opens (and keeps, for HTTP keep-alive) the TLS connection to the speech API, so the first sentence of an answer does not pay
+    /// for the handshake. Sends no key and no text: the server answers with an error status, which is ignored. Call when the key goes down.
+    public static func warmConnection() {
+        var request = URLRequest(url: URL(string: "https://api.elevenlabs.io/")!)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 5
+        URLSession.shared.dataTask(with: request) { _, _, _ in }.resume()
+    }
+
     /// Streams one sentence with word timestamps. Safe to call for many sentences at once.
     /// `onChunk` is called as audio arrives (on an arbitrary thread): the new PCM and all word start times known so far,
     /// so playback can begin on the first chunk instead of after the whole sentence.

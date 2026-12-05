@@ -169,7 +169,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Starts the model connection now, so the first question does not pay for process start and handshake.
     private func warmUpModel() {
-        Task { [agent] in try? await agent.start() }
+        let canvas = LiveInk.fit((screen ?? NSScreen.main ?? NSScreen.screens[0]).frame.size)
+        Task { [agent] in try? await agent.warmUp(canvas: canvas) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
@@ -235,6 +236,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             holdingShortcut = shortcut
             changeActivity(.listening)
             sounds.play(.listenStart)
+            ElevenLabsClient.warmConnection()   // the first sentence's request finds the connection already open
             if shortcut { spatial.begin(); spatialHeld = true }
             if let screen {
                 let shot = Task { try? await CapturedDisplay.capture(screen) }
@@ -260,6 +262,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         sounds.play(.listenEnd)
         guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
 
+        let clock = TurnClock()   // keyUp: every later mark of this turn is measured from here
+        clock.mark(.keyUp)
         let screenshot = capture
         capture = nil
         let textBoxes = screenText
@@ -268,7 +272,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         // speech is transcribed.
         let spatialTask: Task<SpatialQuestion?, Never>? = spatialHeld ? Task { @MainActor [spatial] in await spatial.end() } : nil
         spatialHeld = false
-        runTurn(.voice(microphoneAudio), config: config, screenshot: screenshot, spatialTask: spatialTask, textBoxes: textBoxes)
+        runTurn(.voice(microphoneAudio), config: config, screenshot: screenshot, spatialTask: spatialTask, textBoxes: textBoxes, clock: clock)
     }
 
     /// Asks a question that is already text (a tapped next-step pill) as if it had been spoken: no microphone, no transcription.
@@ -279,12 +283,15 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         caption.hide()
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let capturing = screen.map { screen in Task { try? await CapturedDisplay.capture(screen) } }
-        runTurn(.text(question), config: config, screenshot: capturing, spatialTask: nil)
+        let clock = TurnClock()
+        clock.mark(.keyUp)
+        runTurn(.text(question), config: config, screenshot: capturing, spatialTask: nil, clock: clock)
     }
 
     /// Everything after the question source is known: reply playback, live ink, and the answer task.
     private func runTurn(_ source: QuestionSource<QuestionInput>, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
-                         spatialTask: Task<SpatialQuestion?, Never>?, textBoxes: Task<[ScreenTextBox], Never>? = nil) {
+                         spatialTask: Task<SpatialQuestion?, Never>?, textBoxes: Task<[ScreenTextBox], Never>? = nil,
+                         clock: TurnClock = TurnClock()) {
         changeActivity(.thinking)
         let id = turnID
         suggestions = []
@@ -317,7 +324,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         ink.onActivity = { [weak self] kind in
             self?.sounds.setLoop(kind == .pen ? .penPaperLoop : kind == .marker ? .markerBoardLoop : nil)
         }
-        reply.onLineStarted = { [weak self] index, at in self?.filler.stop(); ink.lineStarted(index, at: at) }
+        reply.onLineStarted = { [weak self] index, at in clock.mark(.firstAudio); self?.filler.stop(); ink.lineStarted(index, at: at) }
+        ink.onFirstInk = { clock.mark(.firstInk) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         let canvas = ink.canvas
         if let textBoxes {
@@ -333,6 +341,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 let question = try await source.resolve { try await $0.transcribe(config: config) }
                 try Task.checkCancellation()
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
+                clock.mark(.sttCommit)
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
                 self.filler.play()   // an immediate acknowledgement while the model starts
                 let screenshotFile = await screenshot?.value
@@ -343,7 +352,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 try Task.checkCancellation()
                 try await self.agent.answer(turn.text, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
                                             extraImages: turn.attachments,
-                                            queue: reply.sentences) { event in
+                                            queue: reply.sentences, clock: clock) { event in
                     if case let .beatDone(beatID, beat) = event {
                         let (drawn, tips) = NextSteps.split(beat)   // suggestions are pills, not ink
                         DispatchQueue.main.async { MainActor.assumeIsolated {
