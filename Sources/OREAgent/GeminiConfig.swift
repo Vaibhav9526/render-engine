@@ -120,8 +120,10 @@ public enum GeminiThinking {
         let level = (effort ?? "low").lowercased()
         let name: String, budget: Int
         switch level {
-        case "high", "xhigh": name = "HIGH"; budget = 8192
-        case "medium": name = "MEDIUM"; budget = 2048
+        // Measured with a real key: a 3D bicycle answer took 55 s to start at MEDIUM thinking and 4.5 s at LOW. The first
+        // spoken sentence must not wait for reasoning, so each ORE level maps one step lower than the name suggests.
+        case "xhigh": name = "HIGH"; budget = 8192
+        case "high": name = "MEDIUM"; budget = 2048
         default: name = "LOW"; budget = 512
         }
         return model.contains("2.5") ? ["thinkingBudget": budget] : ["thinkingLevel": name]
