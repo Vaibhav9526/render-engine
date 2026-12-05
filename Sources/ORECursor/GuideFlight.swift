@@ -41,6 +41,16 @@ public struct GuideFlight {
         return Pose(position: position, scale: 1 + 0.3 * pulse, travelAngle: atan2(dy, dx), stretch: pulse)
     }
 
+    /// Speed in points per second at `elapsed`, from a short central difference of the pose (independent of the frame rate).
+    public func speed(at elapsed: TimeInterval) -> CGFloat {
+        let h = 0.004
+        let a = pose(at: max(elapsed - h, 0)).position, b = pose(at: min(elapsed + h, duration)).position
+        let span = min(elapsed + h, duration) - max(elapsed - h, 0)
+        guard span > 0 else { return 0 }
+        let v = hypot(b.x - a.x, b.y - a.y) / span
+        return v.isFinite ? v : 0
+    }
+
     public static func follow(near point: CGPoint) -> CGPoint {
         CGPoint(x: point.x + 35, y: point.y - 25)
     }
