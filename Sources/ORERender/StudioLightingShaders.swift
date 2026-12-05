@@ -76,8 +76,14 @@ extension StudioShaders {
         float3 v = normalize(frame.eye.xyz - in.world);
         float3 n = dot(in.normal, in.normal) > 1e-12 ? normalize(in.normal) : v;
         float glass = object.effects.y;
-        if (glass > 0 && dot(n, v) < 0) discard_fragment();
         float ndv = saturate(dot(n, v));
+        if (glass < 0) {
+            // An emissive halo fades to zero at its silhouette and never reflects the studio lights.
+            if (ndv <= 0) discard_fragment();
+            float opacity = object.color.a * smoothstep(0.0, 1.0, ndv);
+            return float4(object.color.rgb * opacity, opacity);
+        }
+        if (glass > 0 && dot(n, v) < 0) discard_fragment();
         float3 base = srgbDecode(object.color.rgb);
         float grainAxis = in.local.x + 0.15 * sin(in.local.z * 7)
                         + 0.035 * sin(in.local.y * 21 + in.local.z * 13);

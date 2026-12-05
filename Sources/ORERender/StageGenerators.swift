@@ -182,6 +182,8 @@ enum StageGenerators {
                                       height: max(s.h ?? 2, 2 * wire + 1e-3), stepsPerTurn: 32, sides: 12)
         case "lathe":
             mesh = lathe(s, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
+        case "loft":
+            mesh = s.loftSections.map(loft) ?? box(SIMD3(repeating: 1), radius: 0.04)
         case "pipe", "arrow":
             mesh = path(kind, s)
         default:
@@ -200,6 +202,52 @@ enum StageGenerators {
         }
         if let a = s.around, a.n > 1 { mesh = around(mesh, a) }
         if let c = s.copies, c.n > 1, c.step.count >= 3 { mesh = copies(mesh, n: c.n, step: SIMD3(c.step[0], c.step[1], c.step[2])) }
+        return mesh
+    }
+
+    /// Joins corresponding cross-section points. Smooth side normals follow both the profile and the span.
+    static func loft(_ sections: [[SIMD3<Float>]]) -> MeshData {
+        var mesh = MeshData()
+        let count = sections[0].count
+        let first = sections[0]
+        var area: Float = 0
+        for j in first.indices {
+            let next = first[(j + 1) % count]
+            area += first[j].x * next.z - first[j].z * next.x
+        }
+        let orientation: Float = area >= 0 ? 1 : -1
+        for i in sections.indices {
+            for j in 0..<count {
+                let along = sections[min(i + 1, sections.count - 1)][j] - sections[max(i - 1, 0)][j]
+                let across = sections[i][(j + 1) % count] - sections[i][(j + count - 1) % count]
+                let normal = orientation * simd_cross(along, across)
+                let length = simd_length(normal)
+                _ = mesh.add(sections[i][j], length > 1e-12 ? normal / length : SIMD3(1, 0, 0))
+            }
+        }
+        for i in 0..<(sections.count - 1) {
+            for j in 0..<count {
+                let a = UInt32(i * count + j), b = UInt32(i * count + (j + 1) % count)
+                let c = a + UInt32(count), d = b + UInt32(count)
+                if orientation > 0 {
+                    MeshFactory.triangle(&mesh, a, c, b)
+                    MeshFactory.triangle(&mesh, b, c, d)
+                } else {
+                    MeshFactory.triangle(&mesh, a, b, c)
+                    MeshFactory.triangle(&mesh, b, d, c)
+                }
+            }
+        }
+        for (ring, direction) in [(first, Float(-1)), (sections[sections.count - 1], 1)] {
+            let normal = SIMD3<Float>(0, direction, 0)
+            let centre = mesh.add(ring.reduce(.zero, +) / Float(count), normal)
+            let indices = ring.map { mesh.add($0, normal) }
+            for j in indices.indices {
+                let a = indices[j], b = indices[(j + 1) % count]
+                if orientation * direction < 0 { MeshFactory.triangle(&mesh, centre, a, b) }
+                else { MeshFactory.triangle(&mesh, centre, b, a) }
+            }
+        }
         return mesh
     }
 

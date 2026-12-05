@@ -79,9 +79,12 @@ extension AssemblyCatalog {
             b.add("cyl", "valve_retainer_\(name)", "brass", at: [x, 2.95, 0]) { $0.r = 0.1; $0.h = 0.03; $0.bevel = 0.006 }
         }
         // Two overhead camshafts with egg-shaped lobes right above the valve stems.
-        for (name, x) in [("camshaft", -0.22), ("camshaft_exhaust", 0.22)] {
+        for (name, x, lobeAngle) in [("camshaft", -0.22, 26.0), ("camshaft_exhaust", 0.22, -38.0)] {
             b.add("cyl", name, "chrome", at: [x, 3.12, 0], rot: [90, 0, 0]) { $0.r = 0.05; $0.h = 0.95; $0.bevel = 0.006 }
-            b.add("cyl", "\(name)_lobe", "steel", at: [x, 3.12, 0.0], rot: [90, 0, 0]) { $0.r = 0.1; $0.h = 0.14; $0.bevel = 0.01; $0.stretch = [1.0, 1.0, 1.45] }
+            b.add("loft", "\(name)_lobe", "steel", at: [x, 3.12, 0], rot: [0, 0, lobeAngle]) {
+                $0.sections = camLobeSections(width: 0.14)
+                $0.axis = [0, 0, 1]
+            }
         }
         // Spark plug between the valves, and the spark.
         b.add("cyl", "spark_plug", "ceramic", at: [0, 2.85, 0.0]) { $0.r = 0.048; $0.h = 0.5; $0.bevel = 0.01 }
@@ -96,5 +99,17 @@ extension AssemblyCatalog {
             $0.points = [[0.2, 2.38, 0.0], [0.55, 2.5, 0], [0.95, 2.35, 0], [1.15, 1.95, 0]]; $0.r = 0.1
         }
         return b.parts
+    }
+}
+
+/// An asymmetric cam profile with a round base circle and smoothly blended rise to a narrow nose.
+func camLobeSections(width: Float) -> [[[Float]]] {
+    [(-0.5, 0.91), (-0.40, 1), (0.40, 1), (0.5, 0.91)].map { (axial: Float, scale: Float) in
+        (0..<40).map { i in
+            let angle = 2 * Float.pi * Float(i) / 40
+            let lift = pow(max(cos(angle), 0), 3) * 0.103
+            let radius = (0.093 + lift) * scale
+            return [radius * sin(angle), axial * width, radius * cos(angle)]
+        }
     }
 }

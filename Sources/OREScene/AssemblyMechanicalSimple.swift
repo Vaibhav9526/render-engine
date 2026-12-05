@@ -126,21 +126,15 @@ extension AssemblyCatalog {
             $0.profile = [[0, 0.0], [0.16, 0.02], [0.2, 0.14], [0.17, 0.3], [0.1, 0.43], [0.02, 0.5], [0, 0.5]]
             $0.axis = [0, 0, 1]; $0.seg = 48
         }
-        // Blades: five slices, each pitched a little less than the one nearer the hub, so the blade twists and tapers.
-        let rootR = 0.25, tipR = 1.33
-        let slices = 5
-        let startAngle = 18.0
-        for k in 0..<slices {
-            let t0 = Double(k) / Double(slices), t1 = Double(k + 1) / Double(slices)
-            let y0 = rootR + (tipR - rootR) * t0, y1 = rootR + (tipR - rootR) * t1
-            func chord(_ t: Double) -> Double { 0.17 * (1 - t) + 0.045 * t }
-            let twist = 26.0 * (1 - (t0 + t1) / 2) + 4
-            let name = k == 0 ? "blade" : "blade_\(k + 1)"
-            b.add("frustum", name, "gloss", at: [0, hubY, 0.2], rot: [0, 0, startAngle], color: "white") {
-                $0.r = Float(chord(t0)); $0.top = Float(chord(t1)); $0.h = Float(y1 - y0 + 0.05)
-                $0.stretch = [1, 1, 0.3]
-                $0.around = StageAround(n: blades, axis: [0, 0, 1], offset: [0, Float((y0 + y1) / 2), 0], twist: Float(twist))
-            }
+        // Continuous blade mesh from the thick inboard root to the tapered composite tip.
+        b.add("loft", "blade", "gloss", at: [0, hubY, 0.36], rot: [0, 0, 18], color: "white") {
+            $0.sections = bladeSections([
+                (0.14, 0.13, 0.44, 28, 0), (0.26, 0.24, 0.25, 24, 0.025),
+                (0.42, 0.29, 0.19, 18, 0.045), (0.65, 0.245, 0.16, 12, 0.055),
+                (0.9, 0.175, 0.13, 7, 0.065), (1.13, 0.11, 0.11, 5, 0.085),
+                (1.29, 0.066, 0.10, 4, 0.11), (1.34, 0.026, 0.10, 4, 0.125)
+            ])
+            $0.around = StageAround(n: blades, axis: [0, 0, 1], offset: nil, twist: nil)
         }
         return b.parts
     }
