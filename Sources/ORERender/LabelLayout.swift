@@ -38,7 +38,7 @@ struct LabelStageInputs {
 final class LabelLayout {
     static let gap: Float = 14
     static let margin: Float = 8
-    static let anchorTime: Float = 0.05, positionTime: Float = 0.14, fadeTime: Float = 0.12
+    static let anchorTime: Float = 0.04, positionTime: Float = 0.14, fadeTime: Float = 0.12
     static let maxSpeed: Float = 600
     static let maxAnchorSpeed: Float = 300
     static let hiddenAlpha: Float = 0.25
@@ -47,6 +47,7 @@ final class LabelLayout {
         var side: LabelSide
         var seq: Int
         var y: Float
+        var x: Float = 0
         var placed = false
         var anchor: InkPoint
         var alpha: Float
@@ -140,7 +141,12 @@ final class LabelLayout {
             let heights = keys.map { states[$0]!.size.y }
             let widths = keys.map { states[$0]!.size.x }
             let x: [Float] = keys.indices.map { i in
-                side == .left ? max(leftEdge - widths[i], clampLeft) : min(rightEdge, clampRight - widths[i])
+                var state = states[keys[i]]!
+                let goal = side == .left ? max(leftEdge - widths[i], clampLeft) : min(rightEdge, clampRight - widths[i])
+                let cap = Self.maxAnchorSpeed * dt
+                state.x = snap || !state.placed ? goal : state.x + min(max((goal - state.x) * anchorRate, -cap), cap)
+                states[keys[i]] = state
+                return state.x
             }
             // Targets: centred on the anchor, packed top to bottom with the gap, kept off headings and inside the bounds.
             var target = keys.indices.map { states[keys[$0]]!.anchor.y - heights[$0] / 2 }
@@ -216,6 +222,17 @@ final class LabelLayouts {
     var silhouette: CGRect??
     var turned: CGRect?
     var turnedKey: SIMD3<Int>?
+    private var anchorTime: Double?
+    private var anchors: [Int: LabelAnchor] = [:]
+
+    func projectAnchors(at time: Double, project: ([Int: Int]) -> [Int: LabelAnchor]) -> [Int: LabelAnchor] {
+        if anchorTime == time { return anchors }
+        let continuous = anchorTime.map { time > $0 && time - $0 <= 0.5 } ?? false
+        anchors = project(continuous ? anchors.compactMapValues(\.sample) : [:])
+        anchorTime = time
+        return anchors
+    }
+
     func layout(for window: Int?) -> LabelLayout {
         if let existing = layouts[window ?? -1] { return existing }
         let made = LabelLayout()

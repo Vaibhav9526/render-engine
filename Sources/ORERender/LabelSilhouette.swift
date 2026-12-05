@@ -23,13 +23,19 @@ extension StageRenderer {
         return silhouette(of: steps, canvas: canvas)
     }
 
-    private func silhouette(of samples: [(Double, StageUserView)], canvas: CGSize) -> CGRect? {
+    /// Projected mesh bounds at one pose, in top-left canvas coordinates.
+    public func projectedBounds(at time: Double, canvas: CGSize, user: StageUserView) -> CGRect? {
+        silhouette(of: [(time, user)], canvas: canvas, includeBoundingCorners: false)
+    }
+
+    private func silhouette(of samples: [(Double, StageUserView)], canvas: CGSize, includeBoundingCorners: Bool = true) -> CGRect? {
         var lo = SIMD2<Double>(.infinity, .infinity), hi = SIMD2<Double>(-.infinity, -.infinity)
         for (when, view) in samples {
             guard let frame = labelFrame(at: when, canvas: canvas, user: view) else { continue }
             for object in frame.objects {
                 let index = object.mesh.index
-                for local in index.extremes + index.corners {
+                let outline = includeBoundingCorners ? index.extremes + index.corners : index.extremes
+                for local in outline {
                     let clip = frame.viewProjection * (object.model * SIMD4(local, 1))
                     guard clip.w > 0 else { continue }
                     let x = (Double(clip.x / clip.w) + 1) * canvas.width / 2
