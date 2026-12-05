@@ -42,6 +42,8 @@ public struct Mark: Codable, Equatable {
     public var assemblyParams: [String: Double]?
     public var camera: StageCamera?
     public var motion: StageMotion?
+    /// Particle emitters of a stage3d mark.
+    public var emitters: [StageEmitter]?
     public var side: String?
     /// For screen cues, `at` stays empty and the original screenshot coordinate is kept here.
     public var screenPoint: ScreenshotPoint?
@@ -72,8 +74,10 @@ public struct StagePartMotion: Codable, Equatable {
     public var bob: Double?
     /// Physical parameters (r, h, size, profile, around, copies, cut ...), read from the same flat JSON object.
     public var shape: StageShape?
+    /// Looping motions (spin, bob, pulse, flow, ripple) that run once the part has grown in.
+    public var loop: [StagePartLoop]?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -92,6 +96,7 @@ public struct StagePartMotion: Codable, Equatable {
         spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
+        loop = try? c.decodeIfPresent([StagePartLoop].self, forKey: .loop)
         let flat = try? StageShape(from: decoder)
         shape = ((try? c.decodeIfPresent(StageShape.self, forKey: .shape)) ?? nil) ?? (flat.flatMap { $0.isEmpty ? nil : $0 })
     }

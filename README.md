@@ -87,6 +87,8 @@ export ELEVENLABS_API_KEY=...        # your own key
 .build/release/ore ask "How does a lever work? Draw it."
 ```
 
+**Gemini instead of Codex (optional):** `export GEMINI_API_KEY=...` (or paste it under Settings, saved in the Keychain, with a Test button), then `ORE_PROVIDER=gemini .build/release/ore assistant`. Default model `gemini-4-hydrogen`; `ORE_GEMINI_MODEL=pro` selects `gemini-4-carbon`. Free-tier warning: Google may use free-tier prompts, screenshots included, to improve its products, and ORE cannot tell your tier, so **Send screenshots to Gemini** is OFF by default. Turn it on only with a paid key. Details: [docs/providers.md](docs/providers.md).
+
 Open **Settings…** in the menu bar to save the key in the Keychain and pick a voice. macOS asks for the login password when a program it does not recognise reads a Keychain item, and every rebuilt development binary is such a program: the environment variable avoids that.
 
 **Cursor color** in Settings offers Auto (amber or blue depending on the backdrop), Blue, Red, Yellow, and Green.

@@ -41,13 +41,20 @@ public final class StageRenderer {
 
     var projectedAspect: CGFloat { stage.projectedAspect }
 
+    /// The mouse offset of the camera (orbit, pitch, zoom). Set it once per frame before encoding; the label anchors read the same
+    /// value, so labels follow the camera the person chose.
+    public var userView: StageUserView {
+        get { stage.userView }
+        set { stage.userView = newValue }
+    }
+
     /// Offsets in seconds that sample one whole camera cycle (a turntable turn or a cutaway sway); `[0]` when the camera holds still.
     func stageSweepTimes(count: Int) -> [Float] { stage.framing.sweepTimes(count: count) }
 
     /// The posed frame for label anchoring (see LabelAnchors.swift).
-    func labelFrame(at time: Double, canvas: CGSize) -> StudioFrame? {
+    func labelFrame(at time: Double, canvas: CGSize, user: StageUserView? = nil) -> StudioFrame? {
         guard time.isFinite, Float(time).isFinite, (1...8192).contains(canvas.width), (1...8192).contains(canvas.height) else { return nil }
-        return stage.frame(at: max(0, Float(time)), viewport: StudioViewport(width: Int(canvas.width), height: Int(canvas.height)))
+        return stage.frame(at: max(0, Float(time)), viewport: StudioViewport(width: Int(canvas.width), height: Int(canvas.height)), user: user)
     }
 
     /// Screen anchors in top-left canvas points, omitting parts that have yet

@@ -666,6 +666,7 @@ case "selftest":
     hotKeyTests()
     stageBuilderTests(); generatorTests(); promptTeachingTests(); assemblyMechanicalTests()
     assemblyScienceTests()
+    orbitLiveTests()
     assemblyPolishTests()
     sketchSoundTests()
     realModelStageTests()
@@ -674,6 +675,7 @@ case "selftest":
     MainActor.assumeIsolated { appTests() }
     MainActor.assumeIsolated { providerTests() }
     MainActor.assumeIsolated { latencyAndRepairTests() }
+    MainActor.assumeIsolated { geminiTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
@@ -911,15 +913,26 @@ case "snapshot3d":
     }
 case "ask":
     // ore ask "how does a lever work": model, voice and live drawing, no microphone. Draws on the real screen and speaks.
-    guard arguments.count >= 2 else { print("usage: ore ask \"<question>\""); exit(2) }
+    // --image <file> (up to 3) gives reference pictures of the object to draw; with ORE_PROVIDER=gemini they feed the research step.
+    let askParts = AskRunner.splitImages(Array(arguments.dropFirst()))
+    guard !askParts.question.isEmpty else { print("usage: ore ask \"<question>\" [--image <file>]..."); exit(2) }
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    Task { @MainActor in exit(await AskRunner.run(question: arguments[1...].joined(separator: " "))) }
+    Task { @MainActor in exit(await AskRunner.run(question: askParts.question, referenceImages: askParts.images)) }
     NSApp.run()
 case "anim-frames":
     // ore anim-frames <dir>: 12 frames each of a label write-on, the turntable and the card and stage entry (light and dark).
     guard arguments.count == 2 else { print("usage: ore anim-frames <dir>"); exit(2) }
     do { try animFrames(into: arguments[1]) } catch { print("anim-frames failed:", error); exit(1) }
+case "orbit-frames":
+    // ore orbit-frames <dir> [beats.jsonl]: the model dragged to 6 yaws and a pitched view, with labels, plus a contact sheet.
+    guard arguments.count >= 2 else { print("usage: ore orbit-frames <dir> [beats.jsonl]"); exit(2) }
+    do { try orbitFrames(into: arguments[1], beats: arguments.count > 2 ? arguments[2] : "Samples/turbofan-labelled.jsonl") }
+    catch { print("orbit-frames failed:", error); exit(1) }
+case "live-frames":
+    // ore live-frames <beats.jsonl> <dir> <first> <last>: eight frames of the 3D sheet between two scene times, as a strip.
+    guard arguments.count == 5, let a = Double(arguments[3]), let b = Double(arguments[4]) else { print("usage: ore live-frames <beats.jsonl> <dir> <first> <last>"); exit(2) }
+    do { try liveFrames(beats: arguments[1], into: arguments[2], first: a, last: b) } catch { print("live-frames failed:", error); exit(1) }
 case "snapshot-agent":
     // ore snapshot-agent <beats.jsonl> <seconds> <out.png> <#rrggbb|transparent>: the model's own JSON Lines, through the real
     // parser and stage builder, rendered offscreen.
@@ -969,7 +982,8 @@ case "bench-live":
     // Draws live frames of a scene into an offscreen texture and reports opaque pixels and milliseconds per frame.
     guard arguments.count >= 2 else { print("usage: ore bench-live <scene.json> [seconds]"); exit(2) }
     do {
-        let scene = try JSONDecoder().decode(InkScene.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+        let scene = arguments[1].hasSuffix(".jsonl") ? try FrameKit.scene(beatsFile: arguments[1])
+            : try JSONDecoder().decode(InkScene.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
         let at = arguments.count > 2 ? Double(arguments[2]) ?? 6 : 6
         let live = try InkLiveCompositor(scene: scene)
         let w = Int(live.canvas.width * 2), h = Int(live.canvas.height * 2)
@@ -982,6 +996,11 @@ case "bench-live":
             try live.draw(at: at + Double(i) * 0.016, into: target)
             ms.append((CACurrentMediaTime() - t0) * 1000)
         }
+        // Throughput: 90 frames submitted back to back, then wait for the GPU. Wall milliseconds per frame includes GPU work.
+        let wall0 = CACurrentMediaTime()
+        for i in 0..<90 { try live.draw(at: at + Double(i) * 0.016, into: target) }
+        live.waitIdle()
+        print(String(format: "throughput: %.2f ms per frame (GPU included)", (CACurrentMediaTime() - wall0) * 1000 / 90))
         // wait for the GPU to finish the last frame by reading back
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

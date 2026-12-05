@@ -23,9 +23,9 @@ extension AgentProvider {
 extension CodexAppServer: AgentProvider {}
 
 public enum AgentProviders {
-    public enum Kind: String, Equatable { case codex, opencode }
+    public enum Kind: String, Equatable { case codex, opencode, gemini }
 
-    /// ORE_PROVIDER = codex (default) | opencode. Unknown values fall back to codex.
+    /// ORE_PROVIDER = codex (default) | opencode | gemini. Unknown values fall back to codex.
     public static func kind(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Kind {
         Kind(rawValue: (environment["ORE_PROVIDER"] ?? "").lowercased()) ?? .codex
     }
@@ -36,6 +36,9 @@ public enum AgentProviders {
         switch kind(environment) {
         case .codex: return CodexAppServer(config: codex)
         case .opencode: return OpenCodeProvider(config: .fromEnvironment(environment))
+        case .gemini:
+            return GeminiProvider(config: .fromEnvironment(environment),
+                                  keyResolver: { GeminiKey.resolve(environment: environment) })
         }
     }
 }

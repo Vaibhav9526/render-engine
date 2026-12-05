@@ -214,6 +214,8 @@ final class LabelLayout {
 final class LabelLayouts {
     private var layouts: [Int: LabelLayout] = [:]
     var silhouette: CGRect??
+    var turned: CGRect?
+    var turnedKey: SIMD3<Int>?
     func layout(for window: Int?) -> LabelLayout {
         if let existing = layouts[window ?? -1] { return existing }
         let made = LabelLayout()
