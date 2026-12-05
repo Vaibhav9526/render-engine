@@ -28,6 +28,7 @@ final class SettingsModel: ObservableObject {
         self.dictionary = dictionary
         self.cursorDefaults = cursorDefaults
         cursorColor = CursorColorChoice.load(from: cursorDefaults)
+        soundEffects = Self.soundEffectsOn(cursorDefaults)
         words = dictionary.list()
     }
 
@@ -40,6 +41,12 @@ final class SettingsModel: ObservableObject {
     /// 'Send screenshots to Gemini'. Default OFF: the app cannot tell whether the key is on the free tier.
     @Published var sendScreenshots = false {
         didSet { if sendScreenshots != oldValue { cursorDefaults.set(sendScreenshots, forKey: GeminiPrivacy.defaultsKey) } }
+    }
+    /// 'Sound effects': slides, thuds, ticks and drips that go with a drawing (the pen and marker sounds are not affected). Default ON.
+    static let soundEffectsKey = "ore.soundEffects"
+    static func soundEffectsOn(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: soundEffectsKey) as? Bool ?? true }
+    @Published var soundEffects = true {
+        didSet { if soundEffects != oldValue { cursorDefaults.set(soundEffects, forKey: Self.soundEffectsKey) } }
     }
     var geminiTest: (String) async -> String = { await GeminiProvider.testKey($0) }
 
@@ -224,6 +231,7 @@ struct SettingsView: View {
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
             geminiSection
+            Toggle("Sound effects", isOn: $model.soundEffects)
             CursorColorSettings(selection: model.cursorColor, select: model.selectCursorColor)
             dictionarySection
             Text(model.message.isEmpty ? "The key is used for voice requests." : model.message)

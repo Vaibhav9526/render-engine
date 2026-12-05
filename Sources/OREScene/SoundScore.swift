@@ -256,7 +256,7 @@ public struct SoundScore: Equatable {
             }
 
             // A heavy, large part set down.
-            if hinted == nil || hinted == .thudHeavy, moves.isEmpty, part.parent == nil {
+            if hinted == nil || hinted == .thudHeavy, part.parent == nil {
                 let big = Double(size(part))
                 let heavy = mat == .metal || mat == .stone || mat == .wood || (mat == .unknown && contains(w, heavyWords))
                 if hinted == .thudHeavy || (heavy && big >= 1.0 && big >= 0.45 * extent) {
