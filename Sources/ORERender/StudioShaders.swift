@@ -1,5 +1,5 @@
 enum StudioShaders {
-    static let source = [base, ambientOcclusion, outline, room, lighting].joined(separator: "\n")
+    static let source = [base, ambientOcclusion, room, lighting].joined(separator: "\n")
 
     private static let base = """
     #include <metal_stdlib>
@@ -11,7 +11,7 @@ enum StudioShaders {
         float4 eye;
         float4 light;  // direction, radius
         float4 ground; // center xz, floor y, half size
-        float4 shadow; // depth range, softness
+        float4 shadow; // light depth range, unused, viewport width and height
         float4 environment; // cos and sin of camera yaw
     };
 
@@ -76,12 +76,12 @@ enum StudioShaders {
         float bias = 0.004 * frame.light.w * (1 + 4 * (1 - saturate(facing)));
         float3 p = lightCoordinates(world + n * bias, frame);
         if (!inLight(p)) return 1;
-        float step = frame.shadow.y / float(map.get_width());
+        float step = 2.5 / float(map.get_width());
         float visibility = 0;
-        for (float2 offset : shadowDisk)
-            visibility += map.sample_compare(pcf, p.xy + offset * step, p.z - 0.0015);
+        for (uint i = 0; i < 8; ++i)
+            visibility += map.sample_compare(pcf, p.xy + shadowDisk[i] * step, p.z - 0.0015);
         float grazing = smoothstep(-0.35, 0.25, facing);
-        return mix(grazing, visibility / 12, smoothstep(-0.2, 0.1, facing));
+        return mix(grazing, visibility / 8, smoothstep(-0.2, 0.1, facing));
     }
 
     static float3 srgbEncode(float3 linear) {
@@ -89,21 +89,67 @@ enum StudioShaders {
                       linear * 12.92, linear <= 0.0031308);
     }
 
-    fragment float4 studio_contact(Surface in [[stage_in]], constant Frame& frame [[buffer(1)]],
-                                   depth2d<float> map [[texture(0)]]) {
+    static float3 srgbDecode(float3 encoded) {
+        return select(pow((encoded + 0.055) / 1.055, float3(2.4)), encoded / 12.92, encoded <= 0.04045);
+    }
+
+    fragment float studio_contact_mask(Surface in [[stage_in]], constant Frame& frame [[buffer(1)]],
+                                        depth2d<float> map [[texture(0)]]) {
         constexpr sampler nearest(coord::normalized, address::clamp_to_edge, filter::nearest);
+        constexpr sampler pcf(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
+        float radius = length(in.world.xz - frame.ground.xy) / frame.ground.w;
+        float fade = 1 - smoothstep(0.48, 1, radius);
         float3 p = lightCoordinates(in.world, frame);
-        if (!inLight(p)) return 0;
-        float step = frame.shadow.y * 2.6 / float(map.get_width());
+        if (!inLight(p) || fade <= 0) return 0;
+
+        // Blocker distance estimates a softbox penumbra. Close contacts use a narrow filter and more opacity.
+        float texel = 1.0 / float(map.get_width());
+        float distanceSum = 0;
+        float count = 0;
+        for (uint i = 0; i < 8; ++i) {
+            float z = map.sample(nearest, p.xy + shadowDisk[i] * (24 * texel));
+            float distance = (p.z - z) * frame.shadow.x;
+            if (distance > 0.001) {
+                distanceSum += distance;
+                count += 1;
+            }
+        }
+        float separation = distanceSum / max(count, 1.0);
+        float step = clamp(1.8 + 38 * separation, 1.8, 23.0) * texel;
+        // Rotate the taps in a fixed screen-space pattern before the tent reconstruction.
+        uint2 tile = uint2(in.position.xy) & 3u;
+        float angle = 6.2831853 * float((tile.x * 7 + tile.y * 11) & 15u) / 16;
+        float2 arm = float2(cos(angle), sin(angle));
         float blocked = 0;
         for (float2 offset : shadowDisk) {
-            float depth = map.sample(nearest, p.xy + offset * step);
-            float height = (p.z - depth) * frame.shadow.x * frame.light.y;
-            blocked += smoothstep(0.0002, 0.003, height) * (1 - smoothstep(0.08, 0.95, height / frame.light.w));
+            float2 rotated = float2(dot(offset, float2(arm.x, -arm.y)), dot(offset, arm.yx));
+            blocked += 1 - map.sample_compare(pcf, p.xy + rotated * step, p.z - 0.00015);
         }
-        float r = length(in.world.xz - frame.ground.xy) / frame.ground.w;
-        float alpha = 0.38 * (blocked / 12) * (1 - smoothstep(0.58, 1, r));
-        return float4(0, 0, 0, alpha);
+        float density = mix(0.70, 0.17, smoothstep(0.015, 0.78, separation));
+        return fade * density * blocked / 12;
+    }
+
+    fragment float4 studio_contact(float4 position [[position]], constant Frame& frame [[buffer(1)]],
+                                    texture2d<half> contact [[texture(0)]]) {
+        constexpr sampler linear(coord::normalized, address::clamp_to_edge, filter::linear);
+        float2 uv = position.xy / frame.shadow.zw;
+        float2 d = 0.75 / float2(contact.get_width(), contact.get_height());
+        float alpha = 0.25 * (contact.sample(linear, uv - d).r + contact.sample(linear, uv + d).r
+                            + contact.sample(linear, uv + d * float2(-1, 1)).r
+                            + contact.sample(linear, uv + d * float2(1, -1)).r);
+        float2 edge = min(position.xy, frame.shadow.zw - position.xy);
+        float fade = smoothstep(0.0, min(24.0, 0.08 * min(frame.shadow.z, frame.shadow.w)), min(edge.x, edge.y));
+        return float4(0, 0, 0, alpha * fade);
+    }
+
+    fragment float4 studio_composite(float4 position [[position]], texture2d<half> source [[texture(0)]],
+                                     constant float4& backdrop [[buffer(0)]], constant float& opacity [[buffer(1)]]) {
+        float4 stage = float4(source.read(uint2(position.xy))) * opacity;
+        float remaining = (1 - stage.a) * backdrop.a;
+        float alpha = stage.a + remaining;
+        float3 linear = stage.rgb + srgbDecode(backdrop.rgb) * remaining;
+        float3 display = srgbEncode(saturate(linear / max(alpha, 1e-6)));
+        return float4(display * alpha, alpha);
     }
 
     """

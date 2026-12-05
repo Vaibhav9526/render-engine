@@ -115,15 +115,16 @@ final class StudioParticles {
     private var buffers: [MTLBuffer] = []
     private var slot = 0
 
-    init(device: MTLDevice) throws {
+    init(device: MTLDevice, sampleCount: Int) throws {
         let library = try device.makeLibrary(source: Self.source, options: nil)
         func pipeline(additive: Bool) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: "studio_particle_vertex")
             d.fragmentFunction = library.makeFunction(name: additive ? "studio_particle_glow" : "studio_particle_smoke")
             d.depthAttachmentPixelFormat = .depth32Float
+            d.rasterSampleCount = sampleCount
             let c = d.colorAttachments[0]!
-            c.pixelFormat = .bgra8Unorm
+            c.pixelFormat = .rgba16Float
             c.isBlendingEnabled = true
             c.sourceRGBBlendFactor = .one
             c.sourceAlphaBlendFactor = .one
@@ -141,20 +142,10 @@ final class StudioParticles {
         }
     }
 
-    /// Draws `smoke` then `glow` samples over `color`, hidden behind the model by `depth`.
+    /// Draws smoke then glow in the studio color pass, depth-tested against opaque parts.
     func encode(smoke: [ParticleSample], glow: [ParticleSample], viewProjection: float4x4, viewportHeight: Int,
-                color: MTLTexture, depth: MTLTexture, depthState: MTLDepthStencilState, on commandBuffer: MTLCommandBuffer) {
-        let total = smoke.count + glow.count
-        guard total > 0 else { return }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = color
-        pass.colorAttachments[0].loadAction = .load
-        pass.colorAttachments[0].storeAction = .store
-        pass.depthAttachment.texture = depth
-        pass.depthAttachment.loadAction = .load
-        pass.depthAttachment.storeAction = .dontCare
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.label = "Studio particles"
+                on encoder: MTLRenderCommandEncoder) {
+        guard !smoke.isEmpty || !glow.isEmpty else { return }
         slot = (slot + 1) % buffers.count
         let buffer = buffers[slot]
         let pointer = buffer.contents().bindMemory(to: SIMD4<Float>.self, capacity: Self.capacity * 2)
@@ -166,7 +157,6 @@ final class StudioParticles {
             index += 1
         }
         var uniforms = Uniforms(viewProjection: viewProjection, pointScale: Float(viewportHeight) / (2 * tan(StageFraming.fov / 2)))
-        encoder.setDepthStencilState(depthState)
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         let smokeCount = min(smoke.count, Self.capacity)
@@ -178,7 +168,6 @@ final class StudioParticles {
             encoder.setRenderPipelineState(glowPipeline)
             encoder.drawPrimitives(type: .point, vertexStart: smokeCount, vertexCount: index - smokeCount)
         }
-        encoder.endEncoding()
     }
 
     static let source = """
@@ -192,7 +181,9 @@ final class StudioParticles {
         PointOut o;
         o.position = u.viewProjection * float4(a.xyz, 1);
         o.size = clamp(a.w * u.pointScale / max(o.position.w, 0.01), 1.0, 160.0);
-        o.color = c;
+        float3 srgb = c.rgb / max(c.a, 1e-6);
+        float3 linear = select(pow((srgb + 0.055) / 1.055, float3(2.4)), srgb / 12.92, srgb <= 0.04045);
+        o.color = float4(linear * c.a, c.a);
         return o;
     }
     fragment float4 studio_particle_smoke(PointOut in [[stage_in]], float2 pc [[point_coord]]) {

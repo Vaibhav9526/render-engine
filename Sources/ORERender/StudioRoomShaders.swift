@@ -26,16 +26,17 @@ extension StudioShaders {
     }
 
     static float3 roomRadiance(float3 direction) {
-        float3 room = float3(0.84, 0.86, 0.90);
-        room = mix(room, float3(0.96, 0.97, 1), smoothstep(0.0, 0.85, direction.y));
-        room = mix(room, float3(0.55, 0.53, 0.52), smoothstep(0.0, 0.30, -direction.y));
+        float3 room = mix(float3(0.10, 0.12, 0.16), float3(0.29, 0.32, 0.37),
+                          smoothstep(-0.2, 0.65, direction.y));
+        room += float3(0.16, 0.12, 0.08) * smoothstep(0.0, 0.50, -direction.y);
+        room += 0.09 * smoothstep(-0.4, 0.9, -direction.x);
         float3 lights = softbox(direction, float3(-0.55, 0.62, 0.56), float2(0.45, 0.32))
-                      * float3(1, 0.97, 0.92) * 6;
-        lights += softbox(direction, float3(0.85, 0.22, 0.3), float2(0.10, 0.62)) * 3;
-        lights += softbox(direction, float3(0, 1, 0), float2(0.55, 0.40)) * 2.2;
+                      * float3(1, 0.97, 0.92) * 4.4;
+        lights += softbox(direction, float3(0.85, 0.22, 0.3), float2(0.16, 0.62)) * 1.7;
+        lights += softbox(direction, float3(0, 1, 0), float2(0.60, 0.45)) * 1.5;
         lights += softbox(direction, float3(0.35, 0.45, -0.85), float2(0.40, 0.14))
-                * float3(0.80, 0.88, 1) * 2.4;
-        return 0.30 * room + lights;
+                * float3(0.80, 0.88, 1) * 1.9;
+        return room + lights;
     }
 
     static float2 hammersley(uint i, uint count) {

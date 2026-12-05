@@ -48,8 +48,8 @@ struct StudioAOUniforms {
 
     init(frame: StudioFrame, width: Int, height: Int) {
         let rays = StudioCameraRays(viewProjection: frame.viewProjection, eye: frame.eye, forward: frame.forward)
-        eyeRadius = SIMD4(frame.eye, max(0.2 * frame.shadow.radius, 1e-5))
-        forwardStrength = SIMD4(frame.forward, 2.2)
+        eyeRadius = SIMD4(frame.eye, max(0.17 * frame.shadow.radius, 1e-5))
+        forwardStrength = SIMD4(frame.forward, 2.8)
         rayOrigin = SIMD4(rays.origin, 0)
         rayX = SIMD4(rays.x, 0)
         rayY = SIMD4(rays.y, 0)
