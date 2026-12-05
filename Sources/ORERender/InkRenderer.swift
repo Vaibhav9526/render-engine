@@ -105,6 +105,8 @@ public final class InkRenderer {
     private let backgroundPipeline: MTLRenderPipelineState
     let labelLayouts = LabelLayouts()
     private let drawings: [(drawing: InkDrawing, timing: InkTiming.Placement, window: Int?)]
+    /// How each mark draws on, by its timeline index (MarkDrawOn). Marks that are not listed draw linearly.
+    private let drawCurves: [Int: MarkDrawOn.Curve]
 
     public init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
         guard (1...2048).contains(scene.width), (1...2048).contains(scene.height), (1...2).contains(scale),
@@ -260,6 +262,7 @@ public final class InkRenderer {
                 prepared.append((.stroke(map, halo: halo, style: style, color: color, opacity: opacity), timing, window))
             }
         }
+        drawCurves = MarkReveal.curves(timeline)
         drawings = prepared.sorted { lhs, rhs in
             lhs.0.layer == rhs.0.layer ? lhs.1.index < rhs.1.index : lhs.0.layer < rhs.0.layer
         }
@@ -291,7 +294,13 @@ public final class InkRenderer {
             let (drawing, timing) = (entry.drawing, entry.timing)
             if layers == .cards && drawing.layer != 0 || layers == .content && drawing.layer == 0 { continue }
             guard time >= timing.start else { continue }
-            let progress = timing.duration > 0 ? Float(min(1, (time - timing.start) / timing.duration)) : 1
+            // The mark's own draw-on curve (capsule, underline, ring, marquee) shapes the reveal along the stroke.
+            var curve: MarkDrawOn.Curve?
+            switch drawing {
+            case .stroke, .dash: curve = drawCurves[timing.index]
+            default: break
+            }
+            let progress = MarkReveal.fraction(curve, time: time, start: timing.start, duration: timing.duration)
             guard progress > 0 || (drawing.layer == 0 && window != nil) else { continue }
             switch drawing {
             case .paper(let shape, let title):
@@ -320,7 +329,7 @@ public final class InkRenderer {
                 let ink = adaptive(map.rect, backdrop: backdrop, cards: cards)
                 let color = accent ? (ink == InkColor.light ? InkColor.guideAmber : InkColor.guideBlue) : (explicit ?? ink)
                 let elapsed = max(0, time - timing.start)
-                let phase = animated ? Float((elapsed * 14).truncatingRemainder(dividingBy: 12)) : 0
+                let phase = animated ? Float((elapsed * MarkDrawOn.dashSpeed).truncatingRemainder(dividingBy: 12)) : 0
                 draw(map, color: color, progress: progress, dash: SIMD4(length, phase, radius, accent ? 1 : 0),
                      surface: surface, on: encoder)
             case .tag(let map, let at, let origin):
@@ -395,8 +404,9 @@ public final class InkRenderer {
 
     private func drawTag(_ map: InkMap, at: InkPoint, origin placed: InkPoint?, elapsed: Float, surface: InkSurface,
                          on encoder: MTLRenderCommandEncoder) {
-        let progress = 1 - pow(1 - min(1, max(0, elapsed / 0.22)), 3)
-        let zoom = 0.81 + 0.19 * progress
+        // The tag pops as a spring: scale 0.7 up through 1.04 to 1 in 0.25 s while it fades in (MarkDrawOn).
+        let progress = Float(MarkDrawOn.tagOpacity(elapsed: Double(elapsed)))
+        let zoom = Float(MarkDrawOn.tagScale(elapsed: Double(elapsed)))
         let padding = InkPoint(11, 5)
         let size = InkPoint(map.rect.z, map.rect.w) + padding * 2
         let bounds = surface.labelBounds

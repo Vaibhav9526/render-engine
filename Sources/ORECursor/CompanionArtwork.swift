@@ -18,7 +18,15 @@ enum CompanionArtwork {
         let grey = PenCursorStyle.ghostColor
         triangle(ghost, size: PenCursorStyle.size * PenCursorStyle.ghostScale,
                  fill: CGColor(red: grey.r, green: grey.g, blue: grey.b, alpha: frame.ghostOpacity))
-        triangle(tip, size: PenCursorStyle.size * frame.scale, fill: accent)
+        if let flight = frame.flight {
+            // In flight the body is the gooey blob; it merges into the triangle on landing (GooeyBody).
+            context.setFillColor(accent)
+            context.addPath(GooeyBody.path(GooeyBody.outline(center: tip, angle: flight.angle, speed: flight.speed,
+                                                             merge: flight.merge)))
+            context.fillPath()
+        } else {
+            triangle(tip, size: PenCursorStyle.size * frame.scale, fill: accent)
+        }
 
         context.setFillColor(accent)
         context.setAlpha(frame.opacity * frame.listening)

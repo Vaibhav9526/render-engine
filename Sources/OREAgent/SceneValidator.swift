@@ -109,8 +109,13 @@ struct SceneValidator {
         case "text": return (0.4 + 0.015 * letters, 0.7 * (0.35 + 0.012 * letters))
         case "point", "dot": return (0.25, 0.06)
         case "card": return (0.45, 0.3)
-        case "ring", "marquee", "capsule": return (0.38, 0.24)
-        case "tag": return (0.22, 0.15)
+        // Draw-on durations from MarkDrawOn; the advance leaves a short gap so the guide cursor can arrive before the next
+        // mark starts (PenPath.arrivalLead).
+        case "ring", "marquee", "capsule", "tag":
+            let duration = MarkDrawOn.nominalDuration(forKind: kind) ?? 0.4
+            return (duration, duration + 0.22)
+        case "underline":
+            return (MarkDrawOn.underlineDuration, MarkDrawOn.underlineDuration + 0.22)
         case "stage3d": return (0.35, 0.12)
         case "fill", "highlight": return (0.35, 0.245)
         default:

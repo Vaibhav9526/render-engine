@@ -658,6 +658,7 @@ case "selftest":
     dictationTests()
     liveMicrophoneTests()
     pillTests()
+    animCursorTests()
     dictionaryTests()
     dictationSessionTests()
     hotKeyTests()
@@ -713,6 +714,16 @@ case "cursor-frames":
         print("Wrote 18 companion cursor frames on dark and light backdrops.")
     } catch {
         print("Cursor preview failed: \(error.localizedDescription)")
+        exit(1)
+    }
+case "anim-cursor-frames":
+    guard arguments.count == 2 else { print("usage: ore anim-cursor-frames <directory>"); exit(2) }
+    _ = NSApplication.shared
+    do {
+        try MainActor.assumeIsolated { try AnimCursorPreview.write(to: URL(fileURLWithPath: arguments[1], isDirectory: true)) }
+        print("Wrote gooey flight, mark draw-on and pill drop strips on light and dark backdrops.")
+    } catch {
+        print("anim-cursor-frames failed: \(error.localizedDescription)")
         exit(1)
     }
 case "pen-preview":
@@ -984,7 +995,7 @@ case "snapshot2d":
         exit(1)
     }
 default:
-    print("ore v2. commands: assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
+    print("ore v2. commands: anim-cursor-frames, assistant, ask \"<question>\", selftest, selftest-audio, voice-live [--play], snapshot2d, snapshot3d, snapshot-agent, bench-live, filler-check, peel-frames, cursor-frames, notch-preview, notch-frames, pen-preview, spatial-preview, spatial-live, spatial-check")
 }
 
 func v1End(_ r: [SynthesisResult]) -> Double {
