@@ -145,6 +145,14 @@ One module per concern; dependencies point down only ([`docs/ARCHITECTURE.md`](d
 
 **Known gaps:** many animation timings are our own choices where the real product's values are not recoverable (each constant is marked observed or chosen in [`docs/animation`](docs/animation)); dragging the 3D model with the mouse and ambient motion (particles, flowing lava, ripples) are in progress; objects outside the 26 authored assemblies are built from generic parts and look less accurate; answers need the Codex account to have usage available.
 
+## Evaluation
+
+`ore eval` scores each provider (Codex, OpenCode, Gemini) on a held-out suite of 10 objects the project has never shown a model,
+with documented metrics (part coverage, proportions, label truth, narration and voice alignment, hallucination), a 3-angle contact
+sheet per run for a visual judge, per-provider profiles, gold exemplars and failure-driven rules. Models are not fine-tuned; the
+loop only changes the prompt and repairs references. The scripted `fake` provider proves the metrics. Nothing is claimed about a
+real provider until it has been run. See [docs/evaluation.md](docs/evaluation.md).
+
 ## Docs
 
 [Architecture](docs/ARCHITECTURE.md) · [Voice sync design](docs/voice-sync-design.md) · [Product behaviour](docs/product-behavior.md) · [What the real product does (from a screen recording)](docs/reference-recording-notes.md) · [Spatial context integration](docs/spatial-integration.md) · [Guide cursor notes](docs/guide-cursor-notes.md) · [Model providers](docs/providers.md) · [3D label and cursor animation constants](docs/animation)

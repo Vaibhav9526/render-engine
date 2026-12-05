@@ -1,0 +1,2188 @@
+{
+ "version": 1,
+ "objects": [
+  {
+   "id": "printing-press",
+   "title": "Hand printing press",
+   "question": "Show how a Gutenberg-style printing press prints a page, in 3D.",
+   "parts": [
+    {
+     "name": "frame",
+     "synonyms": [
+      "press frame",
+      "uprights",
+      "posts"
+     ]
+    },
+    {
+     "name": "screw",
+     "synonyms": [
+      "spindle",
+      "press screw"
+     ]
+    },
+    {
+     "name": "bar",
+     "synonyms": [
+      "lever",
+      "handle"
+     ]
+    },
+    {
+     "name": "platen",
+     "synonyms": [
+      "press plate"
+     ]
+    },
+    {
+     "name": "bed",
+     "synonyms": [
+      "carriage",
+      "coffin",
+      "press bed"
+     ]
+    },
+    {
+     "name": "type forme",
+     "synonyms": [
+      "forme",
+      "type",
+      "typeset"
+     ]
+    },
+    {
+     "name": "tympan",
+     "synonyms": [
+      "paper frame"
+     ]
+    },
+    {
+     "name": "ink ball",
+     "synonyms": [
+      "ink pad",
+      "inking ball"
+     ]
+    },
+    {
+     "name": "base",
+     "synonyms": [
+      "foot",
+      "sill"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "paper",
+     "synonyms": [
+      "sheet"
+     ]
+    },
+    {
+     "name": "frisket",
+     "synonyms": []
+    },
+    {
+     "name": "rails",
+     "synonyms": [
+      "rail"
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "a": "platen",
+     "rel": "below",
+     "b": "screw"
+    },
+    {
+     "a": "screw",
+     "rel": "above",
+     "b": "bed"
+    },
+    {
+     "a": "type forme",
+     "rel": "touches",
+     "b": "bed"
+    },
+    {
+     "a": "bed",
+     "rel": "above",
+     "b": "base"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "*",
+     "b": "*",
+     "dim": "max/min",
+     "ratio": 1.5,
+     "tol": 0.6
+    },
+    {
+     "a": "platen",
+     "b": "bed",
+     "dim": "max",
+     "ratio": 0.8,
+     "tol": 0.45
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "electric motor",
+     "synonyms": [
+      "motor"
+     ]
+    },
+    {
+     "name": "rotary cylinder",
+     "synonyms": [
+      "roller drum"
+     ]
+    },
+    {
+     "name": "battery",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "The bar is turned by hand",
+     "terms": [
+      [
+       "bar",
+       "lever",
+       "handle"
+      ],
+      [
+       "turn",
+       "pull",
+       "hand",
+       "swing"
+      ]
+     ]
+    },
+    {
+     "text": "The screw drives the platen down",
+     "terms": [
+      [
+       "screw"
+      ],
+      [
+       "platen"
+      ],
+      [
+       "down",
+       "press",
+       "push",
+       "lower"
+      ]
+     ]
+    },
+    {
+     "text": "Ink is dabbed on the metal type",
+     "terms": [
+      [
+       "ink"
+      ],
+      [
+       "type",
+       "letters",
+       "forme"
+      ]
+     ]
+    },
+    {
+     "text": "The paper is pressed onto the inked type",
+     "terms": [
+      [
+       "paper"
+      ],
+      [
+       "press",
+       "pressed",
+       "onto",
+       "against"
+      ]
+     ]
+    },
+    {
+     "text": "The letters are separate pieces of movable type",
+     "terms": [
+      [
+       "movable",
+       "separate",
+       "metal",
+       "individual",
+       "reuse"
+      ],
+      [
+       "type",
+       "letters"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "theodolite",
+   "title": "Surveyor's theodolite",
+   "question": "Show me how a theodolite measures angles, in 3D.",
+   "parts": [
+    {
+     "name": "tripod",
+     "synonyms": [
+      "tripod legs",
+      "legs"
+     ]
+    },
+    {
+     "name": "tribrach",
+     "synonyms": [
+      "leveling base",
+      "levelling base",
+      "base plate"
+     ]
+    },
+    {
+     "name": "leveling screw",
+     "synonyms": [
+      "levelling screw",
+      "foot screw"
+     ]
+    },
+    {
+     "name": "horizontal circle",
+     "synonyms": [
+      "azimuth circle",
+      "horizontal plate",
+      "lower plate"
+     ]
+    },
+    {
+     "name": "standards",
+     "synonyms": [
+      "standard",
+      "upright",
+      "frame",
+      "support column"
+     ]
+    },
+    {
+     "name": "telescope",
+     "synonyms": [
+      "scope"
+     ]
+    },
+    {
+     "name": "vertical circle",
+     "synonyms": [
+      "altitude circle",
+      "vertical scale"
+     ]
+    },
+    {
+     "name": "spirit level",
+     "synonyms": [
+      "bubble level",
+      "plate level",
+      "level vial"
+     ]
+    },
+    {
+     "name": "eyepiece",
+     "synonyms": [
+      "eye piece"
+     ]
+    },
+    {
+     "name": "objective lens",
+     "synonyms": [
+      "objective"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "trunnion axis",
+     "synonyms": [
+      "horizontal axis",
+      "trunnion"
+     ]
+    },
+    {
+     "name": "clamp screw",
+     "synonyms": [
+      "clamp"
+     ]
+    },
+    {
+     "name": "vertical axis",
+     "synonyms": [
+      "standing axis"
+     ]
+    },
+    {
+     "name": "plumb bob",
+     "synonyms": [
+      "optical plummet"
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "a": "telescope",
+     "rel": "above",
+     "b": "tripod"
+    },
+    {
+     "a": "telescope",
+     "rel": "above",
+     "b": "horizontal circle"
+    },
+    {
+     "a": "vertical circle",
+     "rel": "touches",
+     "b": "telescope"
+    },
+    {
+     "a": "eyepiece",
+     "rel": "touches",
+     "b": "telescope"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "tripod",
+     "b": "*",
+     "dim": "height",
+     "ratio": 0.7,
+     "tol": 0.25
+    },
+    {
+     "a": "telescope",
+     "b": "*",
+     "dim": "max",
+     "ratio": 0.3,
+     "tol": 0.5
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "gps receiver",
+     "synonyms": [
+      "gps"
+     ]
+    },
+    {
+     "name": "keyboard",
+     "synonyms": []
+    },
+    {
+     "name": "laser",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "It measures horizontal and vertical angles",
+     "terms": [
+      [
+       "horizontal"
+      ],
+      [
+       "vertical"
+      ],
+      [
+       "angle"
+      ]
+     ]
+    },
+    {
+     "text": "It is levelled with a bubble before use",
+     "terms": [
+      [
+       "level"
+      ],
+      [
+       "bubble",
+       "spirit"
+      ]
+     ]
+    },
+    {
+     "text": "The telescope turns about a horizontal axis",
+     "terms": [
+      [
+       "telescope"
+      ],
+      [
+       "axis",
+       "tilt",
+       "pivot",
+       "trunnion",
+       "turn"
+      ]
+     ]
+    },
+    {
+     "text": "The circles are read to a fine fraction of a degree",
+     "terms": [
+      [
+       "circle",
+       "scale"
+      ],
+      [
+       "degree",
+       "arc",
+       "second",
+       "minute",
+       "read"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "trebuchet",
+   "title": "Counterweight trebuchet",
+   "question": "Show how a trebuchet throws a stone, in 3D.",
+   "parts": [
+    {
+     "name": "frame",
+     "synonyms": [
+      "a-frame",
+      "support frame",
+      "uprights"
+     ]
+    },
+    {
+     "name": "throwing arm",
+     "synonyms": [
+      "arm",
+      "beam"
+     ]
+    },
+    {
+     "name": "axle",
+     "synonyms": [
+      "pivot",
+      "fulcrum"
+     ]
+    },
+    {
+     "name": "counterweight",
+     "synonyms": [
+      "weight box",
+      "weight",
+      "hopper"
+     ]
+    },
+    {
+     "name": "sling",
+     "synonyms": [
+      "pouch"
+     ]
+    },
+    {
+     "name": "projectile",
+     "synonyms": [
+      "stone",
+      "payload",
+      "boulder"
+     ]
+    },
+    {
+     "name": "release pin",
+     "synonyms": [
+      "pin",
+      "hook",
+      "release hook"
+     ]
+    },
+    {
+     "name": "base",
+     "synonyms": [
+      "sill",
+      "base beam",
+      "ground beam"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "trough",
+     "synonyms": [
+      "ramp"
+     ]
+    },
+    {
+     "name": "ropes",
+     "synonyms": [
+      "rope",
+      "cable"
+     ]
+    },
+    {
+     "name": "winch",
+     "synonyms": [
+      "windlass"
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "a": "axle",
+     "rel": "above",
+     "b": "base"
+    },
+    {
+     "a": "counterweight",
+     "rel": "above",
+     "b": "base"
+    },
+    {
+     "a": "sling",
+     "rel": "touches",
+     "b": "throwing arm"
+    },
+    {
+     "a": "frame",
+     "rel": "touches",
+     "b": "base"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "throwing arm",
+     "b": "frame",
+     "dim": "max",
+     "ratio": 1.7,
+     "tol": 0.4
+    },
+    {
+     "a": "base",
+     "b": "frame",
+     "dim": "max",
+     "ratio": 1.3,
+     "tol": 0.45
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "torsion spring",
+     "synonyms": [
+      "torsion"
+     ]
+    },
+    {
+     "name": "bow",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "The falling counterweight turns gravity into motion",
+     "terms": [
+      [
+       "counterweight",
+       "weight"
+      ],
+      [
+       "fall",
+       "drop",
+       "gravity",
+       "potential"
+      ]
+     ]
+    },
+    {
+     "text": "The long arm swings the sling and stone round",
+     "terms": [
+      [
+       "arm"
+      ],
+      [
+       "swing",
+       "swings",
+       "rotate",
+       "whip"
+      ]
+     ]
+    },
+    {
+     "text": "The sling extends the arm and adds speed",
+     "terms": [
+      [
+       "sling"
+      ],
+      [
+       "speed",
+       "faster",
+       "extends",
+       "longer",
+       "whip",
+       "fling"
+      ]
+     ]
+    },
+    {
+     "text": "The release pin frees the stone at the right moment",
+     "terms": [
+      [
+       "release",
+       "pin"
+      ],
+      [
+       "stone",
+       "projectile",
+       "free",
+       "let go"
+      ]
+     ]
+    },
+    {
+     "text": "It is a medieval siege weapon",
+     "terms": [
+      [
+       "siege",
+       "medieval",
+       "castle",
+       "wall"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "crossbow",
+   "title": "Crossbow",
+   "question": "Show how a crossbow fires a bolt, in 3D.",
+   "parts": [
+    {
+     "name": "stock",
+     "synonyms": [
+      "tiller",
+      "body"
+     ]
+    },
+    {
+     "name": "prod",
+     "synonyms": [
+      "bow",
+      "limbs",
+      "limb"
+     ]
+    },
+    {
+     "name": "bowstring",
+     "synonyms": [
+      "string"
+     ]
+    },
+    {
+     "name": "bolt",
+     "synonyms": [
+      "quarrel",
+      "arrow"
+     ]
+    },
+    {
+     "name": "trigger",
+     "synonyms": []
+    },
+    {
+     "name": "nut",
+     "synonyms": [
+      "release catch",
+      "catch"
+     ]
+    },
+    {
+     "name": "stirrup",
+     "synonyms": []
+    },
+    {
+     "name": "groove",
+     "synonyms": [
+      "track",
+      "rail",
+      "barrel"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "sight",
+     "synonyms": []
+    },
+    {
+     "name": "butt",
+     "synonyms": []
+    }
+   ],
+   "relations": [
+    {
+     "a": "bolt",
+     "rel": "above",
+     "b": "stock"
+    },
+    {
+     "a": "trigger",
+     "rel": "below",
+     "b": "stock"
+    },
+    {
+     "a": "prod",
+     "rel": "touches",
+     "b": "stock"
+    },
+    {
+     "a": "stirrup",
+     "rel": "touches",
+     "b": "prod"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "prod",
+     "b": "stock",
+     "dim": "max",
+     "ratio": 0.8,
+     "tol": 0.4
+    },
+    {
+     "a": "bolt",
+     "b": "stock",
+     "dim": "max",
+     "ratio": 0.7,
+     "tol": 0.4
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "motor",
+     "synonyms": []
+    },
+    {
+     "name": "battery",
+     "synonyms": []
+    },
+    {
+     "name": "laser",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "Pulling the string back stores energy",
+     "terms": [
+      [
+       "string"
+      ],
+      [
+       "pull",
+       "back",
+       "draw",
+       "cock"
+      ],
+      [
+       "energy",
+       "store",
+       "tension"
+      ]
+     ]
+    },
+    {
+     "text": "The limbs bend like a bow",
+     "terms": [
+      [
+       "limb",
+       "prod",
+       "bow"
+      ],
+      [
+       "bend",
+       "flex",
+       "spring"
+      ]
+     ]
+    },
+    {
+     "text": "The nut holds the string until the trigger is pulled",
+     "terms": [
+      [
+       "nut",
+       "catch"
+      ],
+      [
+       "trigger"
+      ]
+     ]
+    },
+    {
+     "text": "The bolt flies straight along a groove",
+     "terms": [
+      [
+       "bolt"
+      ],
+      [
+       "groove",
+       "track",
+       "straight",
+       "fly",
+       "flies"
+      ]
+     ]
+    },
+    {
+     "text": "A foot in the stirrup holds it down while cocking",
+     "terms": [
+      [
+       "stirrup",
+       "foot"
+      ],
+      [
+       "cock",
+       "down",
+       "hold",
+       "string"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hot-air-balloon",
+   "title": "Hot air balloon",
+   "question": "Show how a hot air balloon rises, in 3D.",
+   "parts": [
+    {
+     "name": "envelope",
+     "synonyms": [
+      "balloon",
+      "canopy",
+      "bag"
+     ]
+    },
+    {
+     "name": "burner",
+     "synonyms": []
+    },
+    {
+     "name": "basket",
+     "synonyms": [
+      "gondola"
+     ]
+    },
+    {
+     "name": "lines",
+     "synonyms": [
+      "suspension lines",
+      "ropes",
+      "cables"
+     ]
+    },
+    {
+     "name": "skirt",
+     "synonyms": [
+      "mouth",
+      "throat"
+     ]
+    },
+    {
+     "name": "vent",
+     "synonyms": [
+      "parachute vent",
+      "top vent"
+     ]
+    },
+    {
+     "name": "fuel tank",
+     "synonyms": [
+      "propane tank",
+      "gas tank",
+      "cylinder"
+     ]
+    },
+    {
+     "name": "flame",
+     "synonyms": []
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "pilot",
+     "synonyms": []
+    },
+    {
+     "name": "load tape",
+     "synonyms": []
+    },
+    {
+     "name": "passengers",
+     "synonyms": []
+    }
+   ],
+   "relations": [
+    {
+     "a": "envelope",
+     "rel": "above",
+     "b": "basket"
+    },
+    {
+     "a": "burner",
+     "rel": "above",
+     "b": "basket"
+    },
+    {
+     "a": "burner",
+     "rel": "below",
+     "b": "envelope"
+    },
+    {
+     "a": "flame",
+     "rel": "touches",
+     "b": "burner"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "envelope",
+     "b": "basket",
+     "dim": "max",
+     "ratio": 8,
+     "tol": 0.5
+    },
+    {
+     "a": "envelope",
+     "b": "envelope",
+     "dim": "height/width",
+     "ratio": 1.2,
+     "tol": 0.35
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "propeller",
+     "synonyms": []
+    },
+    {
+     "name": "engine",
+     "synonyms": []
+    },
+    {
+     "name": "wing",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "The burner heats the air inside the envelope",
+     "terms": [
+      [
+       "burner",
+       "flame",
+       "heat"
+      ],
+      [
+       "air"
+      ],
+      [
+       "envelope",
+       "balloon"
+      ]
+     ]
+    },
+    {
+     "text": "Hot air is lighter than the cooler air outside",
+     "terms": [
+      [
+       "hot",
+       "warm"
+      ],
+      [
+       "lighter",
+       "less dense",
+       "light"
+      ]
+     ]
+    },
+    {
+     "text": "The lighter air makes the balloon float upward",
+     "terms": [
+      [
+       "float",
+       "rise",
+       "rises",
+       "lift",
+       "up"
+      ]
+     ]
+    },
+    {
+     "text": "Opening the vent lets hot air out so it descends",
+     "terms": [
+      [
+       "vent"
+      ],
+      [
+       "descend",
+       "sink",
+       "down",
+       "out",
+       "release"
+      ]
+     ]
+    },
+    {
+     "text": "The basket carries the pilot and passengers",
+     "terms": [
+      [
+       "basket",
+       "gondola"
+      ],
+      [
+       "pilot",
+       "passengers",
+       "people",
+       "carry"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tide-mill",
+   "title": "Tide mill",
+   "question": "Show how a tide mill grinds grain using the tide, in 3D.",
+   "parts": [
+    {
+     "name": "mill pond",
+     "synonyms": [
+      "storage pond",
+      "pond",
+      "basin",
+      "reservoir"
+     ]
+    },
+    {
+     "name": "sluice gate",
+     "synonyms": [
+      "sluice",
+      "gate"
+     ]
+    },
+    {
+     "name": "water wheel",
+     "synonyms": [
+      "waterwheel",
+      "wheel"
+     ]
+    },
+    {
+     "name": "millstones",
+     "synonyms": [
+      "millstone",
+      "grindstone",
+      "runner stone"
+     ]
+    },
+    {
+     "name": "mill house",
+     "synonyms": [
+      "mill building",
+      "building"
+     ]
+    },
+    {
+     "name": "dam",
+     "synonyms": [
+      "embankment",
+      "sea wall",
+      "dyke"
+     ]
+    },
+    {
+     "name": "gear",
+     "synonyms": [
+      "spur gear",
+      "pit wheel",
+      "wallower",
+      "gears"
+     ]
+    },
+    {
+     "name": "hopper",
+     "synonyms": [
+      "grain hopper"
+     ]
+    },
+    {
+     "name": "drive shaft",
+     "synonyms": [
+      "axle",
+      "shaft"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "tidal channel",
+     "synonyms": [
+      "channel",
+      "inlet"
+     ]
+    },
+    {
+     "name": "mill race",
+     "synonyms": [
+      "race"
+     ]
+    },
+    {
+     "name": "grain sack",
+     "synonyms": [
+      "sack"
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "a": "millstones",
+     "rel": "above",
+     "b": "water wheel"
+    },
+    {
+     "a": "hopper",
+     "rel": "above",
+     "b": "millstones"
+    },
+    {
+     "a": "sluice gate",
+     "rel": "touches",
+     "b": "dam"
+    },
+    {
+     "a": "water wheel",
+     "rel": "touches",
+     "b": "drive shaft"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "water wheel",
+     "b": "mill house",
+     "dim": "height",
+     "ratio": 0.7,
+     "tol": 0.4
+    },
+    {
+     "a": "millstones",
+     "b": "water wheel",
+     "dim": "max",
+     "ratio": 0.4,
+     "tol": 0.5
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "sails",
+     "synonyms": [
+      "sail"
+     ]
+    },
+    {
+     "name": "steam boiler",
+     "synonyms": [
+      "boiler"
+     ]
+    },
+    {
+     "name": "chimney",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "The rising tide fills the mill pond through the sluice gate",
+     "terms": [
+      [
+       "tide"
+      ],
+      [
+       "fill",
+       "pond",
+       "flood",
+       "rise"
+      ]
+     ]
+    },
+    {
+     "text": "The gate closes at high tide, trapping the water",
+     "terms": [
+      [
+       "close",
+       "shut",
+       "trap",
+       "hold"
+      ]
+     ]
+    },
+    {
+     "text": "As the tide falls the water is let out through the wheel",
+     "terms": [
+      [
+       "wheel"
+      ],
+      [
+       "fall",
+       "ebb",
+       "out",
+       "release",
+       "let"
+      ]
+     ]
+    },
+    {
+     "text": "The wheel turns gears that turn the millstones",
+     "terms": [
+      [
+       "gear"
+      ],
+      [
+       "millstone",
+       "stone"
+      ]
+     ]
+    },
+    {
+     "text": "It needs no wind or river, only the tide",
+     "terms": [
+      [
+       "tide"
+      ],
+      [
+       "wind",
+       "river",
+       "stream",
+       "no fuel",
+       "twice"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cuckoo-clock",
+   "title": "Cuckoo clock",
+   "question": "Show how a cuckoo clock works, in 3D.",
+   "parts": [
+    {
+     "name": "case",
+     "synonyms": [
+      "house",
+      "housing",
+      "chalet",
+      "body"
+     ]
+    },
+    {
+     "name": "roof",
+     "synonyms": []
+    },
+    {
+     "name": "dial",
+     "synonyms": [
+      "clock face",
+      "face"
+     ]
+    },
+    {
+     "name": "hands",
+     "synonyms": [
+      "hour hand",
+      "minute hand"
+     ]
+    },
+    {
+     "name": "pendulum",
+     "synonyms": [
+      "pendulum rod"
+     ]
+    },
+    {
+     "name": "pendulum bob",
+     "synonyms": [
+      "bob"
+     ]
+    },
+    {
+     "name": "weight",
+     "synonyms": [
+      "weights",
+      "pine cone weight"
+     ]
+    },
+    {
+     "name": "chain",
+     "synonyms": []
+    },
+    {
+     "name": "movement",
+     "synonyms": [
+      "clock movement",
+      "gear train"
+     ]
+    },
+    {
+     "name": "cuckoo",
+     "synonyms": [
+      "bird"
+     ]
+    },
+    {
+     "name": "door",
+     "synonyms": [
+      "cuckoo door",
+      "trap door"
+     ]
+    },
+    {
+     "name": "bellows",
+     "synonyms": [
+      "whistle"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "escape wheel",
+     "synonyms": [
+      "escapement"
+     ]
+    },
+    {
+     "name": "hanger",
+     "synonyms": []
+    },
+    {
+     "name": "leaf",
+     "synonyms": [
+      "leaves"
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "a": "weight",
+     "rel": "below",
+     "b": "movement"
+    },
+    {
+     "a": "pendulum",
+     "rel": "below",
+     "b": "movement"
+    },
+    {
+     "a": "cuckoo",
+     "rel": "inside",
+     "b": "case"
+    },
+    {
+     "a": "roof",
+     "rel": "above",
+     "b": "dial"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "case",
+     "b": "case",
+     "dim": "width/height",
+     "ratio": 0.75,
+     "tol": 0.4
+    },
+    {
+     "a": "dial",
+     "b": "case",
+     "dim": "width",
+     "ratio": 0.45,
+     "tol": 0.45
+    },
+    {
+     "a": "pendulum",
+     "b": "case",
+     "dim": "height",
+     "ratio": 0.55,
+     "tol": 0.45
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "battery",
+     "synonyms": []
+    },
+    {
+     "name": "quartz",
+     "synonyms": []
+    },
+    {
+     "name": "speaker",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "Falling weights on chains power the clock",
+     "terms": [
+      [
+       "weight"
+      ],
+      [
+       "chain"
+      ],
+      [
+       "fall",
+       "gravity",
+       "pull",
+       "power",
+       "drive"
+      ]
+     ]
+    },
+    {
+     "text": "The pendulum keeps the time steady",
+     "terms": [
+      [
+       "pendulum"
+      ],
+      [
+       "swing",
+       "steady",
+       "regulat",
+       "time",
+       "beat"
+      ]
+     ]
+    },
+    {
+     "text": "The escapement lets the gear train advance a tooth per swing",
+     "terms": [
+      [
+       "escape",
+       "gear"
+      ],
+      [
+       "tooth",
+       "teeth",
+       "step",
+       "tick",
+       "swing"
+      ]
+     ]
+    },
+    {
+     "text": "Every hour the movement opens the door and the bird pops out",
+     "terms": [
+      [
+       "hour"
+      ],
+      [
+       "door",
+       "bird",
+       "cuckoo"
+      ],
+      [
+       "out",
+       "pop",
+       "appear"
+      ]
+     ]
+    },
+    {
+     "text": "Bellows and whistle pipes make the cuckoo call",
+     "terms": [
+      [
+       "bellows",
+       "whistle",
+       "pipe"
+      ],
+      [
+       "call",
+       "sound",
+       "note",
+       "air"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hand-pump",
+   "title": "Hand water pump",
+   "question": "Show how a hand water pump lifts water from a well, in 3D.",
+   "parts": [
+    {
+     "name": "handle",
+     "synonyms": [
+      "lever",
+      "pump handle"
+     ]
+    },
+    {
+     "name": "pivot",
+     "synonyms": [
+      "fulcrum"
+     ]
+    },
+    {
+     "name": "pump rod",
+     "synonyms": [
+      "piston rod",
+      "rod"
+     ]
+    },
+    {
+     "name": "cylinder",
+     "synonyms": [
+      "barrel",
+      "pump barrel"
+     ]
+    },
+    {
+     "name": "piston",
+     "synonyms": [
+      "plunger"
+     ]
+    },
+    {
+     "name": "valve",
+     "synonyms": [
+      "check valve",
+      "flap valve",
+      "flap"
+     ]
+    },
+    {
+     "name": "spout",
+     "synonyms": [
+      "outlet"
+     ]
+    },
+    {
+     "name": "pipe",
+     "synonyms": [
+      "suction pipe",
+      "intake pipe",
+      "intake"
+     ]
+    },
+    {
+     "name": "base",
+     "synonyms": [
+      "platform",
+      "stand"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "well",
+     "synonyms": []
+    },
+    {
+     "name": "bucket",
+     "synonyms": []
+    },
+    {
+     "name": "water",
+     "synonyms": []
+    }
+   ],
+   "relations": [
+    {
+     "a": "handle",
+     "rel": "above",
+     "b": "cylinder"
+    },
+    {
+     "a": "piston",
+     "rel": "inside",
+     "b": "cylinder"
+    },
+    {
+     "a": "pipe",
+     "rel": "below",
+     "b": "cylinder"
+    },
+    {
+     "a": "spout",
+     "rel": "touches",
+     "b": "cylinder"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "cylinder",
+     "b": "cylinder",
+     "dim": "height/width",
+     "ratio": 3,
+     "tol": 0.5
+    },
+    {
+     "a": "handle",
+     "b": "cylinder",
+     "dim": "max",
+     "ratio": 1.0,
+     "tol": 0.5
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "electric motor",
+     "synonyms": [
+      "motor"
+     ]
+    },
+    {
+     "name": "engine",
+     "synonyms": []
+    },
+    {
+     "name": "turbine",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "Moving the handle moves the piston up and down",
+     "terms": [
+      [
+       "handle",
+       "lever"
+      ],
+      [
+       "piston",
+       "plunger",
+       "rod"
+      ],
+      [
+       "up",
+       "down"
+      ]
+     ]
+    },
+    {
+     "text": "The upstroke makes suction that pulls water up the pipe",
+     "terms": [
+      [
+       "suction",
+       "pull",
+       "draw"
+      ],
+      [
+       "water"
+      ],
+      [
+       "pipe",
+       "up"
+      ]
+     ]
+    },
+    {
+     "text": "A valve opens to let water in and shuts to hold it",
+     "terms": [
+      [
+       "valve"
+      ],
+      [
+       "open",
+       "opens",
+       "shut",
+       "closes",
+       "hold"
+      ]
+     ]
+    },
+    {
+     "text": "On the downstroke water passes the piston",
+     "terms": [
+      [
+       "downstroke",
+       "down"
+      ],
+      [
+       "water"
+      ],
+      [
+       "piston",
+       "past",
+       "through"
+      ]
+     ]
+    },
+    {
+     "text": "The water pours out of the spout",
+     "terms": [
+      [
+       "spout",
+       "outlet"
+      ],
+      [
+       "pour",
+       "out",
+       "flow",
+       "comes"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "spinning-wheel",
+   "title": "Treadle spinning wheel",
+   "question": "Show how a spinning wheel twists fibre into yarn, in 3D.",
+   "parts": [
+    {
+     "name": "drive wheel",
+     "synonyms": [
+      "wheel",
+      "great wheel"
+     ]
+    },
+    {
+     "name": "spokes",
+     "synonyms": [
+      "spoke"
+     ]
+    },
+    {
+     "name": "treadle",
+     "synonyms": [
+      "foot pedal",
+      "pedal"
+     ]
+    },
+    {
+     "name": "footman",
+     "synonyms": [
+      "connecting rod",
+      "pitman"
+     ]
+    },
+    {
+     "name": "crank",
+     "synonyms": [
+      "crankshaft",
+      "axle"
+     ]
+    },
+    {
+     "name": "flyer",
+     "synonyms": [
+      "flyer arms"
+     ]
+    },
+    {
+     "name": "bobbin",
+     "synonyms": [
+      "spool"
+     ]
+    },
+    {
+     "name": "orifice",
+     "synonyms": [
+      "guide hook",
+      "hooks"
+     ]
+    },
+    {
+     "name": "maidens",
+     "synonyms": [
+      "maiden",
+      "upright",
+      "mother of all"
+     ]
+    },
+    {
+     "name": "drive band",
+     "synonyms": [
+      "band",
+      "belt",
+      "cord"
+     ]
+    },
+    {
+     "name": "table",
+     "synonyms": [
+      "frame",
+      "bench",
+      "bed"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "leg",
+     "synonyms": [
+      "legs"
+     ]
+    },
+    {
+     "name": "tension knob",
+     "synonyms": [
+      "tension screw"
+     ]
+    },
+    {
+     "name": "distaff",
+     "synonyms": []
+    }
+   ],
+   "relations": [
+    {
+     "a": "treadle",
+     "rel": "below",
+     "b": "drive wheel"
+    },
+    {
+     "a": "bobbin",
+     "rel": "inside",
+     "b": "flyer"
+    },
+    {
+     "a": "drive band",
+     "rel": "touches",
+     "b": "drive wheel"
+    },
+    {
+     "a": "flyer",
+     "rel": "touches",
+     "b": "maidens"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "drive wheel",
+     "b": "*",
+     "dim": "max",
+     "ratio": 0.65,
+     "tol": 0.4
+    },
+    {
+     "a": "bobbin",
+     "b": "drive wheel",
+     "dim": "max",
+     "ratio": 0.2,
+     "tol": 0.55
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "motor",
+     "synonyms": []
+    },
+    {
+     "name": "electric cable",
+     "synonyms": [
+      "cable"
+     ]
+    },
+    {
+     "name": "battery",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "The foot rocks the treadle",
+     "terms": [
+      [
+       "foot",
+       "treadle"
+      ],
+      [
+       "rock",
+       "press",
+       "pedal",
+       "push"
+      ]
+     ]
+    },
+    {
+     "text": "The footman and crank turn the big wheel",
+     "terms": [
+      [
+       "footman",
+       "crank",
+       "rod"
+      ],
+      [
+       "wheel",
+       "turn"
+      ]
+     ]
+    },
+    {
+     "text": "A drive band carries the turning to the flyer and bobbin",
+     "terms": [
+      [
+       "band",
+       "belt",
+       "cord"
+      ],
+      [
+       "flyer",
+       "bobbin"
+      ]
+     ]
+    },
+    {
+     "text": "The spinning flyer twists the fibre into yarn",
+     "terms": [
+      [
+       "twist"
+      ],
+      [
+       "fibre",
+       "fiber",
+       "wool",
+       "yarn"
+      ]
+     ]
+    },
+    {
+     "text": "The yarn is wound onto the bobbin",
+     "terms": [
+      [
+       "wound",
+       "winds",
+       "wind",
+       "wrap"
+      ],
+      [
+       "bobbin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sextant",
+   "title": "Marine sextant",
+   "question": "Show how a sextant measures the angle of a star above the horizon, in 3D.",
+   "parts": [
+    {
+     "name": "frame",
+     "synonyms": [
+      "arc frame",
+      "frame arm"
+     ]
+    },
+    {
+     "name": "arc",
+     "synonyms": [
+      "limb",
+      "graduated arc",
+      "scale"
+     ]
+    },
+    {
+     "name": "index arm",
+     "synonyms": [
+      "index bar",
+      "arm"
+     ]
+    },
+    {
+     "name": "index mirror",
+     "synonyms": []
+    },
+    {
+     "name": "horizon mirror",
+     "synonyms": [
+      "horizon glass"
+     ]
+    },
+    {
+     "name": "telescope",
+     "synonyms": [
+      "scope",
+      "sighting telescope"
+     ]
+    },
+    {
+     "name": "micrometer drum",
+     "synonyms": [
+      "micrometer",
+      "drum",
+      "vernier"
+     ]
+    },
+    {
+     "name": "handle",
+     "synonyms": [
+      "grip"
+     ]
+    },
+    {
+     "name": "shade filters",
+     "synonyms": [
+      "shades",
+      "filters",
+      "shade glass"
+     ]
+    }
+   ],
+   "optionalParts": [
+    {
+     "name": "tangent screw",
+     "synonyms": [
+      "clamp screw"
+     ]
+    },
+    {
+     "name": "pivot",
+     "synonyms": []
+    },
+    {
+     "name": "sun shade",
+     "synonyms": []
+    }
+   ],
+   "relations": [
+    {
+     "a": "index arm",
+     "rel": "touches",
+     "b": "index mirror"
+    },
+    {
+     "a": "horizon mirror",
+     "rel": "touches",
+     "b": "frame"
+    },
+    {
+     "a": "micrometer drum",
+     "rel": "touches",
+     "b": "index arm"
+    },
+    {
+     "a": "telescope",
+     "rel": "touches",
+     "b": "frame"
+    }
+   ],
+   "proportions": [
+    {
+     "a": "*",
+     "b": "*",
+     "dim": "max/min",
+     "ratio": 3.5,
+     "tol": 0.55
+    },
+    {
+     "a": "telescope",
+     "b": "*",
+     "dim": "max",
+     "ratio": 0.4,
+     "tol": 0.5
+    }
+   ],
+   "forbidden": [
+    {
+     "name": "gps",
+     "synonyms": []
+    },
+    {
+     "name": "battery",
+     "synonyms": []
+    },
+    {
+     "name": "screen",
+     "synonyms": []
+    }
+   ],
+   "facts": [
+    {
+     "text": "It measures the angle between the horizon and a star or the sun",
+     "terms": [
+      [
+       "angle"
+      ],
+      [
+       "horizon"
+      ],
+      [
+       "star",
+       "sun",
+       "body",
+       "celestial"
+      ]
+     ]
+    },
+    {
+     "text": "Two mirrors bring the star's image down to the horizon",
+     "terms": [
+      [
+       "mirror"
+      ],
+      [
+       "image",
+       "reflect",
+       "bring",
+       "down",
+       "horizon"
+      ]
+     ]
+    },
+    {
+     "text": "You swing the index arm until the two images meet",
+     "terms": [
+      [
+       "index arm",
+       "arm",
+       "swing",
+       "move"
+      ],
+      [
+       "meet",
+       "touch",
+       "line up",
+       "align",
+       "together",
+       "coincide"
+      ]
+     ]
+    },
+    {
+     "text": "The angle is read from the arc and micrometer drum",
+     "terms": [
+      [
+       "arc",
+       "drum",
+       "micrometer",
+       "scale"
+      ],
+      [
+       "read",
+       "reading",
+       "angle"
+      ]
+     ]
+    },
+    {
+     "text": "The angle gives your latitude at sea",
+     "terms": [
+      [
+       "latitude",
+       "position",
+       "navigat",
+       "where"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

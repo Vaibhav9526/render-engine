@@ -25,6 +25,42 @@ public extension AgentPrompt {
     }
 }
 
+public extension AgentPrompt {
+    /// The most the instructions may weigh once a profile adds notes, lessons and exemplars.
+    static let promptByteCap = 24_000
+
+    /// The catalogue prompt tuned for one provider: its notes, its learned lessons and up to `exemplarCount` (cap 3) gold answers
+    /// picked by keyword for `question`. The result never exceeds `promptByteCap` bytes: exemplars go first (last picked first),
+    /// then lessons, then notes. The base prompt itself is never cut.
+    static func instructionsWithCatalog(canvas: CGSize, profile: ProviderProfile?, question: String?,
+                                        exemplars store: [Exemplar]? = nil, excluding: Set<String> = [],
+                                        cap: Int = AgentPrompt.promptByteCap) -> String {
+        let base = instructionsWithCatalog(canvas: canvas)
+        guard let profile else { return base }
+        let library = store ?? (profile.exemplarCount > 0 ? ExemplarStore.load(directory: ProviderProfile.evalDirectory()) : [])
+        let picked = question.map { ExemplarStore.select(question: $0, from: library, limit: profile.exemplarCount, excluding: excluding) } ?? []
+        var notes = profile.notes
+        var lessons = profile.learned.map(\.rule)
+        var shots = picked
+        func compose() -> String {
+            var text = base
+            if !notes.isEmpty { text += "\n\nNOTES FOR THIS MODEL:\n" + notes.map { "- " + $0 }.joined(separator: "\n") }
+            if !lessons.isEmpty { text += "\n\nLESSONS FROM PAST ANSWERS (follow them):\n" + lessons.map { "- " + $0 }.joined(separator: "\n") }
+            if !shots.isEmpty {
+                text += "\n\nGOLD ANSWERS for similar objects (copy their shape and care, never their parts):"
+                for shot in shots { text += "\nQuestion: \(shot.question)\n\(shot.answer)" }
+            }
+            return text
+        }
+        var text = compose()
+        while text.utf8.count > cap, !shots.isEmpty || !lessons.isEmpty || !notes.isEmpty {
+            if !shots.isEmpty { shots.removeLast() } else if !lessons.isEmpty { lessons.removeLast() } else { notes.removeLast() }
+            text = compose()
+        }
+        return text
+    }
+}
+
 public struct AssemblyPromptEntry: Equatable {
     public var name: String
     public var summary: String
