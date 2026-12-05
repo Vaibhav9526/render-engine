@@ -41,6 +41,8 @@ public struct StageShape: Codable, Equatable {
     public var dome: Bool?
     public var profile: [[Float]]?
     public var points: [[Float]]?
+    /// Corresponding perimeter points on successive +y cross sections, with no repeated closing point.
+    public var sections: [[[Float]]]?
     /// Direction the part's long axis points (default +y). Accepts "x", "-z", or a vector.
     public var axis: [Float]?
     public var stretch: [Float]?
@@ -89,6 +91,7 @@ public struct StageShape: Codable, Equatable {
         head = f("head"); headR = f("headR"); thick = f("thick"); arc = f("arc")
         seg = i("seg"); teeth = i("teeth"); coils = f("coils"); open = b("open"); dome = b("dome")
         profile = m("profile"); points = m("points")
+        sections = try? c.decodeIfPresent([[[Float]]].self, forKey: Key("sections"))
         axis = StageShape.vector(c, "axis")
         stretch = StageShape.vector(c, "stretch")
         from = StageShape.vector(c, "from"); to = StageShape.vector(c, "to")
@@ -100,6 +103,15 @@ public struct StageShape: Codable, Equatable {
     }
 
     public var isEmpty: Bool { self == StageShape() }
+
+    public var loftSections: [[SIMD3<Float>]]? {
+        guard let sections, (2...64).contains(sections.count), let count = sections.first?.count,
+              (3...128).contains(count) else { return nil }
+        guard sections.allSatisfy({ ring in
+            ring.count == count && ring.allSatisfy { $0.count == 3 && $0.allSatisfy(\.isFinite) }
+        }) else { return nil }
+        return sections.map { ring in ring.map { SIMD3($0[0], $0[1], $0[2]) } }
+    }
 }
 
 /// `n` radial copies of a part about an axis (fan and turbine blades). The part is moved by `offset` first, then turned.
@@ -238,6 +250,12 @@ public enum StageRepair {
             let mr = pts.map { max($0[0], 0) }.max() ?? 0.5
             lo = SIMD3(-mr, pts.map { $0[1] }.min() ?? 0, -mr)
             hi = SIMD3(mr, pts.map { $0[1] }.max() ?? 0, mr)
+        case "loft":
+            guard let sections = s.loftSections else { return centred(SIMD3(repeating: 1)) }
+            lo = SIMD3(repeating: .infinity); hi = -lo
+            for section in sections {
+                for point in section { lo = simd_min(lo, point); hi = simd_max(hi, point) }
+            }
         case "arrow", "pipe":
             let pts = (s.points ?? []).filter { $0.count >= 3 }
             guard pts.count >= 2 else { return nil }

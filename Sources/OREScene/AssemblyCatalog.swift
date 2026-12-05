@@ -23,13 +23,13 @@ public enum AssemblyCatalog {
         let build: ([String: Double]) -> [StagePartMotion]
     }
 
-    public static var all: [AssemblyInfo] { mechanical.map(\.info) + scienceEntries.map(\.info) }
+    public static var all: [AssemblyInfo] { entries.map(\.info) }
 
     /// The parts of the named assembly, or nil for an unknown name. Names ignore case, spaces and hyphens. Unknown or
     /// out-of-range parameters fall back to the defaults, so this never fails once the name is known.
     public static func parts(name: String, params: [String: Double]) -> [StagePartMotion]? {
         let key = normalised(name)
-        guard let entry = (mechanical + scienceEntries).first(where: { normalised($0.info.name) == key }) else { return nil }
+        guard let entry = entries.first(where: { normalised($0.info.name) == key }) else { return nil }
         var clean: [String: Double] = [:]
         for (k, v) in params where v.isFinite { clean[k.lowercased()] = v }
         return entry.build(clean)
@@ -38,6 +38,8 @@ public enum AssemblyCatalog {
     static func normalised(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
     }
+
+    private static let entries = mechanical + scienceEntries + extraEntries
 
     /// The mechanical half of the library. The builders live in AssemblyMechanical*.swift.
     static let mechanical: [Entry] = [
@@ -64,7 +66,7 @@ struct AssemblyBuilder {
     /// A whole-number parameter within a range, or its default.
     func int(_ name: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
         guard let v = params[name] else { return fallback }
-        return min(max(Int(v.rounded()), range.lowerBound), range.upperBound)
+        return Int(min(max(v.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
     }
 
     func number(_ name: String, _ fallback: Double, _ range: ClosedRange<Double>) -> Double {
