@@ -50,6 +50,9 @@ public final class CodexAppServer {
     private var nextRequestID = 0
     private var requests: [Int: CheckedContinuation<[String: Any], Error>] = [:]
     private var activeTurn: Turn?
+    /// A thread opened ahead of the next question with the instructions it will use. Opening a thread is a round trip that carries
+    /// the whole 19 KB prompt; doing it while the person is still speaking takes it off the path to the first word.
+    private var spare: (instructions: String, task: Task<String, Error>)?
 
     public init(config: CodexConfig = .fromEnvironment()) { self.config = config }
 
@@ -68,7 +71,32 @@ public final class CodexAppServer {
         try await task.value
     }
 
+    /// Opens the thread the next `ask` with these instructions will use. Safe to call again; the same instructions reuse the open one.
+    public func prepare(instructions: String) {
+        if let spare, spare.instructions == instructions { return }
+        spare?.task.cancel()
+        let task = Task { @MainActor [self] () -> String in
+            try await start()
+            return try await openThread(instructions)
+        }
+        spare = (instructions, task)
+    }
+
+    private func openThread(_ instructions: String) async throws -> String {
+        let response = try await request("thread/start", [
+            "model": config.model, "ephemeral": true, "sandbox": "read-only",
+            "approvalPolicy": "never", "cwd": FileManager.default.temporaryDirectory.path,
+            "baseInstructions": instructions,
+        ])
+        guard let thread = response["thread"] as? [String: Any], let threadID = thread["id"] as? String else {
+            throw CodexServerError.protocolError("missing thread id")
+        }
+        return threadID
+    }
+
     public func stop() {
+        spare?.task.cancel()
+        spare = nil
         opening?.task.cancel()
         opening = nil
         disconnect()
@@ -78,22 +106,39 @@ public final class CodexAppServer {
                     onText: @escaping (String) -> Void) async throws {
         guard !busy else { throw CodexServerError.busy }
         busy = true
-        defer { busy = false; activeTurn = nil }
+        defer {
+            busy = false; activeTurn = nil
+            // The next question's thread opens while this answer is being spoken.
+            if ready { prepare(instructions: instructions) }
+        }
         do {
             try await start()
-            let response = try await request("thread/start", [
-                "model": config.model, "ephemeral": true, "sandbox": "read-only",
-                "approvalPolicy": "never", "cwd": FileManager.default.temporaryDirectory.path,
-                "baseInstructions": instructions,
-            ])
-            guard let thread = response["thread"] as? [String: Any], let threadID = thread["id"] as? String else {
-                throw CodexServerError.protocolError("missing thread id")
+            var threadID: String?
+            var usedSpare = false
+            if let waiting = spare, waiting.instructions == instructions {
+                spare = nil
+                if let id = try? await waiting.task.value { threadID = id; usedSpare = true }
             }
-            let turn = Turn(threadID: threadID, onText: onText)
-            activeTurn = turn
+            var started: Turn?
             var messages = [["type": "text", "text": prompt]]
             messages += attachments.map { ["type": "localImage", "path": $0.path] }
-            _ = try await request("turn/start", ["threadId": threadID, "input": messages, "effort": effort ?? config.reasoningEffort])
+            for attempt in 0..<2 {
+                let id: String
+                if let threadID { id = threadID } else { id = try await openThread(instructions) }
+                let candidate = Turn(threadID: id, onText: onText)
+                activeTurn = candidate
+                do {
+                    _ = try await request("turn/start", ["threadId": id, "input": messages, "effort": effort ?? config.reasoningEffort])
+                    started = candidate
+                    break
+                } catch let error as CodexServerError {
+                    // A pre-opened thread can have gone stale: open a fresh one once.
+                    guard usedSpare, attempt == 0, case .protocolError = error else { throw error }
+                    threadID = nil
+                    usedSpare = false
+                }
+            }
+            guard let turn = started else { throw CodexServerError.protocolError("the turn did not start") }
             try await wait(for: turn)
         } catch {
             if error is CancellationError { stop() }
@@ -240,6 +285,8 @@ public final class CodexAppServer {
     }
 
     private func disconnect() {
+        spare?.task.cancel()
+        spare = nil
         connectionID = nil
         ready = false
         try? input?.close()

@@ -60,12 +60,19 @@ public final class CodexAgent {
     }
 
     public func start() async throws { try await server.start() }
+
+    /// Warm connection plus the next turn's thread, opened before the person has asked anything.
+    public func warmUp(canvas: CGSize) async throws {
+        try await server.start()
+        server.prepare(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas))
+    }
     public func stop() { server.stop() }
 
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
                        spatialContext: String? = nil,
                        extraImages: [URL] = [],
                        queue: SayQueue? = nil,
+                       clock: TurnClock? = nil,
                        onEvent: @escaping (BeatStreamEvent) -> Void) async throws {
         let displays = screenshots.map(\.display)
         var parser = BeatStreamParser(canvas: canvas, displays: displays)
@@ -78,6 +85,7 @@ public final class CodexAgent {
         func emit(_ events: [BeatStreamEvent]) {
             queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
             for event in events {
+                if case .sayReady = event { clock?.mark(.firstBeat) }
                 if case let .beatDone(_, beat) = event { completedBeat = true; finished.append(beat) }
                 onEvent(event)
             }
@@ -93,12 +101,14 @@ public final class CodexAgent {
             }
         }
         do {
+            clock?.mark(.modelStart)
             try await server.ask(instructions: AgentPrompt.instructionsWithCatalog(canvas: canvas),
                                  prompt: AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                                           cropImages: extraImages.count, history: history),
                                  attachments: screenshots.map(\.url) + extraImages,
                                  effort: AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
                                                             explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"])) { delta in
+                clock?.mark(.firstDelta)
                 queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
                 if let dump = ProcessInfo.processInfo.environment["ORE_AGENT_DUMP"] {
                     // Debugging aid: append the model's raw output to the given file.

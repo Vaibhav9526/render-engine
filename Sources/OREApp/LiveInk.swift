@@ -34,6 +34,8 @@ final class LiveInk {
     private var currentKind: SketchKind?
     /// Called when the writing sound should change: .pen while a 2D mark is drawn, .marker while the 3D model is sketched in.
     var onActivity: ((SketchKind?) -> Void)?
+    /// Called once, when the first drawing is put on the screen.
+    var onFirstInk: (() -> Void)?
     var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
@@ -139,7 +141,7 @@ final class LiveInk {
                 lines = makeDrawingLines(scene)
                 sketch = SketchActivity(scene: scene)
                 lastError = nil
-                if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }) }
+                if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }); onFirstInk?(); onFirstInk = nil }
                 return
             } catch {
                 lastError = "\(error)"

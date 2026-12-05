@@ -2,13 +2,26 @@ import CoreGraphics
 import Foundation
 import OREScene
 
+private enum PromptCache {
+    static let lock = NSLock()
+    static var built: [String: String] = [:]
+}
+
 /// One authored assembly as the prompt describes it. The integrator maps the scene library's catalogue into these.
 public extension AgentPrompt {
     /// The instructions the live app and the bake-off use: the base prompt plus the library of authored real-world objects.
+    /// Built once per canvas size: the text is about 19 KB, identical every turn, and the same bytes in front of the model every turn
+    /// are what lets a provider reuse its prompt cache.
     static func instructionsWithCatalog(canvas: CGSize) -> String {
-        instructions(canvas: canvas, assemblies: AssemblyCatalog.all.map {
+        let key = "\(Int(canvas.width))x\(Int(canvas.height))"
+        PromptCache.lock.lock()
+        if let hit = PromptCache.built[key] { PromptCache.lock.unlock(); return hit }
+        PromptCache.lock.unlock()
+        let text = instructions(canvas: canvas, assemblies: AssemblyCatalog.all.map {
             AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
         })
+        PromptCache.lock.lock(); PromptCache.built[key] = text; PromptCache.lock.unlock()
+        return text
     }
 }
 

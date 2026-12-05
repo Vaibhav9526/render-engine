@@ -7,11 +7,14 @@ public protocol AgentProvider: AnyObject {
     /// Warm up (open a connection). Backends with nothing to warm up do nothing.
     func start() async throws
     func stop()
+    func prepare(instructions: String)
     func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
              onText: @escaping (String) -> Void) async throws
 }
 
 extension AgentProvider {
+    /// Open whatever the next `ask` with these instructions needs, ahead of time. Backends with nothing to prepare do nothing.
+    public func prepare(instructions: String) {}
     public func start() async throws {}
     public func stop() {}
 }
