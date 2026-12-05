@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">zapi speaking cursor</title>
+  <path d="M98 54H161C190 54 210 76 210 102V120C210 148 189 169 161 169H115L100 190Q97 194 93 192L83 187Q79 185 82 181L96 162L54 178Q47 180 48 173L52 106C53 77 72 54 98 54Z
+           M91 112a10 10 0 0 1 20 0v10a10 10 0 0 1-20 0Z
+           M121 96a10 10 0 0 1 20 0v33a10 10 0 0 1-20 0Z
+           M151 106a10 10 0 0 1 20 0v13a10 10 0 0 1-20 0Z"
+        fill="#19152b" fill-rule="evenodd"/>
+</svg>
