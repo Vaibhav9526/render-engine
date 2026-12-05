@@ -99,6 +99,7 @@ public enum AgentPrompt {
           expands and fades)]. Stage "emitters":[{"pos":[x,y,z],"after":"crater","dir":[0,1,0],"spread":30,"speed":[1,3],"life":1.3,
           "rate":80,"gravity":-4,"size":[0.1,0.03],"color":["ffe08a","ff4a10"],"alpha":[1,0],"glow":true}] spray particles (sparks
           glow:true; smoke glow:false with gravity>0, size growing). Use at most 3 emitters, 4 loops per part, life 0.2-6, period 0.2-60.
+          Sound is automatic (slides, thuds, gear ticks, drips); to steer a part add "sfx":"none" or one of slide_hard slide_smooth thud_heavy clack_wood metal_clink water_drip gear_tick_loop air_whoosh_loop motor_hum_loop (at most 8 per stage).
           Materials: steel, alu, titanium, chrome, brass, gold, copper, iron, rubber, glass, water, wood, ceramic, paper, black, glow,
           paint, plastic; tint with "paint:leaf", "paint:blue" or "glow:orange". Pick by what the real object is made of (metal engine, glass cell wall).
           REALISM RULES. Real proportions beat decoration: a mug is about 0.8 as wide as tall, a bottle 3 to 4 times taller than wide, a
