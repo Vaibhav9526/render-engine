@@ -788,14 +788,19 @@ private final class FloatingSurface {
         panel.level = .screenSaver
     }
 
+    /// The caption keeps one spot for a whole answer: its bottom edge stays put, it is only ever as tall as the tallest it has been, and
+    /// it grows upward. Letting each word re-fit the panel made the caption jump down and up as lines wrapped.
+    private var tallest: CGFloat = 0
+
     func show(_ content: some View, screen: NSScreen) {
         view.rootView = AnyView(content)
         let size = view.fittingSize
+        tallest = panel.isVisible ? max(tallest, size.height) : size.height
         let frame = screen.visibleFrame
-        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + 54, width: size.width, height: size.height)
+        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + max(54, frame.height * 0.07), width: size.width, height: tallest)
         if panel.frame != bounds { panel.setFrame(bounds, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
-    func hide() { panel.orderOut(nil) }
+    func hide() { panel.orderOut(nil); tallest = 0 }
 }

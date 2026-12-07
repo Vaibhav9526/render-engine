@@ -33,6 +33,28 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Subject guard: draw exactly what was asked.
+    check("subject of 'draw a rubics cube' is the object, spelling variants merge",
+          SubjectGuard.subject(of: "draw a rubics cube") == "rubics cube" && SubjectGuard.tokens(of: "rubics cube") == ["rubik", "cube"]
+          && SubjectGuard.tokens(of: "Rubik's cube") == ["rubik", "cube"])
+    check("an ordinary question has no subject to guard", SubjectGuard.subject(of: "what is the capital of france") == nil)
+    func beat(_ json: String) -> Beat {
+        var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
+        for event in parser.feed(json + "\n") { if case let .beatDone(_, beat) = event { return beat } }
+        return Beat(say: "", marks: [])
+    }
+    let plain = [beat(#"{"say":"A cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"cube"},{"do":"stage3d","stageID":"s1","parts":[{"kind":"box","name":"box","size":[1,1,1]}]}]}"#)]
+    let rubik = [beat(#"{"say":"A Rubik's cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"Rubik's cube"},{"do":"stage3d","stageID":"s1","assembly":"rubiks_cube"}]}"#)]
+    check("a plain cube fails the 'rubics cube' check", SubjectGuard.check(question: "draw a rubics cube", beats: plain)?.missing == ["rubik"])
+    check("the Rubik's cube assembly passes", SubjectGuard.check(question: "draw a rubics cube", beats: rubik)?.ok == true)
+    check("a talk-only answer is not checked", SubjectGuard.check(question: "draw a rubics cube", beats: [beat(#"{"say":"ok","marks":[]}"#)]) == nil)
+    check("the directive names the subject and is empty for ordinary questions",
+          SubjectGuard.directive(for: "rubics cube").contains("rubics cube") && SubjectGuard.directive(for: nil).isEmpty)
+    check("the library has an authored Rubik's cube with 3x3 sticker rows",
+          (AssemblyCatalog.parts(name: "rubiks_cube", params: [:])?.count ?? 0) == 19)
+    check("the prompt carries the draw-exactly and needed-pictures rules",
+          AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
+          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
     // Selection by environment.
     check("ORE_PROVIDER defaults to codex", AgentProviders.kind([:]) == .codex)
     check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)

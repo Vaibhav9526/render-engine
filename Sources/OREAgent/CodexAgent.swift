@@ -110,6 +110,7 @@ public final class CodexAgent {
         let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
         let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                           cropImages: extraImages.count, history: history)
+            + SubjectGuard.directive(for: SubjectGuard.subject(of: question))
         let effort = AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
                                         explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"] ?? profile.effort)
         // Reference research (Gemini only): a 3D or drawing ask for an object that is not an authored assembly is answered in two
@@ -155,6 +156,9 @@ public final class CodexAgent {
             throw error
         }
         emit(parser.finish())
+        if let report = SubjectGuard.check(question: question, beats: finished), !report.ok {
+            FileHandle.standardError.write(Data("subject guard: asked to draw \"\(report.subject)\" but the drawing never mentions \(report.missing.joined(separator: ", "))\n".utf8))
+        }
         guard completedBeat else { throw CodexServerError.protocolError("the answer contained no usable beat") }
     }
 }

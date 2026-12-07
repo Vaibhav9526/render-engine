@@ -11,8 +11,8 @@ func assemblyBatch3Tests() {
     let canvas = CGSize(width: 1440, height: 900)
     let prompt = AgentPrompt.instructionsWithCatalog(canvas: canvas)
     let catalog = AssemblyCatalog.all
-    check("batch 3: all 34 catalog names occur in the prompt below 24000 bytes",
-          prompt.utf8.count + 1 < 24_000 && catalog.count == 34 && catalog.allSatisfy { prompt.contains($0.name) })
+    check("batch 3: all 35 catalog names occur in the prompt below 24000 bytes",
+          prompt.utf8.count + 1 < 24_000 && catalog.count == 35 && catalog.allSatisfy { prompt.contains($0.name) })
 
     for name in names {
         guard let info = catalog.first(where: { $0.name == name }),
