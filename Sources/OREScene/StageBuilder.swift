@@ -5,6 +5,9 @@ import simd
 /// Turns the model's `stage3d` mark into a renderable `StageScene` and sizes the sheet it sits on from the model's real
 /// extents, so tall, wide and tiny models are never squeezed into a rectangle that clips them.
 public enum StageBuilder {
+    /// Live app only: an authored "orbit":0 holds a model still only when it has a cutaway; solid objects keep their turntable.
+    nonisolated(unsafe) public static var holdOnlyCutaways = false
+
     public static let minimumSheet = CGSize(width: 420, height: 320)
     public static let maximumFraction: CGFloat = 0.7
     public static let margin: CGFloat = 16
@@ -221,7 +224,10 @@ public enum StageBuilder {
                     break
                 }
                 scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
-                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) ? Float($0) : nil }
+                // "orbit":0 holds the model still. With `holdOnlyCutaways` (the live app turns it on) models that copy it from the cutaway example onto every object, which left solid
+                // objects stuck at a random angle. Only a cutaway (which must face its open side) may hold still; the rest keep turning.
+                let holdsCut = parts.contains { ($0.shape?.cut ?? 0) > 0 }
+                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) && ($0 != 0 || holdsCut || !Self.holdOnlyCutaways) ? Float($0) : nil }
                 let hasHost = hostID != nil
                 let fitModel = mark.camera?.fitModel == true
                 scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: fitModel || !hasHost ? true : nil,

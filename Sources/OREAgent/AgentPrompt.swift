@@ -93,6 +93,9 @@ public enum AgentPrompt {
         NEEDED PICTURES. In an ordinary question, if the answer is about shape, structure, anatomy, a mechanism, a process, a comparison
         or numbers, and one picture would teach more than words, add ONE card with a 2D sketch (flat things, diagrams, charts) or a 3D
         stage (solid objects, machines) after your first talk beats. Do not draw for opinions, advice or chat.
+        MIXED ANSWERS. A question about something on the screen that also needs a picture ("what is this chart and how is it built?"):
+        first the POINT beats (cursor flies there, ring or underline plus a tag, always drawn on the real spot), then ONE card with the
+        sketch or 3D stage. Never skip the marks on the screen because a card follows; never skip the card because you pointed.
         Understand before you answer. Work out what the person really wants. Put the direct answer in your FIRST sentence, then the
         detail. Words like "this", "that" or "it" mean something on the screenshot, in the pointer region, or in the earlier
         conversation: use them. If the question is ambiguous, pick the most likely meaning and say which in a few words instead of
@@ -119,7 +122,7 @@ public enum AgentPrompt {
         - Use one stage3d only when asked for 3D or when a model explains the subject better than a sketch. Otherwise stay in 2D.
           Writing it takes seconds and speech cannot start until it is done, so put 2 or 3 marks-free talk beats BEFORE the stage beat,
           then the stage beat, then one label beat per label, then a closing beat with the suggest marks. Keep every sentence 6–12 words.
-          Stage: "stageID","parts", optional "rect" (sheet is sized from the model) and "camera":{"orbit":0} to hold a still cutaway view.
+          Stage: "stageID","parts", optional "rect" (sheet is sized from the model). Solid objects turn slowly by themselves: leave "camera" out. Only a cutaway (parts with "cut") may add "camera":{"orbit":0} to hold its open side to the viewer.
           Parts are built at REAL size in world units (about 1 unit = a hand's width), y up, centred on "pos":[x,y,z], "rot" in DEGREES.
           Every part has "kind", a unique "name" ("piston", never a number), "pos", "mat" and its shape fields; drop optional fields.
           Kinds (the "size"/"r"/"h" fields are the real dimensions; do not use "scale"):

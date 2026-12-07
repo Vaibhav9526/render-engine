@@ -112,6 +112,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StageBuilder.holdOnlyCutaways = true
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice
@@ -170,7 +171,6 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         if !canTalk { openOnboarding() }
         warmUpModel()
-        if !settings.geminiLiveEnabled, let config = CredentialCache.shared.config() { filler.prepare(config: config) }
     }
 
     /// Starts the model connection now, so the first question does not pay for process start and handshake.
@@ -393,7 +393,6 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 clock.mark(.sttCommit)
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
-                self.filler.play()   // an immediate acknowledgement while the model starts
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
                 let spatialQuestion = await spatialTask?.value
