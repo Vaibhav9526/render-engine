@@ -33,6 +33,13 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Small talk: no model for a greeting.
+    check("hello, thanks and how are you get a fixed reply; real questions do not",
+          SmallTalk.reply(to: "Hello.") != nil && SmallTalk.reply(to: "hey there!") != nil && SmallTalk.reply(to: "Thank you") != nil
+          && SmallTalk.reply(to: "how are you?") != nil && SmallTalk.reply(to: "hello how do I create a github repo") == nil
+          && SmallTalk.reply(to: "") == nil)
+    check("a small-talk reply is a valid beat line",
+          SmallTalk.beatLine("Hi \"you\"!") == "{\"say\":\"Hi \\\"you\\\"!\",\"marks\":[]}\n")
     // Subject guard: draw exactly what was asked.
     check("subject of 'draw a rubics cube' is the object, spelling variants merge",
           SubjectGuard.subject(of: "draw a rubics cube") == "rubics cube" && SubjectGuard.tokens(of: "rubics cube") == ["rubik", "cube"]

@@ -106,6 +106,14 @@ public final class CodexAgent {
                 }
             }
         }
+        // Plain greetings, thanks and "how are you" need no model and no screenshot: answer at once.
+        if let line = SmallTalk.reply(to: question) {
+            clock?.mark(.modelStart)
+            clock?.mark(.firstDelta)
+            emit(parser.feed(SmallTalk.beatLine(line)))
+            emit(parser.finish())
+            return
+        }
         let profile = ProviderProfile.current   // the one profile hook: effort, notes, lessons, exemplars
         let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
         let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
