@@ -392,6 +392,7 @@ struct SettingsView: View {
                  : "Applies from the next question. Sarvam runs DeepSeek V4.1 Flash with the key in SARVAM_API_KEY or the Keychain (account sarvam). Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.white, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
