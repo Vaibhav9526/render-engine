@@ -103,9 +103,10 @@ final class NotchDropdown {
             let box = CGRect(x: notch.midX - NotchDropdownView.width / 2, y: screen.frame.maxY - NotchDropdownView.height,
                              width: NotchDropdownView.width, height: NotchDropdownView.height).insetBy(dx: -14, dy: -14)
             if box.contains(mouse) { awaySince = nil; return }
-            let editing = panel.firstResponder is NSText
+            // Always fold when the pointer has left, even with a text field focused: the first field takes focus the moment the
+            // panel opens, so waiting for it to lose focus left the panel stuck open.
             if awaySince == nil { awaySince = now }
-            if now - (awaySince ?? now) > 0.5, !editing { close() }
+            if now - (awaySince ?? now) > 0.4 { close() }
             return
         }
         guard !suppressed() else { hoverSince = nil; return }
