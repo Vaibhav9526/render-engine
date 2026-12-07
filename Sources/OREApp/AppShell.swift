@@ -68,6 +68,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = NotchSurface()
+    private lazy var notchDropdown = NotchDropdown(model: settings)
     private let caption = FloatingSurface()
     private var ink: LiveInk?
     private let companion = CompanionCursor()
@@ -115,6 +116,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         StageBuilder.holdOnlyCutaways = true
         MotionInference.enabled = true
         companion.keepVisible()
+        notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice

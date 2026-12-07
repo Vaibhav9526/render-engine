@@ -333,7 +333,7 @@ struct SettingsView: View {
                 Text("opencode · DeepSeek").tag(AgentProviders.Kind.opencode)
                 Text("Gemini").tag(AgentProviders.Kind.gemini)
             }
-            .labelsHidden().pickerStyle(.segmented)
+            .labelsHidden().pickerStyle(.menu)
             .disabled(model.providerOverridden)
             Text(model.providerOverridden
                  ? "ORE_PROVIDER is set in the environment, so it decides. Unset it to use this choice."
