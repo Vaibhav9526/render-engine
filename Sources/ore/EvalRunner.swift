@@ -43,6 +43,10 @@ enum EvalProviders {
         switch parts.first?.lowercased() ?? "" {
         case "fake": return directory.map { FakeEvalProvider(variant: argument ?? "good", directory: $0, suite: suite) }
         case "codex": return CodexAppServer(config: .fromEnvironment())
+        case "sarvam":
+            var config = SarvamConfig.fromEnvironment()
+            if let argument { config.model = argument }
+            return SarvamProvider(config: config)
         case "opencode": return OpenCodeProvider(config: OpenCodeConfig(executable: env["ORE_OPENCODE_EXECUTABLE"] ?? "opencode", model: argument ?? OpenCodeConfig.fromEnvironment().model))
         case "gemini": return Bakeoff.geminiModel(spec).map { model in
             var config = GeminiConfig.fromEnvironment()
@@ -403,6 +407,7 @@ enum Eval {
     @MainActor
     static func main(_ args: [String]) async -> Int32 {
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        if args.contains("--policy") { return await PolicyEval.main(args) }
         let out = URL(fileURLWithPath: value("--out") ?? "eval-out")
         do {
             var suite = try EvalFiles.loadSuite(value("--suite") ?? "builtin")

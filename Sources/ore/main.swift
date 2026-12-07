@@ -695,6 +695,7 @@ case "selftest":
     MainActor.assumeIsolated { codexTierTests() }
     MainActor.assumeIsolated { geminiLiveTests() }
     MainActor.assumeIsolated { evalTests() }
+    MainActor.assumeIsolated { policyTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
