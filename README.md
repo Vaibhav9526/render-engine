@@ -12,7 +12,7 @@ sketches or builds a lit 3D model with handwritten labels when a picture explain
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black)](#requirements)
 [![Swift](https://img.shields.io/badge/swift-5.9-orange)](#requirements)
 [![Metal](https://img.shields.io/badge/renderer-Metal-blue)](docs/studio-rendering.md)
-[![Self-checks](https://img.shields.io/badge/self--checks-996%20passing-brightgreen)](#quality-and-verification)
+[![Self-checks](https://img.shields.io/badge/self--checks-999%20passing-brightgreen)](#quality-and-verification)
 
 [Overview](#overview) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Getting started](#getting-started) · [Model providers](#model-providers) · [Quality](#quality-and-verification) · [Status](#status-and-roadmap) · [Contributing](#contributing)
 
@@ -154,7 +154,7 @@ Details and limits: [docs/providers.md](docs/providers.md). Experimental Gemini 
 
 ## Quality and verification
 
-- **996 headless self-checks and 11 audio checks** pass with `ore selftest` and `ore selftest-audio`: timing, parsing, validation, geometry, labels, assemblies, generators, hotkeys, spatial gestures, dictation, snapping, prompts, motion and provider selection.
+- **999 headless self-checks and 11 audio checks** pass with `ore selftest` and `ore selftest-audio`: timing, parsing, validation, geometry, labels, assemblies, generators, hotkeys, spatial gestures, dictation, snapping, prompts, motion and provider selection.
 - **Latency, measured on one Mac:** a greeting reaches first sound in about 0.5 s. A drawing answer reaches first sound in about 6 s with Codex in fast mode, dominated by the model's first output. Live frames encode in well under a millisecond on the main thread.
 - **Evaluation layer.** `ore eval` scores each provider on a held-out suite of 10 objects the project never showed a model, with metrics for part coverage, proportions, label truth, narration alignment, voice, hallucination and blank renders. It also has per-provider profiles, gold exemplars and failure-driven rules. First recorded means (single runs, roughly plus or minus 10 points of noise), as score / share of checklist items passed: Codex 90.6 / 84.5, opencode 90.5 / 85.9, Gemini about 84 / 77. Nothing here is near 99 percent, and the loop adjusts prompts and repairs only; models are not fine-tuned. See [docs/evaluation.md](docs/evaluation.md).
 - **Visual checks.** Renderer changes are looked at in offscreen frames (`ore snapshot-agent`, `ore anim-frames`, `ore orbit-frames`) before they are merged.
