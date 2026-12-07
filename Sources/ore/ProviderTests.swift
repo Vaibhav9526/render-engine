@@ -33,6 +33,23 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Opinions get speech only.
+    check("opinion and advice questions are talk-only; explain and draw questions are not",
+          MediumGuard.isTalkOnly("Do you think I should learn Rust?") && MediumGuard.isTalkOnly("what's your opinion on tabs")
+          && !MediumGuard.isTalkOnly("how does a crankshaft work") && !MediumGuard.isTalkOnly("draw a rubics cube"))
+    let drawn = beat(#"{"say":"Sure.","marks":[{"do":"circle","at":[100,100],"r":20},{"do":"suggest","text":"Tell me more"}]}"#)
+    if case .beatDone(_, let kept)? = MediumGuard.filter(.beatDone(beatID: 0, beat: drawn)) {
+        check("the guard removes drawing marks and keeps the suggestions", kept.marks.allSatisfy { $0.kind == "suggest" } && !kept.marks.isEmpty)
+    } else { check("the guard removes drawing marks and keeps the suggestions", false) }
+    // Closed casings become glass so inner parts show.
+    func casingParts(_ json: String) -> [StagePart] {
+        let b = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":\#(json)}]}"#)
+        return StageBuilder.inkScene(width: 1440, height: 900, beats: [b], lineDurations: [3]).stage?.parts ?? []
+    }
+    let enclosed = casingParts(#"[{"kind":"box","name":"shell","size":[2,0.4,1],"mat":"steel"},{"kind":"box","name":"core","pos":[0,0,0],"size":[1,0.1,0.5],"mat":"black"}]"#)
+    check("a box that encloses another part becomes glass; the inner part stays solid", enclosed[0].opacity == 0.3 && enclosed[1].opacity == nil)
+    let separate = casingParts(#"[{"kind":"box","name":"base","size":[2,0.4,1],"mat":"steel"},{"kind":"box","name":"top","pos":[0,1,0],"size":[1,0.1,0.5],"mat":"black"}]"#)
+    check("a box with nothing inside stays solid", separate[0].opacity == nil)
     // Generic motion: working part names turn or slide without a table.
     MotionInference.enabled = true
     defer { MotionInference.enabled = false }

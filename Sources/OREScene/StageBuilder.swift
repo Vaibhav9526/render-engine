@@ -282,7 +282,8 @@ public enum StageBuilder {
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                let (parts, keys, identities) = resolvedFull(from: mark)
+                let (rawParts, keys, identities) = resolvedFull(from: mark)
+                let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show
                 guard !parts.isEmpty else { break }
                 // Point every label at the renderer's part number (1...N in part order), whichever way the model named it. A label
                 // whose part is not in the stage is dropped (with a logged reason), never drawn pointing at nothing.

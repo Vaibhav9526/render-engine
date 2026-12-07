@@ -91,7 +91,9 @@ public final class CodexAgent {
         var finished: [Beat] = []
         let history = memory.promptBlock()
         defer { memory.record(asked: question, beats: finished) }
-        func emit(_ events: [BeatStreamEvent]) {
+        let talkOnly = MediumGuard.isTalkOnly(question)
+        func emit(_ rawEvents: [BeatStreamEvent]) {
+            let events = talkOnly ? rawEvents.compactMap(MediumGuard.filter) : rawEvents
             queue.ingest(events, at: ProcessInfo.processInfo.systemUptime - start)
             for event in events {
                 if case .sayReady = event { clock?.mark(.firstBeat) }
