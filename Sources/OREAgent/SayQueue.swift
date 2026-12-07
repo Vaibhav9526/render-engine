@@ -20,6 +20,10 @@ public final class SayQueue {
     private var nextSay = 0
     private var held: [Int: String] = [:]
     private var silent: Set<Int> = []
+    /// Voice and picture together: a sentence is held until its beat's first mark is ready (a card that hosts a 3D stage waits for
+    /// the stage), or until the beat ends when it has no marks. Off by default; the app turns it on.
+    public var syncSpeechWithMarks = false
+    private var waiting: Set<Int> = []
 
     public init() {}
 
@@ -35,12 +39,15 @@ public final class SayQueue {
                 guard id >= nextSay else { continue }
                 timings[id, default: Timing()].sayReadyAt = now
                 held[id] = say
+                if syncSpeechWithMarks { waiting.insert(id) }
                 deliverSay()
             case let .markReady(id, index, mark):
                 if timings[id]?.firstMarkAt == nil { timings[id, default: Timing()].firstMarkAt = now }
                 onMark?(id, index, mark)
+                if waiting.contains(id), index >= 1 || mark.kind != "card" { waiting.remove(id); deliverSay() }
             case let .beatDone(id, beat):
                 timings[id, default: Timing()].beatDoneAt = now
+                if waiting.remove(id) != nil { deliverSay() }
                 if beat.say.isEmpty {
                     silent.insert(id)
                     deliverSay()
@@ -53,7 +60,7 @@ public final class SayQueue {
     private func deliverSay() {
         while true {
             let id = nextSay
-            if let text = held.removeValue(forKey: id) {
+            if !waiting.contains(id), let text = held.removeValue(forKey: id) {
                 nextSay += 1
                 onSay?(id, text)
             } else if silent.contains(id) {

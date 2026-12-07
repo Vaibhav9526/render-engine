@@ -156,7 +156,7 @@ public struct CompanionMotion {
         flight = nil
         phase = .following
         position = point
-        spring = GuideSpring(position: point, rate: 26)
+        spring = GuideSpring(position: point, rate: 13)   // follows the pointer with a visible trailing spring, not rigidly
     }
 
     private mutating func beginFlight(to target: CGPoint, at now: TimeInterval, phase: Phase) {

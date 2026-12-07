@@ -6,7 +6,8 @@ public final class TrailOverlay {
     private final class TrailView: NSView {
         var trail = Trail()
         var releasedAt: Double?
-        var showTicks = true
+        /// Off: the guide cursor already shows the listening cluster beside the pointer, and two sets of bars overlapped.
+        var showTicks = false
         override var isFlipped: Bool { true }       // top-left origin, same as Trail
         override var isOpaque: Bool { false }
         override func draw(_ dirtyRect: NSRect) {

@@ -4,7 +4,7 @@ import OREVoice
 
 /// Connects incremental narration to the voice player. All playback positions come from VoiceEvents.
 final class ReplyPlayback: VoiceEvents {
-    let sentences = SayQueue()
+    let sentences: SayQueue = { let queue = SayQueue(); queue.syncSpeechWithMarks = true; return queue }()
     var onCaption: ((String, Int?) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onFinish: (() -> Void)?
