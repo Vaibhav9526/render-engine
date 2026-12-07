@@ -58,6 +58,31 @@ func providerTests() {
     let namedStage = named.marks.first { $0.kind == "stage3d" }
     check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
     check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
+    // Sarvam (DeepSeek V4.1 Flash).
+    check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
+          && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
+    check("Sarvam defaults to the cheap base DeepSeek V4.1 Flash on the /v2 API, screenshots off",
+          SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).model == "deepseekv4.1-flash-1017"
+          && SarvamConfig.defaultBaseURL == "https://api.sarvam.ai/v2"
+          && SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).sendScreenshots == false
+          && SarvamConfig.fromEnvironment(["ORE_SARVAM_MODEL": "deepseekv4.1-flash-1017-interactive", "ORE_SARVAM_SEND_IMAGES": "1"]).model == "deepseekv4.1-flash-1017-interactive")
+    check("ORE effort maps to Sarvam reasoning_effort", SarvamConfig.reasoningEffort("xhigh") == "high" && SarvamConfig.reasoningEffort("high") == "low"
+          && SarvamConfig.reasoningEffort(nil) == "none" && SarvamConfig.reasoningEffort("medium") == "none")
+    let sarvamRequest = try? SarvamRequest.stream(config: SarvamConfig(), key: "k", instructions: "sys", prompt: "hi", images: [], effort: "medium")
+    let sarvamBody = (sarvamRequest?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    check("the Sarvam request is a streaming chat completion with the key header and a string user message",
+          sarvamRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/chat/completions" && sarvamRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
+          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == "none"
+          && ((sarvamBody?["messages"] as? [[String: Any]])?.last?["content"] as? String) == "hi")
+    var sse = SarvamSSEParser()
+    check("the Sarvam stream parser yields content, ignores reasoning, reports finish and done",
+          sse.feed(line: #"data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#).isEmpty
+          && sse.feed(line: #"data: {"choices":[{"delta":{"content":"Hi"}}]}"#) == [.text("Hi")]
+          && sse.feed(line: #"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#) == [.finish("stop")]
+          && sse.feed(line: "data: [DONE]") == [.done] && sse.feed(line: ": keepalive").isEmpty)
+    check("Sarvam errors are plain and redact the key",
+          SarvamError.from(status: 401, body: Data(), key: "k") == .badKey && SarvamError.from(status: 503, body: Data(), key: nil) == .server(503)
+          && { if case .rateLimited(let d) = SarvamError.from(status: 429, body: Data(#"{"error":{"message":"slow down sk-123"}}"#.utf8), key: "sk-123") { return !d.contains("sk-123") }; return false }())
     // Small talk: no model for a greeting.
     check("hello, thanks and how are you get a fixed reply; real questions do not",
           SmallTalk.reply(to: "Hello.") != nil && SmallTalk.reply(to: "hey there!") != nil && SmallTalk.reply(to: "Thank you") != nil
