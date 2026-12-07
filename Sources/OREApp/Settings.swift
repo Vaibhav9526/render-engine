@@ -464,6 +464,15 @@ struct KeyField: NSViewRepresentable {
     final class Field: NSSecureTextField {
         var onPaste: (() -> Void)?
 
+        // In the notch panel (which never activates the app) the first click must still focus this field, so Command-V reaches it.
+        override var acceptsFirstResponder: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.makeKey()
+            window?.makeFirstResponder(self)
+            super.mouseDown(with: event)
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
                 return super.performKeyEquivalent(with: event)

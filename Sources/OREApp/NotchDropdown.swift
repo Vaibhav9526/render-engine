@@ -130,6 +130,7 @@ final class NotchDropdown {
         panel.setFrame(frame, display: true)
         panel.ignoresMouseEvents = false
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)   // the ElevenLabs field must not grab focus: the person clicks the field they want
         state.isOpen = true
     }
 
