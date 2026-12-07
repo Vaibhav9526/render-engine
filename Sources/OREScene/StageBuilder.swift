@@ -163,6 +163,28 @@ public enum StageBuilder {
         return simd_max(hi - lo, SIMD3(repeating: 0.001))
     }
 
+    /// Frameless: a drawing goes straight onto the screen, with no white page behind it. The card's title stays as plain text where the
+    /// card's top-left corner was.
+    static func stripCards(_ beats: [Beat]) -> [Beat] {
+        beats.map { beat in
+            var beat = beat
+            var marks: [Mark] = []
+            for mark in beat.marks {
+                guard mark.kind == "card" else { marks.append(mark); continue }
+                if let title = mark.text, !title.isEmpty, let rect = mark.rect {
+                    var text = mark
+                    text.kind = "text"
+                    text.at = CGPoint(x: rect.minX + 16, y: rect.minY + 14)
+                    text.rect = nil
+                    text.size = 26
+                    marks.append(text)
+                }
+            }
+            beat.marks = marks
+            return beat
+        }
+    }
+
     /// Keeps the first `limit` label3d marks of the answer and drops the rest.
     static func capLabels(_ beats: [Beat], to limit: Int) -> [Beat] {
         var kept = 0
@@ -191,7 +213,7 @@ public enum StageBuilder {
         let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
         let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
         let aspect = min(max(wide / max(tall, 0.001), 0.55), 2.0)
-        let limit = frameless ? 0.95 : maximumFraction   // frameless: there is no card to leave room for, the model may use the screen
+        let limit = frameless ? 0.8 : maximumFraction   // frameless: there is no card to leave room for, the model may use the screen
         let maxW = canvas.width * limit, maxH = canvas.height * limit
         var height = min(max(canvas.height * heightFraction, minimumSheet.height), maxH)
         var width = height * CGFloat(aspect)
@@ -211,6 +233,7 @@ public enum StageBuilder {
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
         // A 3D model never appears in silence: it waits for a beat that has narration.
         var beats = SceneRepair.holdSilentStages(beats)
+        if Self.frameless { beats = stripCards(beats) }
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
         for (index, beat) in beats.enumerated() {
