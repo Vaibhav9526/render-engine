@@ -54,13 +54,16 @@ public struct AgentScreenshot {
 @MainActor
 public final class CodexAgent {
     private let server: any AgentProvider
+    /// Which backend this agent was built for, so the app can rebuild it when the Settings choice changes.
+    public let providerKind: AgentProviders.Kind
     /// Earlier calls, kept on disk; every answer sees them and adds itself.
     public let memory: ConversationMemory
 
     /// The provider is chosen by ORE_PROVIDER (codex by default, or opencode) unless one is passed in.
     public init(config: CodexConfig = .fromEnvironment(), memory: ConversationMemory = ConversationMemory(),
-                provider: (any AgentProvider)? = nil) {
-        server = provider ?? AgentProviders.make(codex: config)
+                provider: (any AgentProvider)? = nil, defaults: UserDefaults? = .standard) {
+        providerKind = AgentProviders.kind(defaults: defaults)
+        server = provider ?? AgentProviders.make(codex: config, defaults: defaults)
         self.memory = memory
     }
 

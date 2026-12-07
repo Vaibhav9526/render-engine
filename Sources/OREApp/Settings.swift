@@ -28,10 +28,20 @@ final class SettingsModel: ObservableObject {
         self.dictionary = dictionary
         self.cursorDefaults = cursorDefaults
         cursorColor = CursorColorChoice.load(from: cursorDefaults)
+        provider = AgentProviders.kind([:], defaults: cursorDefaults)
         useGeminiLive = cursorDefaults.bool(forKey: Self.geminiLiveDefaultsKey)
         soundEffects = Self.soundEffectsOn(cursorDefaults)
         words = dictionary.list()
     }
+
+    // MARK: Model provider
+
+    /// Which model answers: Codex (default, streams), opencode with DeepSeek (slower, no streaming) or Gemini.
+    /// ORE_PROVIDER in the environment overrides this choice.
+    @Published var provider: AgentProviders.Kind = .codex {
+        didSet { if provider != oldValue { cursorDefaults.set(provider.rawValue, forKey: AgentProviders.defaultsKey) } }
+    }
+    var providerOverridden: Bool { !(ProcessInfo.processInfo.environment["ORE_PROVIDER"] ?? "").isEmpty }
 
     // MARK: Gemini
 
@@ -244,6 +254,7 @@ struct SettingsView: View {
             .padding(12)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
+            providerSection
             geminiSection
             Toggle("Sound effects", isOn: $model.soundEffects)
             CursorColorSettings(selection: model.cursorColor, select: model.selectCursorColor)
@@ -312,6 +323,26 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var providerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Model provider").font(.system(size: 13, weight: .medium))
+            Picker("Model provider", selection: $model.provider) {
+                Text("Codex (recommended)").tag(AgentProviders.Kind.codex)
+                Text("opencode · DeepSeek").tag(AgentProviders.Kind.opencode)
+                Text("Gemini").tag(AgentProviders.Kind.gemini)
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            .disabled(model.providerOverridden)
+            Text(model.providerOverridden
+                 ? "ORE_PROVIDER is set in the environment, so it decides. Unset it to use this choice."
+                 : "Applies from the next question. Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 
     private var geminiSection: some View {
