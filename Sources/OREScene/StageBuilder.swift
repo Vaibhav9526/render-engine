@@ -191,7 +191,8 @@ public enum StageBuilder {
         let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
         let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
         let aspect = min(max(wide / max(tall, 0.001), 0.55), 2.0)
-        let maxW = canvas.width * maximumFraction, maxH = canvas.height * maximumFraction
+        let limit = frameless ? 0.95 : maximumFraction   // frameless: there is no card to leave room for, the model may use the screen
+        let maxW = canvas.width * limit, maxH = canvas.height * limit
         var height = min(max(canvas.height * heightFraction, minimumSheet.height), maxH)
         var width = height * CGFloat(aspect)
         if width > maxW { width = maxW; height = width / CGFloat(aspect) }
@@ -223,7 +224,7 @@ public enum StageBuilder {
                 let canvas = CGSize(width: width, height: height)
                 // Frameless: the model sits in the middle of the screen, large, wherever the model said it wanted a card.
                 var sheet = sheetRect(parts: parts, requested: Self.frameless ? nil : mark.rect, canvas: canvas,
-                                      heightFraction: Self.frameless ? 0.8 : 0.5, frameless: Self.frameless)
+                                      heightFraction: Self.frameless ? 0.95 : 0.5, frameless: Self.frameless)
                 beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
                 var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
@@ -262,9 +263,10 @@ public enum StageBuilder {
                 if Self.frameless {
                     scene.stage?.frameless = true
                     scene.stage?.fitSheet = nil
+                    scene.stage?.fitModel = true   // fill the space: the product's models are about a third of the screen wide
                     scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance)
                 }
-                scene.stage?.fitModel = fitModel ? true : nil
+                scene.stage?.fitModel = (fitModel || Self.frameless) ? true : nil
                 // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose
                 // beat has not arrived yet stays hidden until it does.
                 if scene.stage?.parts.contains(where: { ($0.step ?? 0) > 0 }) == true {
