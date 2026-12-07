@@ -91,7 +91,7 @@ public enum AgentPrompt {
           "text":"title"} plus 3–5 short "text" lines inside its rect. Alone for spec or list questions ("specs of the Pixel 9?"),
           or as the LAST picture after a 3D model or sketch (a wiring key after a circuit, "one cell or many?" after a cell).
         DISSECT MODE: "dissect", "take apart", "break down", "walk me through", "step by step", "how does X work inside", "explain
-          the working of X" about a physical thing = a 3D cutaway built step by step: the outer shell first with "cut":180,"cutAt":90,
+          the working of X" about a physical thing = a 3D model opened step by step: the outer shell first with "cut":180,"cutAt":90,
           then 3–5 "step" values from big structure to small working parts, moving and flowing things last. Exactly one beat per step,
           each introducing its step's parts and labelling at most 2 of them; the working parts move (spin, bob, swing) and the flow of
           material or force shows (a flow loop or an emitter); a last beat sums up the whole cycle.
