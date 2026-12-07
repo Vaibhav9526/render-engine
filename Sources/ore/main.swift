@@ -483,7 +483,7 @@ func dictationTests() {
 func catalogPromptTests() {
     let prompt = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900))
     check("the live prompt lists the authored objects by name", ["turbofan", "piston_engine", "human_heart", "solar_system", "gear_train"].allSatisfy { prompt.contains($0) })
-    check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 24_000)
+    check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 26_000)
 }
 
 func effortTests() {
@@ -522,7 +522,7 @@ func memoryTests() {
 
 func modePromptTests() {
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
-    check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
+    check("the prompt asks for a visual by default and names the three modes", prompt.contains("EVERY time") && prompt.contains("TALK:") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
     check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
     check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size")

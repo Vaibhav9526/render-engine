@@ -113,6 +113,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StageBuilder.holdOnlyCutaways = true
+        companion.keepVisible()
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice

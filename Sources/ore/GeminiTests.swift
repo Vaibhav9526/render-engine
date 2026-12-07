@@ -311,7 +311,7 @@ func geminiTests() {
 
     // Prompt size and CLI flag.
     let promptBytes = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900)).utf8.count
-    check("prompt: instructions with catalog stay under 24000 bytes (\(promptBytes))", promptBytes < 24000)
+    check("prompt: instructions with catalog stay under 26000 bytes (\(promptBytes))", promptBytes < 26000)
     let flags = AskRunner.splitImages(["draw", "a", "stapler", "--image", "~/a.png", "--image", "b.png", "--image", "c.png", "--image", "d.png"])
     check("ore ask: --image collects up to 3 reference files and leaves the question",
           flags.question == "draw a stapler" && flags.images.count == 3 && flags.images[1].lastPathComponent == "b.png"

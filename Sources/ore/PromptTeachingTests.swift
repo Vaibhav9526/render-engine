@@ -14,7 +14,7 @@ func promptTeachingTests() {
     check("the prompt names every generator field", fields.allSatisfy { prompt.contains($0) })
     check("the prompt carries the realism rules", prompt.contains("REALISM RULES") && prompt.contains("12 to 30 parts") && prompt.contains("\"name\"")
           && prompt.contains("\"camera\":{\"orbit\":0}") && prompt.contains("2 or 3 marks-free talk beats") && prompt.contains("6–12 words"))
-    check("the default prompt has no assemblies section and keeps the old rules", !prompt.contains("ASSEMBLIES") && prompt.contains("TALK (the default)")
+    check("the default prompt has no assemblies section and keeps the old rules", !prompt.contains("ASSEMBLIES") && prompt.contains("EVERY time")
           && prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("Worked excerpt for a lever"))
     check("the instructions stay under 14 KB", prompt.utf8.count < 14_000)
 

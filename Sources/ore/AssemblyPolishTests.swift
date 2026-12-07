@@ -20,8 +20,8 @@ func assemblyPolishTests() {
           && catalog.allSatisfy { $0.summary.filter { $0 == "." }.count == 1 && $0.summary.hasSuffix(".") })
     check("assembly polish: an unknown catalog entry returns nil", AssemblyCatalog.parts(name: "unlisted_assembly", params: [:]) == nil)
     let canvas = CGSize(width: 1440, height: 900)
-    check("assembly polish: the catalog prompt stays under 24000 bytes",
-          AgentPrompt.instructionsWithCatalog(canvas: canvas).utf8.count < 24_000)
+    check("assembly polish: the catalog prompt stays under 26000 bytes",
+          AgentPrompt.instructionsWithCatalog(canvas: canvas).utf8.count < 26_000)
 
     for name in newNames {
         guard let info = catalog.first(where: { $0.name == name }),
