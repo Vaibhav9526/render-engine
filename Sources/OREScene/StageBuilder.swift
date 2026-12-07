@@ -46,6 +46,8 @@ public enum StageBuilder {
             }
         }
         motions += own.map { ($0, true) }
+        // Nothing animated by the model or the assembly: give working parts their natural motion (MotionInference).
+        for (index, loops) in MotionInference.loops(for: motions.map(\.part)) { motions[index].part.loop = loops }
         var parts: [StagePart] = []
         var keys: [String] = []
         var identities: [LabelResolver.Identity] = []

@@ -93,6 +93,9 @@ public final class InkRenderer {
     let stageRect: CGRect?
     let stageWindow: Int?
     let stageStart: Double
+    /// Maps the script-based stage seconds to the seconds the 3D scene should show. The live app uses wall-clock time here, so the
+    /// model keeps turning and running while the ink clock is held (the pen flying to the next label, a beat waiting for its voice).
+    public var stageClockOverride: ((Double) -> Double)?
     let answerEnd: Double?
     let stageRenderer: StageRenderer?
     var stageTexture: MTLTexture?

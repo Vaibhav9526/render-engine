@@ -5,7 +5,8 @@ extension InkRenderer {
     /// Stage time of a frame (the same clock encodeFrame uses).
     func stageElapsed(at time: Double) -> Double {
         let start = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
-        return max(0, time - start)
+        let raw = max(0, time - start)
+        return stageClockOverride.map { max(0, $0(raw)) } ?? raw
     }
 
     /// Anchors, silhouette and the rest-pose probe for labels, in canvas points. Nil when there is no stage.

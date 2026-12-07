@@ -33,6 +33,16 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Generic motion: working part names turn or slide without a table.
+    MotionInference.enabled = true
+    defer { MotionInference.enabled = false }
+    let unlisted = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"flywheel","r":0.5,"h":0.2,"axis":"z"},{"kind":"cyl","name":"piston","r":0.2,"h":0.6},{"kind":"box","name":"housing","size":[2,1,1]}]}]}"#)
+    let inferred = StageBuilder.parts(from: unlisted.marks.first { $0.kind == "stage3d" }!)
+    check("inference spins a flywheel and slides a piston but leaves the housing still", inferred.count == 3
+          && inferred[0].loops?.first?.type == "spin" && inferred[1].loops?.first?.type == "bob" && inferred[2].loops == nil)
+    let authored = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"flywheel","r":0.5,"h":0.2,"loop":[{"type":"pulse"}]},{"kind":"cyl","name":"piston","r":0.2,"h":0.6}]}]}"#)
+    check("a stage the model already animated is left alone",
+          StageBuilder.parts(from: authored.marks.first { $0.kind == "stage3d" }!).last?.loops == nil)
     // Mechanism motion: a running engine from loops and parents.
     let engineParts = AssemblyCatalog.parts(name: "piston_engine", params: [:]) ?? []
     func part(_ name: String) -> StagePartMotion? { engineParts.first { $0.name == name } }
