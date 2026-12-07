@@ -1,8 +1,9 @@
 import Foundation
 
-/// Decides when a model that floats on the screen needs a backing. A silver cutaway or a colourful model on a dark screen reads fine
-/// on its own; only a model made of plain dark parts on a dark screen (or plain light parts on a light one) disappears, and then it
-/// gets a backdrop of the opposite tone.
+/// Decides when a model that floats on the screen needs a backing, by the rule measured in the real product (docs/clicky-standard.md):
+/// on a dark screen a 3D model always floats frameless (crusher, gear train, amoeba, Arduino, fountain, volcano: never a card); on a
+/// light or busy screen it always sits on a light-grey card (planet, camera, turbofan, lever), whatever the model's own colour, a
+/// black planet included. A dark backing was never seen, and a light one on a dark screen washes the screen out.
 public enum ModelTone {
     private static let neutralLight: Set<String> = ["steel", "alu", "chrome", "titanium", "glass", "paper", "ceramic", "white", "gloss",
                                                     "cream", "plastic", "grey", "gray", "silver"]
@@ -33,9 +34,13 @@ public enum ModelTone {
         return count > 0 ? total / count : 0.5
     }
 
-    /// "light" or "dark" when a mostly plain model and the screen are too close in brightness, else nil. Nil `backdrop`: no backing.
+    /// Screens at least this bright (light pages, busy bright wallpapers) get the light card.
+    public static let lightScreen = 0.35
+
+    /// "light" on a light or busy screen, nil on a dark one or when the screen is unknown. `parts` is kept for callers; the product's
+    /// rule does not depend on the model's tone.
     public static func backing(parts: [StagePart], backdrop: Double?) -> String? {
-        guard let backdrop, backdrop.isFinite, neutralShare(parts: parts) >= 0.7 else { return nil }
-        return abs(luminance(parts: parts) - backdrop) < 0.28 ? (backdrop < 0.5 ? "light" : "dark") : nil
+        guard let backdrop, backdrop.isFinite, !parts.isEmpty else { return nil }
+        return backdrop >= lightScreen ? "light" : nil
     }
 }

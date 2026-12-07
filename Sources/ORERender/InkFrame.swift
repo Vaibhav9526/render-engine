@@ -84,7 +84,7 @@ extension InkRenderer {
     /// The solid colour behind a frameless model, or clear: only when the model would vanish into the screen under it.
     var stageBackingColor: MTLClearColor? {
         switch stageBacking {
-        case "light": return MTLClearColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 0.94)
+        case "light": return MTLClearColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 0.96)   // the product's cool light-grey card
         case "dark": return MTLClearColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 0.94)
         default: return nil
         }
