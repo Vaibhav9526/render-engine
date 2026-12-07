@@ -5,6 +5,9 @@ import simd
 /// Turns the model's `stage3d` mark into a renderable `StageScene` and sizes the sheet it sits on from the model's real
 /// extents, so tall, wide and tiny models are never squeezed into a rectangle that clips them.
 public enum StageBuilder {
+    /// Live app only: an authored "orbit":0 holds a model still only when it has a cutaway; solid objects keep their turntable.
+    nonisolated(unsafe) public static var holdOnlyCutaways = false
+
     public static let minimumSheet = CGSize(width: 420, height: 320)
     public static let maximumFraction: CGFloat = 0.7
     public static let margin: CGFloat = 16
@@ -43,6 +46,8 @@ public enum StageBuilder {
             }
         }
         motions += own.map { ($0, true) }
+        // Nothing animated by the model or the assembly: give working parts their natural motion (MotionInference).
+        for (index, loops) in MotionInference.loops(for: motions.map(\.part)) { motions[index].part.loop = loops }
         var parts: [StagePart] = []
         var keys: [String] = []
         var identities: [LabelResolver.Identity] = []
@@ -50,7 +55,7 @@ public enum StageBuilder {
             let p = entry.part
             var rot = vector(p.rot)
             if radians, entry.own, let r = rot { rot = r * (180 / .pi) }
-            let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
+            let parent = (p.parent.flatMap { keys.firstIndex(of: String($0)) } ?? p.parentName.flatMap { keys.firstIndex(of: $0.lowercased()) }).map { $0 + 1 }
             // A glowing ring is a torus that glows unless the model chose another material.
             let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
             var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
@@ -221,7 +226,10 @@ public enum StageBuilder {
                     break
                 }
                 scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
-                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) ? Float($0) : nil }
+                // "orbit":0 holds the model still. With `holdOnlyCutaways` (the live app turns it on) models that copy it from the cutaway example onto every object, which left solid
+                // objects stuck at a random angle. Only a cutaway (which must face its open side) may hold still; the rest keep turning.
+                let holdsCut = parts.contains { ($0.shape?.cut ?? 0) > 0 }
+                let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) && ($0 != 0 || holdsCut || !Self.holdOnlyCutaways) ? Float($0) : nil }
                 let hasHost = hostID != nil
                 let fitModel = mark.camera?.fitModel == true
                 scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: fitModel || !hasHost ? true : nil,

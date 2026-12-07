@@ -55,6 +55,9 @@ public struct CompanionMotion {
     public static let linger = 2.0
     public static let flightThreshold: CGFloat = 110
 
+    /// The product's guide never leaves: it sits beside the real pointer from launch (observed in the reference recording before
+    /// the first question). Persistent mode skips the idle linger and the fade-out.
+    public var persistent = false
     public private(set) var phase = Phase.following
     public private(set) var beat: Int?
     private var spring: GuideSpring?
@@ -83,6 +86,7 @@ public struct CompanionMotion {
 
     public mutating func step(now: TimeInterval, mouse: CGPoint, activity: CompanionActivity,
                               microphone: Float, target: Target?, display: CGRect? = nil) -> Frame? {
+        if persistent { wasActive = true; idleSince = nil }
         if activity != .idle {
             wasActive = true
             idleSince = nil
@@ -133,6 +137,10 @@ public struct CompanionMotion {
             }
         } else if phase == .drawing, let target {
             position = CGPoint(x: target.tip.x, y: target.tip.y + 0.65 * sin(now * 24))
+        } else if persistent, phase == .following {
+            // Rigid: the guide is glued beside the real pointer and moves with it, not swinging behind it on a rope.
+            position = besideMouse
+            spring = GuideSpring(position: besideMouse, rate: 26)
         } else {
             spring?.step(toward: besideMouse, elapsed: dt)
             position = spring?.position ?? besideMouse
@@ -143,8 +151,8 @@ public struct CompanionMotion {
         let input = microphone.isFinite ? CGFloat(min(max(microphone, 0), 1)) : 0
         level += (input - level) * (1 - exp(-26 * dt))
         trail.record(position, at: now)
-        return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: trail.opacity,
-                     scale: scale, opacity: min(1, max(0, (Self.linger - quiet) / 0.24)),
+        return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: persistent && phase == .following ? 0 : trail.opacity,
+                     scale: scale, opacity: persistent ? 1 : min(1, max(0, (Self.linger - quiet) / 0.24)),
                      listening: listening.position.x, thinking: thinking.position.x, level: level, time: now, flight: body)
     }
 

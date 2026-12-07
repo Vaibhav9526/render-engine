@@ -33,6 +33,60 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Generic motion: working part names turn or slide without a table.
+    MotionInference.enabled = true
+    defer { MotionInference.enabled = false }
+    let unlisted = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"flywheel","r":0.5,"h":0.2,"axis":"z"},{"kind":"cyl","name":"piston","r":0.2,"h":0.6},{"kind":"box","name":"housing","size":[2,1,1]}]}]}"#)
+    let inferred = StageBuilder.parts(from: unlisted.marks.first { $0.kind == "stage3d" }!)
+    check("inference spins a flywheel and slides a piston but leaves the housing still", inferred.count == 3
+          && inferred[0].loops?.first?.type == "spin" && inferred[1].loops?.first?.type == "bob" && inferred[2].loops == nil)
+    let authored = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"flywheel","r":0.5,"h":0.2,"loop":[{"type":"pulse"}]},{"kind":"cyl","name":"piston","r":0.2,"h":0.6}]}]}"#)
+    check("a stage the model already animated is left alone",
+          StageBuilder.parts(from: authored.marks.first { $0.kind == "stage3d" }!).last?.loops == nil)
+    // Mechanism motion: a running engine from loops and parents.
+    let engineParts = AssemblyCatalog.parts(name: "piston_engine", params: [:]) ?? []
+    func part(_ name: String) -> StagePartMotion? { engineParts.first { $0.name == name } }
+    check("the piston engine runs: crankshaft spins, piston slides, gudgeon pin slides and rocks, cams turn",
+          part("crankshaft")?.loop?.first?.type == "spin" && part("piston")?.loop?.first?.type == "bob"
+          && part("gudgeon_pin")?.loop?.map(\.type) == ["bob", "swing"] && part("camshaft")?.loop?.first?.period == 6)
+    check("the crank parts ride the crankshaft and the rod rides the gudgeon pin",
+          part("crank_pin")?.parentName == "crankshaft" && part("flywheel")?.parentName == "crankshaft"
+          && part("rod")?.parentName == "gudgeon_pin" && part("rod_big_end")?.parentName == "crank_pin")
+    check("every engine loop is valid", engineParts.flatMap { $0.loop ?? [] }.allSatisfy { $0.problem == nil })
+    check("animate 0 keeps the old still pose", (AssemblyCatalog.parts(name: "piston_engine", params: ["animate": 0]) ?? []).allSatisfy { $0.loop == nil })
+    let named = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"shaft","loop":[{"type":"spin","axis":"z","period":2}]},{"kind":"box","name":"arm","parent":"shaft","size":[1,0.1,0.1],"pos":[0.5,0,0]}]}]}"#)
+    let namedStage = named.marks.first { $0.kind == "stage3d" }
+    check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
+    check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
+    // Small talk: no model for a greeting.
+    check("hello, thanks and how are you get a fixed reply; real questions do not",
+          SmallTalk.reply(to: "Hello.") != nil && SmallTalk.reply(to: "hey there!") != nil && SmallTalk.reply(to: "Thank you") != nil
+          && SmallTalk.reply(to: "how are you?") != nil && SmallTalk.reply(to: "hello how do I create a github repo") == nil
+          && SmallTalk.reply(to: "") == nil)
+    check("a small-talk reply is a valid beat line",
+          SmallTalk.beatLine("Hi \"you\"!") == "{\"say\":\"Hi \\\"you\\\"!\",\"marks\":[]}\n")
+    // Subject guard: draw exactly what was asked.
+    check("subject of 'draw a rubics cube' is the object, spelling variants merge",
+          SubjectGuard.subject(of: "draw a rubics cube") == "rubics cube" && SubjectGuard.tokens(of: "rubics cube") == ["rubik", "cube"]
+          && SubjectGuard.tokens(of: "Rubik's cube") == ["rubik", "cube"])
+    check("an ordinary question has no subject to guard", SubjectGuard.subject(of: "what is the capital of france") == nil)
+    func beat(_ json: String) -> Beat {
+        var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
+        for event in parser.feed(json + "\n") { if case let .beatDone(_, beat) = event { return beat } }
+        return Beat(say: "", marks: [])
+    }
+    let plain = [beat(#"{"say":"A cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"cube"},{"do":"stage3d","stageID":"s1","parts":[{"kind":"box","name":"box","size":[1,1,1]}]}]}"#)]
+    let rubik = [beat(#"{"say":"A Rubik's cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"Rubik's cube"},{"do":"stage3d","stageID":"s1","assembly":"rubiks_cube"}]}"#)]
+    check("a plain cube fails the 'rubics cube' check", SubjectGuard.check(question: "draw a rubics cube", beats: plain)?.missing == ["rubik"])
+    check("the Rubik's cube assembly passes", SubjectGuard.check(question: "draw a rubics cube", beats: rubik)?.ok == true)
+    check("a talk-only answer is not checked", SubjectGuard.check(question: "draw a rubics cube", beats: [beat(#"{"say":"ok","marks":[]}"#)]) == nil)
+    check("the directive names the subject and is empty for ordinary questions",
+          SubjectGuard.directive(for: "rubics cube").contains("rubics cube") && SubjectGuard.directive(for: nil).isEmpty)
+    check("the library has an authored Rubik's cube with 3x3 sticker rows",
+          (AssemblyCatalog.parts(name: "rubiks_cube", params: [:])?.count ?? 0) == 19)
+    check("the prompt carries the draw-exactly and needed-pictures rules",
+          AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
+          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
     // Selection by environment.
     check("ORE_PROVIDER defaults to codex", AgentProviders.kind([:]) == .codex)
     check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)

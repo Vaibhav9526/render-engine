@@ -23,16 +23,19 @@ public final class LiveMicrophone {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError("No microphone is available.") }
-        guard let converter = AVAudioConverter(from: format, to: target) else { throw VoiceError("The microphone format is not supported.") }
-        self.converter = converter
+        converter = nil
         lock.lock(); recording = Data(); lock.unlock()
-        input.installTap(onBus: 0, bufferSize: 1_600, format: format) { [weak self] buffer, _ in self?.process(buffer) }
+        // format nil: tap whatever the input delivers right now. Passing the format read a moment earlier crashed the app with
+        // "Failed to create tap due to format mismatch" when a Bluetooth headset switched to its 16 kHz call mode on mic start.
+        // The converter is built from the first real buffer.
+        input.installTap(onBus: 0, bufferSize: 1_600, format: nil) { [weak self] buffer, _ in self?.process(buffer) }
         engine.prepare()
         do { try engine.start() } catch { input.removeTap(onBus: 0); throw error }
         running = true
     }
 
     private func process(_ buffer: AVAudioPCMBuffer) {
+        if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
         guard let converter else { return }
         let ratio = target.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64

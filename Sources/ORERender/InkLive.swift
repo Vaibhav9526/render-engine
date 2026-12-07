@@ -34,6 +34,7 @@ public final class InkLiveCompositor {
         buffer.waitUntilCompleted()
     }
 
+    public func setStageClock(_ map: ((Double) -> Double)?) { ink.stageClockOverride = map }
     public func setStageView(_ view: StageUserView) { ink.setStageView(view) }
     public func stageInteractionRect(at time: Double) -> CGRect? { ink.stageInteractionRect(at: time) }
     public func stageClock(at time: Double) -> Double { ink.stageClock(at: time) }
@@ -62,6 +63,8 @@ public final class InkOverlayWindow {
     private var orbit = OrbitControl()
     private let screenSize: CGSize
     private var clock: () -> Double = { 0 }
+    /// See InkRenderer.stageClockOverride.
+    public var stageClock: ((Double) -> Double)?
     private var presentedTime: Double?
     private var pendingDismissal: UUID?
     private var dismissalCompletions: [() -> Void] = []
@@ -118,6 +121,7 @@ public final class InkOverlayWindow {
         do {
             let time = clock()
             updateInteraction(compositor, time: time)
+            compositor.setStageClock(stageClock)
             try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
             presentedTime = time
             frameCount += 1

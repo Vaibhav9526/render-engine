@@ -25,7 +25,8 @@ extension InkRenderer {
             let texture = try layer(width: width, height: height, reusing: stageTexture)
             stageTexture = texture
             let start = max(stageStart, activeWindows.first { $0.0.index == stageWindow }?.0.start ?? stageStart)
-            let elapsed = max(0, time - start)
+            let raw = max(0, time - start)
+            let elapsed = stageClockOverride.map { max(0, $0(raw)) } ?? raw
             try stageRenderer.encode(at: elapsed, into: texture, on: buffer)
             stageLayer = texture
             labelInputs = stageLabelInputs(at: time)

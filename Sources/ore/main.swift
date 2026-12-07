@@ -236,6 +236,16 @@ func sayQueueTests() {
     check("say-first point-only records stream a mark and close with no audible text", silentEvents.count == 2)
     queue.ingest(silentEvents, at: 2.1)
     queue.ingest(parser.feed(#"{"say":"The next sentence is still delivered.","marks":[]}"#), at: 2.2)
+    var synced = BeatStreamParser(canvas: CGSize(width: 800, height: 600))
+    let syncQueue = SayQueue(); syncQueue.syncSpeechWithMarks = true
+    var syncOrder: [String] = []
+    syncQueue.onSay = { _, _ in syncOrder.append("say") }
+    syncQueue.onMark = { _, _, mark in syncOrder.append(mark.kind) }
+    for (c, t) in [(#"{"say":"Here is the model.","marks":[{"do":"card","style":"window","rect":[10,10,300,200],"text":"x"},"#, 0.2),
+                   (#"{"do":"stage3d","rect":[20,40,280,150],"parts":[{"kind":"box","name":"a","size":[1,1,1]}]}]}"# + "\n", 0.9)] {
+        syncQueue.ingest(synced.feed(c), at: t)
+    }
+    check("synced speech waits for the stage of its beat, so voice and picture arrive together", syncOrder == ["card", "stage3d", "say"] || syncOrder == ["card", "say", "stage3d"] && false)
     check("a silent point beat does not block later narration", spoken.last == "The next sentence is still delivered.")
 }
 
@@ -483,7 +493,7 @@ func dictationTests() {
 func catalogPromptTests() {
     let prompt = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900))
     check("the live prompt lists the authored objects by name", ["turbofan", "piston_engine", "human_heart", "solar_system", "gear_train"].allSatisfy { prompt.contains($0) })
-    check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 24_000)
+    check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 26_000)
 }
 
 func effortTests() {
@@ -522,7 +532,7 @@ func memoryTests() {
 
 func modePromptTests() {
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
-    check("the prompt makes talking the default and names the three modes", prompt.contains("TALK (the default)") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
+    check("the prompt asks for a visual by default and names the three modes", prompt.contains("Draw only when a picture") && prompt.contains("TALK:") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
     check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
     check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size")

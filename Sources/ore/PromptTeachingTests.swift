@@ -13,8 +13,8 @@ func promptTeachingTests() {
                   "\"around\"", "\"copies\"", "\"cut\"", "\"cutAt\"", "\"axis\"", "\"stretch\"", "\"from\"", "\"to\"", "\"arc\"", "\"open\""]
     check("the prompt names every generator field", fields.allSatisfy { prompt.contains($0) })
     check("the prompt carries the realism rules", prompt.contains("REALISM RULES") && prompt.contains("12 to 30 parts") && prompt.contains("\"name\"")
-          && prompt.contains("\"camera\":{\"orbit\":0}") && prompt.contains("2 or 3 marks-free talk beats") && prompt.contains("6–12 words"))
-    check("the default prompt has no assemblies section and keeps the old rules", !prompt.contains("ASSEMBLIES") && prompt.contains("TALK (the default)")
+          && prompt.contains("\"camera\":{\"orbit\":0}") && prompt.contains("NO talk-only beats before the stage") && prompt.contains("6–12 words"))
+    check("the default prompt has no assemblies section and keeps the old rules", !prompt.contains("ASSEMBLIES") && prompt.contains("Draw only when a picture")
           && prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("Worked excerpt for a lever"))
     check("the instructions stay under 14 KB", prompt.utf8.count < 14_000)
 
@@ -37,8 +37,8 @@ func promptTeachingTests() {
         for event in parser.feed(line + "\n") { if case let .beatDone(_, b) = event { beats.append(b) } }
     }
     for event in parser.finish() { if case let .beatDone(_, b) = event { beats.append(b) } }
-    check("the worked example parses into 7 beats", beats.count == 7 && json.count == 7)
-    check("it opens with 3 talk beats without marks", beats.prefix(3).allSatisfy { $0.marks.isEmpty })
+    check("the worked example parses into 4 beats", beats.count == 4 && json.count == 4)
+    check("it opens with one beat that carries the card and the stage", beats.first?.marks.contains { $0.kind == "stage3d" } == true)
     let stage = beats.flatMap(\.marks).first { $0.kind == "stage3d" }
     check("the stage3d mark parses with 12 named parts", stage?.parts?.count == 12 && stage?.parts?.allSatisfy { $0.name != nil } == true)
     let labels = beats.flatMap(\.marks).filter { $0.kind == "label3d" }

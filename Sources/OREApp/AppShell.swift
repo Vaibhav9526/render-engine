@@ -112,6 +112,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StageBuilder.holdOnlyCutaways = true
+        MotionInference.enabled = true
+        companion.keepVisible()
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice
@@ -170,7 +173,6 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         if !canTalk { openOnboarding() }
         warmUpModel()
-        if !settings.geminiLiveEnabled, let config = CredentialCache.shared.config() { filler.prepare(config: config) }
     }
 
     /// Starts the model connection now, so the first question does not pay for process start and handshake.
@@ -297,7 +299,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         do { microphoneAudio = try finishQuestionCapture() }
         catch { showNotice("The recording could not be read."); return }
         sounds.play(.listenEnd)
-        guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
+        guard let microphoneAudio, let config = CredentialCache.shared.config() else {
+            // Too little sound arrived: say so instead of letting the notch vanish (a tap instead of a hold, or a muted or blocked microphone).
+            FileHandle.standardError.write(Data("listen: no usable audio (needs at least \(QuestionTranscription.minimumPCMBytes) bytes)\n".utf8))
+            showNotice("I didn't hear anything. Hold the keys while you speak, and check Microphone access.")
+            return
+        }
 
         let clock = TurnClock()   // keyUp: every later mark of this turn is measured from here
         clock.mark(.keyUp)
@@ -388,7 +395,6 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.turnID == id else { screenshot?.cancel(); return }
                 clock.mark(.sttCommit)
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
-                self.filler.play()   // an immediate acknowledgement while the model starts
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
                 let spatialQuestion = await spatialTask?.value
@@ -788,14 +794,19 @@ private final class FloatingSurface {
         panel.level = .screenSaver
     }
 
+    /// The caption keeps one spot for a whole answer: its bottom edge stays put, it is only ever as tall as the tallest it has been, and
+    /// it grows upward. Letting each word re-fit the panel made the caption jump down and up as lines wrapped.
+    private var tallest: CGFloat = 0
+
     func show(_ content: some View, screen: NSScreen) {
         view.rootView = AnyView(content)
         let size = view.fittingSize
+        tallest = panel.isVisible ? max(tallest, size.height) : size.height
         let frame = screen.visibleFrame
-        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + 54, width: size.width, height: size.height)
+        let bounds = CGRect(x: frame.midX - size.width / 2, y: frame.minY + max(54, frame.height * 0.07), width: size.width, height: tallest)
         if panel.frame != bounds { panel.setFrame(bounds, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
-    func hide() { panel.orderOut(nil) }
+    func hide() { panel.orderOut(nil); tallest = 0 }
 }

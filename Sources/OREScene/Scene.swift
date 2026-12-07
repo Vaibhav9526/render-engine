@@ -71,6 +71,8 @@ public struct StagePartMotion: Codable, Equatable {
     public var color: String?
     public var pose: [StagePose]?
     public var parent: Int?
+    /// The parent given by name ("parent":"crankshaft"); resolved when the stage is built. The prompt asks for names.
+    public var parentName: String?
     public var spin: [Double]?
     public var delay: Double?
     public var bob: Double?
@@ -97,6 +99,7 @@ public struct StagePartMotion: Codable, Equatable {
         color = try? c.decodeIfPresent(String.self, forKey: .color)
         pose = try? c.decodeIfPresent([StagePose].self, forKey: .pose)
         parent = try? c.decodeIfPresent(Int.self, forKey: .parent)
+        if parent == nil, let text = try? c.decodeIfPresent(String.self, forKey: .parent) { parent = Int(text); parentName = Int(text) == nil ? text : nil }
         spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)

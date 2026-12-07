@@ -143,6 +143,7 @@ final class LiveInk {
                 let scene = makeScene(through: last.id)
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
+                target.stageClock = { [weak self] raw in self?.wallStageElapsed(raw) ?? raw }
                 try target.setScene(scene)
                 lines = makeDrawingLines(scene)
                 sketch = SketchActivity(scene: scene)
@@ -303,6 +304,19 @@ final class LiveInk {
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
         }
         return true
+    }
+
+
+    private var stageWall: CFTimeInterval?
+    private var stageRawAtWall = 0.0
+
+    /// Stage seconds for the 3D model. The ink clock is held while the pen flies to the next beat and while a beat waits for its
+    /// voice, which froze the model and then made it jump. Once the stage has started it runs on the wall clock.
+    private func wallStageElapsed(_ raw: Double) -> Double {
+        guard raw > 0 else { stageWall = nil; return raw }
+        let now = CACurrentMediaTime()
+        if stageWall == nil { stageWall = now; stageRawAtWall = raw }
+        return stageRawAtWall + (now - (stageWall ?? now))
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {

@@ -85,7 +85,7 @@ func assemblyMechanicalTests() {
     check("wind_turbine: blades sets the blade count", vertices("wind_turbine", ["blades": 5], named: "blade") > vertices("wind_turbine", ["blades": 2], named: "blade"))
     check("electric_motor: rotor_slots sets the winding count", vertices("electric_motor", ["rotor_slots": 12], named: "rotor_windings") > vertices("electric_motor", ["rotor_slots": 4], named: "rotor_windings"))
     check("gear_train: teeth sets the large gear", vertices("gear_train", ["teeth": 54], named: "gear_large") > vertices("gear_train", ["teeth": 24], named: "gear_large"))
-    check("piston_engine: crank_angle moves the piston", partPos("piston_engine", ["crank_angle": 0], named: "gudgeon_pin") != partPos("piston_engine", ["crank_angle": 180], named: "gudgeon_pin"))
+    check("piston_engine: crank_angle moves the piston", partPos("piston_engine", ["animate": 0, "crank_angle": 0], named: "gudgeon_pin") != partPos("piston_engine", ["animate": 0, "crank_angle": 180], named: "gudgeon_pin"))
     check("pulley: lift raises the weight", (partPos("pulley", ["lift": 1], named: "weight")?.y ?? 0) > (partPos("pulley", ["lift": 0], named: "weight")?.y ?? 0))
     check("hydraulic_jack: lift raises the load", (partPos("hydraulic_jack", ["lift": 1], named: "load")?.y ?? 0) > (partPos("hydraulic_jack", ["lift": 0], named: "load")?.y ?? 0))
     let level = StageBuilder.resolved(from: mark("lever")), heavy = StageBuilder.resolved(from: mark("lever", ["left_weight": 8]))

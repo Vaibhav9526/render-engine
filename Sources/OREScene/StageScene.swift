@@ -105,13 +105,13 @@ public enum StagePartAction: Codable, Equatable {
 /// clock as the audio-driven timeline); a loop starts when its part has finished growing in, never later than that.
 public struct StagePartLoop: Codable, Equatable {
     public static let maxPerPart = 4
-    public static let types: Set<String> = ["spin", "bob", "pulse", "flow", "ripple"]
+    public static let types: Set<String> = ["spin", "bob", "pulse", "flow", "ripple", "swing"]
     public var type: String
     /// Unit direction of a spin or bob ("x", "y", "z" or [x,y,z] in the wire format; stored as a vector).
     public var axis: [Double]?
     /// Seconds per cycle, 0.2...60.
     public var period: Double?
-    /// bob: distance in world units; pulse: scale change (0.15 = plus and minus 15 percent); ripple: final radius factor.
+    /// bob: distance in world units; swing: peak angle in DEGREES either side of rest; pulse: scale change (0.15 = plus and minus 15 percent); ripple: final radius factor.
     public var amp: Double?
     /// Offset into the cycle, 0...1.
     public var phase: Double?
@@ -158,7 +158,7 @@ public struct StagePartLoop: Codable, Equatable {
     public var problem: String? {
         guard Self.types.contains(type) else { return "unknown loop type \(type)" }
         if let period, !(0.2...60).contains(period) { return "loop period must be 0.2...60 seconds" }
-        if let amp, !(amp.isFinite && abs(amp) <= 10) { return "loop amp out of range" }
+        if let amp, !(amp.isFinite && abs(amp) <= (type == "swing" ? 90 : 10)) { return "loop amp out of range" }
         if let phase, !(0...1).contains(phase) { return "loop phase must be 0...1" }
         if let axis, !(axis.count == 3 && axis.allSatisfy { $0.isFinite && abs($0) <= 1000 } && axis.contains { $0 != 0 }) { return "loop axis needs 3 numbers" }
         let lo = from ?? 0, hi = to ?? 1

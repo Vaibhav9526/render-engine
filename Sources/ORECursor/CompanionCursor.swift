@@ -62,12 +62,18 @@ public final class CompanionCursor: NSObject {
     public func setActivity(_ next: CompanionActivity) {
         activity = next
         if next != .listening { microphone = 0 }
-        if link == nil, next != .idle, let screen = NSScreen.main {
+        if link == nil, next != .idle || motion.persistent, let screen = NSScreen.main {
             let displayLink = screen.displayLink(target: self, selector: #selector(tick))
             displayLink.add(to: .main, forMode: .common)
             link = displayLink
         }
         tick()
+    }
+
+    /// Keeps the guide beside the real pointer all the time, like the product. Call once at launch.
+    public func keepVisible() {
+        motion.persistent = true
+        setActivity(activity)
     }
 
     public func setMicrophone(_ level: Float) { microphone = level }
