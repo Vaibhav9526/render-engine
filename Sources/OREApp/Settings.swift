@@ -29,6 +29,7 @@ final class SettingsModel: ObservableObject {
         self.cursorDefaults = cursorDefaults
         cursorColor = CursorColorChoice.load(from: cursorDefaults)
         provider = AgentProviders.kind([:], defaults: cursorDefaults)
+        sendScreenshotsSarvam = cursorDefaults.bool(forKey: SarvamPrivacy.defaultsKey)
         useGeminiLive = cursorDefaults.bool(forKey: Self.geminiLiveDefaultsKey)
         soundEffects = Self.soundEffectsOn(cursorDefaults)
         words = dictionary.list()
@@ -40,6 +41,10 @@ final class SettingsModel: ObservableObject {
     /// ORE_PROVIDER in the environment overrides this choice.
     @Published var provider: AgentProviders.Kind = .codex {
         didSet { if provider != oldValue { cursorDefaults.set(provider.rawValue, forKey: AgentProviders.defaultsKey) } }
+    }
+    /// 'Send screenshots to Sarvam'. Default OFF: a screenshot can show anything on the desktop.
+    @Published var sendScreenshotsSarvam = false {
+        didSet { if sendScreenshotsSarvam != oldValue { cursorDefaults.set(sendScreenshotsSarvam, forKey: SarvamPrivacy.defaultsKey) } }
     }
     var providerOverridden: Bool { !(ProcessInfo.processInfo.environment["ORE_PROVIDER"] ?? "").isEmpty }
 
@@ -332,12 +337,14 @@ struct SettingsView: View {
                 Text("Codex (recommended)").tag(AgentProviders.Kind.codex)
                 Text("opencode · DeepSeek").tag(AgentProviders.Kind.opencode)
                 Text("Gemini").tag(AgentProviders.Kind.gemini)
+                Text("Sarvam · DeepSeek").tag(AgentProviders.Kind.sarvam)
             }
             .labelsHidden().pickerStyle(.segmented)
             .disabled(model.providerOverridden)
+            Toggle("Send screenshots to Sarvam", isOn: $model.sendScreenshotsSarvam)
             Text(model.providerOverridden
                  ? "ORE_PROVIDER is set in the environment, so it decides. Unset it to use this choice."
-                 : "Applies from the next question. Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
+                 : "Applies from the next question. Sarvam runs DeepSeek V4.1 Flash with the key in SARVAM_API_KEY or the Keychain (account sarvam). Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
