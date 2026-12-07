@@ -297,7 +297,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         do { microphoneAudio = try finishQuestionCapture() }
         catch { showNotice("The recording could not be read."); return }
         sounds.play(.listenEnd)
-        guard let microphoneAudio, let config = CredentialCache.shared.config() else { cancelTurn(); changeActivity(.idle); return }
+        guard let microphoneAudio, let config = CredentialCache.shared.config() else {
+            // Too little sound arrived: say so instead of letting the notch vanish (a tap instead of a hold, or a muted or blocked microphone).
+            FileHandle.standardError.write(Data("listen: no usable audio (needs at least \(QuestionTranscription.minimumPCMBytes) bytes)\n".utf8))
+            showNotice("I didn't hear anything. Hold the keys while you speak, and check Microphone access.")
+            return
+        }
 
         let clock = TurnClock()   // keyUp: every later mark of this turn is measured from here
         clock.mark(.keyUp)
