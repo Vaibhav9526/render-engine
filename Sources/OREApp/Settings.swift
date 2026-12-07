@@ -89,7 +89,7 @@ final class SettingsModel: ObservableObject {
         if SarvamKey.clean(ProcessInfo.processInfo.environment[SarvamKey.environmentName]) != nil {
             sarvamMessage = "Using SARVAM_API_KEY from your environment."
         } else {
-            sarvamMessage = sarvamSaved ? "Sarvam key saved in the macOS Keychain." : "Paste your Sarvam API key to use the Sarvam provider."
+            sarvamMessage = sarvamSaved ? "Sarvam key saved on this Mac (private file, no password prompts)." : "Paste your Sarvam API key to use the Sarvam provider."
         }
     }
 
@@ -115,7 +115,7 @@ final class SettingsModel: ObservableObject {
         if GeminiKey.clean(ProcessInfo.processInfo.environment[GeminiKey.environmentName]) != nil {
             geminiMessage = "Using GEMINI_API_KEY from your environment."
         } else {
-            geminiMessage = geminiSaved ? "Gemini key saved in the macOS Keychain." : "Paste a Gemini API key to use Gemini voice or the Gemini model provider."
+            geminiMessage = geminiSaved ? "Gemini key saved on this Mac (private file, no password prompts)." : "Paste a Gemini API key to use Gemini voice or the Gemini model provider."
         }
     }
 
@@ -179,7 +179,7 @@ final class SettingsModel: ObservableObject {
         if ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"]?.isEmpty == false {
             message = "Using the key from your environment."
         } else {
-            message = hasSaved ? "Settings saved in the macOS Keychain." : "Enter or paste an API key."
+            message = hasSaved ? "Settings saved on this Mac (private file, no password prompts)." : "Enter or paste an API key."
         }
     }
 
@@ -244,7 +244,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("ElevenLabs voice").font(.system(size: 26, weight: .medium)).tracking(-0.78)
-            Text("Store your API key in the macOS Keychain.").font(.system(size: 14)).foregroundStyle(.secondary)
+            Text("Your keys are kept in a private file on this Mac.").font(.system(size: 14)).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 Text("API key").font(.system(size: 13, weight: .medium))
                 HStack(spacing: 10) {
@@ -389,7 +389,7 @@ struct SettingsView: View {
             Text(model.sarvamMessage).font(.system(size: 12)).foregroundStyle(.secondary)
             Text(model.providerOverridden
                  ? "ORE_PROVIDER is set in the environment, so it decides. Unset it to use this choice."
-                 : "Applies from the next question. Sarvam runs DeepSeek V4.1 Flash with the key in SARVAM_API_KEY or the Keychain (account sarvam). Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
+                 : "Applies from the next question. Sarvam runs DeepSeek V4.1 Flash with the key in SARVAM_API_KEY or the key you save here. Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

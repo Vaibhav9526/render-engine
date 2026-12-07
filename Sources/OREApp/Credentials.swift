@@ -1,6 +1,6 @@
 import Foundation
+import OREScene
 import OREVoice
-import Security
 
 public enum VoiceChoice: String, CaseIterable, Identifiable {
     case remi = "Remi", rachel = "Rachel", custom = "Custom"
@@ -110,55 +110,29 @@ public final class CredentialCache {
 
 private enum CredentialError: LocalizedError {
     case invalidVoice
-    case keychain(OSStatus)
 
     var errorDescription: String? {
         switch self {
         case .invalidVoice: return "Enter a voice ID containing only letters, numbers, dashes or underscores."
-        case .keychain(let code): return "The Keychain operation failed (\(code))."
         }
     }
 }
 
+/// The ElevenLabs key and voice live in ORE's private key file (~/.config/ore/keys.json), not the macOS Keychain, which asked for the
+/// login password on every rebuilt binary.
 private enum Keychain {
-    // Keep the v1 service and account so existing settings carry over.
-    private static let item: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.ore.render-engine",
-        kSecAttrAccount as String: "ELEVENLABS_API_KEY",
-    ]
-
     static func read() -> VoiceCredential? {
-        var query = item
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        query[kSecReturnData as String] = true
-        query[kSecReturnAttributes as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let record = result as? [String: Any] else { return nil }
-        let key = (record[kSecValueData as String] as? Data).flatMap { String(data: $0, encoding: .utf8) }
-        // Older installations store only the password bytes. Keep those bytes unchanged and store voice as metadata.
-        let voice = (record[kSecAttrGeneric as String] as? Data).flatMap { String(data: $0, encoding: .utf8) }
-        return VoiceCredential(key: key, voiceID: voice ?? ElevenLabsConfig.defaultVoiceID)
+        guard let key = LocalKeys.read("ELEVENLABS_API_KEY") else { return nil }
+        return VoiceCredential(key: key, voiceID: LocalKeys.read("ELEVENLABS_VOICE_ID") ?? ElevenLabsConfig.defaultVoiceID)
     }
 
     static func write(_ value: VoiceCredential) throws {
-        let attributes: [String: Any] = [
-            kSecValueData as String: Data((value.key ?? "").utf8),
-            kSecAttrGeneric as String: Data(value.voiceID.utf8),
-        ]
-        let update = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
-        if update == errSecItemNotFound {
-            var newItem = item
-            newItem.merge(attributes) { _, current in current }
-            let result = SecItemAdd(newItem as CFDictionary, nil)
-            guard result == errSecSuccess else { throw CredentialError.keychain(result) }
-        } else if update != errSecSuccess {
-            throw CredentialError.keychain(update)
-        }
+        try LocalKeys.write("ELEVENLABS_API_KEY", value.key ?? "")
+        try LocalKeys.write("ELEVENLABS_VOICE_ID", value.voiceID)
     }
 
     static func remove() throws {
-        let result = SecItemDelete(item as CFDictionary)
-        guard result == errSecSuccess || result == errSecItemNotFound else { throw CredentialError.keychain(result) }
+        try LocalKeys.remove("ELEVENLABS_API_KEY")
+        try LocalKeys.remove("ELEVENLABS_VOICE_ID")
     }
 }

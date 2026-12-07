@@ -58,6 +58,17 @@ func providerTests() {
     let namedStage = named.marks.first { $0.kind == "stage3d" }
     check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
     check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
+    // Keys live in a private file, not the Keychain.
+    let keyFile = FileManager.default.temporaryDirectory.appendingPathComponent("ore-keys-test-\(UUID().uuidString)/keys.json")
+    defer { try? FileManager.default.removeItem(at: keyFile.deletingLastPathComponent()) }
+    try? LocalKeys.write("sarvam", "test-key-1", file: keyFile)
+    try? LocalKeys.write("gemini", "test-key-2", file: keyFile)
+    let mode = ((try? FileManager.default.attributesOfItem(atPath: keyFile.path))?[.posixPermissions] as? NSNumber)?.intValue
+    check("the key file is private (0600) and keeps each key under its account",
+          mode == 0o600 && LocalKeys.read("sarvam", file: keyFile) == "test-key-1" && LocalKeys.read("gemini", file: keyFile) == "test-key-2"
+          && LocalKeys.read("nope", file: keyFile) == nil)
+    try? LocalKeys.remove("sarvam", file: keyFile)
+    check("removing one key leaves the others", LocalKeys.read("sarvam", file: keyFile) == nil && LocalKeys.read("gemini", file: keyFile) == "test-key-2")
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
