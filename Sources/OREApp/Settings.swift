@@ -463,6 +463,8 @@ struct KeyField: NSViewRepresentable {
 
     final class Field: NSSecureTextField {
         var onPaste: (() -> Void)?
+        /// Tests only: pretend this field is the one being edited (a field outside a window has no field editor).
+        var treatAsEditing = false
 
         // In the notch panel (which never activates the app) the first click must still focus this field, so Command-V reaches it.
         override var acceptsFirstResponder: Bool { true }
@@ -476,7 +478,7 @@ struct KeyField: NSViewRepresentable {
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             // AppKit offers a key equivalent to EVERY view in the window until one takes it, so the first key field (ElevenLabs) took
             // every Command-V, whichever field had focus. Only the field being edited may act.
-            guard currentEditor() != nil else { return super.performKeyEquivalent(with: event) }
+            guard currentEditor() != nil || treatAsEditing else { return super.performKeyEquivalent(with: event) }
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
                 return super.performKeyEquivalent(with: event)
             }

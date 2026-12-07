@@ -41,7 +41,10 @@ public enum AppShell {
                                          timestamp: 0, windowNumber: 0, context: nil, characters: "v",
                                          charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) else { return false }
         let editPaste = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")
-        return editPaste?.keyEquivalent == "v" && field.performKeyEquivalent(with: key) && model.draft == "second-value"
+        // A field that is not being edited must not take Command-V (the first key field used to answer every paste).
+        let ignored = !field.performKeyEquivalent(with: key) && model.draft.isEmpty
+        field.treatAsEditing = true
+        return editPaste?.keyEquivalent == "v" && ignored && field.performKeyEquivalent(with: key) && model.draft == "second-value"
     }
 
     public static func testMotion() -> Bool {
