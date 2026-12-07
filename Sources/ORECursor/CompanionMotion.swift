@@ -136,7 +136,8 @@ public struct CompanionMotion {
                 else { resetFollow(at: flight.to) }
             }
         } else if phase == .drawing, let target {
-            position = CGPoint(x: target.tip.x, y: target.tip.y + 0.65 * sin(now * 24))
+            // The guide rides just below and beside the pen tip, like a hand writing, so it never covers what is being drawn.
+            position = CGPoint(x: target.tip.x + 5, y: target.tip.y - 13 + 0.65 * sin(now * 24))
         } else if persistent, phase == .following {
             // Rigid: the guide is glued beside the real pointer and moves with it, not swinging behind it on a rope.
             position = besideMouse

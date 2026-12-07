@@ -58,6 +58,31 @@ func providerTests() {
     let namedStage = named.marks.first { $0.kind == "stage3d" }
     check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
     check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
+    // Sarvam (DeepSeek V4.1 Flash).
+    check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
+          && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
+    check("Sarvam defaults to the cheap base DeepSeek V4.1 Flash on the /v2 API, screenshots off",
+          SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).model == "deepseekv4.1-flash-1017"
+          && SarvamConfig.defaultBaseURL == "https://api.sarvam.ai/v2"
+          && SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).sendScreenshots == false
+          && SarvamConfig.fromEnvironment(["ORE_SARVAM_MODEL": "deepseekv4.1-flash-1017-interactive", "ORE_SARVAM_SEND_IMAGES": "1"]).model == "deepseekv4.1-flash-1017-interactive")
+    check("ORE effort maps to Sarvam reasoning_effort", SarvamConfig.reasoningEffort("xhigh") == "high" && SarvamConfig.reasoningEffort("high") == "low"
+          && SarvamConfig.reasoningEffort(nil) == "none" && SarvamConfig.reasoningEffort("medium") == "none")
+    let sarvamRequest = try? SarvamRequest.stream(config: SarvamConfig(), key: "k", instructions: "sys", prompt: "hi", images: [], effort: "medium")
+    let sarvamBody = (sarvamRequest?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    check("the Sarvam request is a streaming chat completion with the key header and a string user message",
+          sarvamRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/chat/completions" && sarvamRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
+          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == "none"
+          && ((sarvamBody?["messages"] as? [[String: Any]])?.last?["content"] as? String) == "hi")
+    var sse = SarvamSSEParser()
+    check("the Sarvam stream parser yields content, ignores reasoning, reports finish and done",
+          sse.feed(line: #"data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#).isEmpty
+          && sse.feed(line: #"data: {"choices":[{"delta":{"content":"Hi"}}]}"#) == [.text("Hi")]
+          && sse.feed(line: #"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#) == [.finish("stop")]
+          && sse.feed(line: "data: [DONE]") == [.done] && sse.feed(line: ": keepalive").isEmpty)
+    check("Sarvam errors are plain and redact the key",
+          SarvamError.from(status: 401, body: Data(), key: "k") == .badKey && SarvamError.from(status: 503, body: Data(), key: nil) == .server(503)
+          && { if case .rateLimited(let d) = SarvamError.from(status: 429, body: Data(#"{"error":{"message":"slow down sk-123"}}"#.utf8), key: "sk-123") { return !d.contains("sk-123") }; return false }())
     // Small talk: no model for a greeting.
     check("hello, thanks and how are you get a fixed reply; real questions do not",
           SmallTalk.reply(to: "Hello.") != nil && SmallTalk.reply(to: "hey there!") != nil && SmallTalk.reply(to: "Thank you") != nil
@@ -88,20 +113,21 @@ func providerTests() {
           AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
           && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
     // Selection by environment.
-    check("ORE_PROVIDER defaults to codex", AgentProviders.kind([:]) == .codex)
+    check("the default provider is Sarvam (DeepSeek V4.1 Flash)", AgentProviders.kind([:]) == .sarvam)
+    check("ORE_PROVIDER=codex still selects Codex", AgentProviders.kind(["ORE_PROVIDER": "codex"]) == .codex)
     check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)
-    check("ORE_PROVIDER is case-insensitive and unknown values fall back to codex",
-          AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .codex)
+    check("ORE_PROVIDER is case-insensitive and unknown values fall back to the default",
+          AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .sarvam)
     let suite = UserDefaults(suiteName: "ore.provider.test")!
     suite.removePersistentDomain(forName: "ore.provider.test")
     suite.set("gemini", forKey: AgentProviders.defaultsKey)
     check("the Settings choice applies when ORE_PROVIDER is unset", AgentProviders.kind([:], defaults: suite) == .gemini)
     check("ORE_PROVIDER overrides the Settings choice", AgentProviders.kind(["ORE_PROVIDER": "opencode"], defaults: suite) == .opencode)
     suite.set("garbage", forKey: AgentProviders.defaultsKey)
-    check("a bad stored provider falls back to codex", AgentProviders.kind([:], defaults: suite) == .codex)
+    check("a bad stored provider falls back to the default", AgentProviders.kind([:], defaults: suite) == .sarvam)
     suite.removePersistentDomain(forName: "ore.provider.test")
-    check("the factory builds the Codex app-server by default",
-          AgentProviders.make(environment: [:]) is CodexAppServer)
+    check("the factory builds the Sarvam provider by default and Codex on request",
+          AgentProviders.make(environment: [:]) is SarvamProvider && AgentProviders.make(environment: ["ORE_PROVIDER": "codex"]) is CodexAppServer)
     check("the factory builds the opencode provider on request",
           AgentProviders.make(environment: ["ORE_PROVIDER": "opencode"]) is OpenCodeProvider)
     check("opencode model defaults to deepseek-v4.1-flash-free and qualifies bare names",

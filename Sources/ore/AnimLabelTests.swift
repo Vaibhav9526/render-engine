@@ -58,10 +58,10 @@ func animLabelTests() {
         previous = a
         tt += 1.0 / 60
     }
-    let turn = motion.angle(at: 20) - motion.angle(at: 12)
+    let turn = motion.angle(at: 20) - motion.angle(at: 6)
     check("turntable: starts at rest, never reverses, and never steps more than one frame of full speed (\(maxStep))",
           motion.angle(at: 0) == 0 && monotone && maxStep <= motion.omega / 60 + 1e-5)
-    check("turntable: a full turn takes 8 s at speed (\(turn) rad over 8 s)", abs(turn - 2 * .pi) < 1e-3)
+    check("turntable: a full turn takes 14 s at speed (\(turn) rad over 14 s)", abs(turn - 2 * .pi) < 1e-3)
     check("turntable: it eases in (speed after 0.1 s is under 10 percent of full)",
           (motion.angle(at: 0.1) - motion.angle(at: 0.0)) / 0.1 < 0.1 * motion.omega)
     let wobble = stride(from: Float(0), to: 30, by: 0.05).map { motion.pitchWobble(at: $0) }

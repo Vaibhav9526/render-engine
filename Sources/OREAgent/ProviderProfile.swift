@@ -93,7 +93,7 @@ public struct ProviderProfile: Codable, Equatable {
     public static var current: ProviderProfile {
         if let override { return override }
         let environment = ProcessInfo.processInfo.environment
-        let name = (environment["ORE_PROVIDER"] ?? "codex").lowercased()
+        let name = AgentProviders.kind(environment, defaults: .standard).rawValue
         return load(provider: name, directory: evalDirectory(environment))
     }
 }

@@ -1,0 +1,15 @@
+{
+  "provider": "sarvam",
+  "exemplarCount": 1,
+  "learned": [],
+  "repair": "lenient",
+  "notes": [
+    "Write exactly one JSON object per line: no code fences, no commentary, no trailing text.",
+    "A 3D answer is ONE first beat holding the sentence and the stage3d (no card, no talk-only beats before it), then label beats, then the closing beat.",
+    "Build order, big to small: the largest structural pieces first (base, housing, boards, shell), then the main working parts, then small details and connectors, then moving or flowing things last. Give parts step numbers in that order.",
+    "Build a recognisable object from 8 to 14 well-sized parts that touch: a body, its working parts, then small details. Use cut and cutAt to open a cutaway when the inside is the point.",
+    "Make working parts move: spin for shafts, wheels and fans; bob for pistons; swing for rods and rockers; flow with fall for rock, water or sparks. Never leave a working part still.",
+    "Label at most 4 parts, the ones that matter, using their exact part names. Never label every part.",
+    "For a question about something on the screen, point and mark it on the screen with POINT tags, rings and underlines; do not build a 3D model."
+  ]
+}

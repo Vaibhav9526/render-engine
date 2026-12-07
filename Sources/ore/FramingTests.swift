@@ -221,7 +221,7 @@ private func cameraFillsTheSheet() {
         guard var s = agentScene([stageLine(plain, camera: camera)]).stage, let r = try? StageRenderer(scene: { s.width = 400; s.height = 300; return s }()) else { return nil }
         return r.projectedParts(at: time, canvas: CGSize(width: 400, height: 300))[2].map { Double($0.x) }
     }
-    if let a = centreX("", 6), let b = centreX("", 7), let c = centreX("\"camera\":{\"orbit\":0},", 6), let d = centreX("\"camera\":{\"orbit\":0},", 7) {
+    if let a = centreX("", 6), let b = centreX("", 9), let c = centreX("\"camera\":{\"orbit\":0},", 6), let d = centreX("\"camera\":{\"orbit\":0},", 9) {
         check("no cut, no orbit: the turntable turns (cylinder moves \(Int(abs(a - b))) pt); orbit 0 holds still (\(Int(abs(c - d))) pt)",
               abs(a - b) > 20 && abs(c - d) < 0.5)
     } else {

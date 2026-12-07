@@ -41,7 +41,10 @@ public enum AppShell {
                                          timestamp: 0, windowNumber: 0, context: nil, characters: "v",
                                          charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) else { return false }
         let editPaste = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")
-        return editPaste?.keyEquivalent == "v" && field.performKeyEquivalent(with: key) && model.draft == "second-value"
+        // A field that is not being edited must not take Command-V (the first key field used to answer every paste).
+        let ignored = !field.performKeyEquivalent(with: key) && model.draft.isEmpty
+        field.treatAsEditing = true
+        return editPaste?.keyEquivalent == "v" && ignored && field.performKeyEquivalent(with: key) && model.draft == "second-value"
     }
 
     public static func testMotion() -> Bool {
@@ -68,6 +71,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = NotchSurface()
+    private lazy var notchDropdown = NotchDropdown(model: settings)
     private let caption = FloatingSurface()
     private var ink: LiveInk?
     private let companion = CompanionCursor()
@@ -114,7 +118,10 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         StageBuilder.holdOnlyCutaways = true
         MotionInference.enabled = true
+        StageBuilder.frameless = true   // the model floats on the screen, no window card
+        StageBuilder.maxLabels = 4      // name the parts that matter, not every part
         companion.keepVisible()
+        notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice
@@ -269,6 +276,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 let shot = Task { try? await CapturedDisplay.capture(screen) }
                 capture = shot
                 let canvas = LiveInk.fit(screen.frame.size)
+                // How bright is the screen the drawing will sit on? Labels, and a backing behind a dark model, follow it.
+                Task.detached(priority: .userInitiated) {
+                    guard let file = await shot.value, let tone = ScreenTone.luminance(file: file.image.url) else { return }
+                    await MainActor.run { StageBuilder.backdropLuminance = tone }
+                }
                 // Find the real text on the screenshot while the person speaks, so marks can snap onto it.
                 screenText = Task.detached(priority: .userInitiated) {
                     guard let file = await shot.value else { return [] }
@@ -426,7 +438,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 screenshot?.cancel()
             } catch {
                 screenshot?.cancel()
-                if self?.turnID == id { self?.showNotice("The question could not be answered. Try again.") }
+                if self?.turnID == id {
+                    // Say what went wrong when the provider can (a missing key, a quota, a bad request), not a bare "try again".
+                    let reason = (error as? LocalizedError)?.errorDescription.map { String($0.prefix(150)) }
+                    self?.showNotice(reason ?? "The question could not be answered. Try again.")
+                }
             }
         }
     }

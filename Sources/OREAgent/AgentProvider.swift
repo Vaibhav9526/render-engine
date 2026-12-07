@@ -23,19 +23,21 @@ extension AgentProvider {
 extension CodexAppServer: AgentProvider {}
 
 public enum AgentProviders {
-    public enum Kind: String, Equatable { case codex, opencode, gemini }
+    public enum Kind: String, Equatable { case codex, opencode, gemini, sarvam }
 
     /// Where the Settings window keeps the chosen provider.
     public static let defaultsKey = "ore.provider"
+    /// Sarvam's DeepSeek V4.1 Flash is the main model. Codex and Gemini remain a Settings choice away.
+    public static let defaultKind = Kind.sarvam
 
-    /// ORE_PROVIDER = codex (default) | opencode | gemini wins when set. Otherwise the Settings choice applies, then codex.
-    /// Unknown values fall back to codex.
+    /// ORE_PROVIDER = sarvam (default) | codex | opencode | gemini wins when set. Otherwise the Settings choice applies, then the default.
+    /// Unknown values fall back to the default.
     public static func kind(_ environment: [String: String] = ProcessInfo.processInfo.environment,
                             defaults: UserDefaults? = nil) -> Kind {
         if let fromEnvironment = environment["ORE_PROVIDER"], !fromEnvironment.isEmpty {
-            return Kind(rawValue: fromEnvironment.lowercased()) ?? .codex
+            return Kind(rawValue: fromEnvironment.lowercased()) ?? defaultKind
         }
-        return Kind(rawValue: defaults?.string(forKey: defaultsKey) ?? "") ?? .codex
+        return Kind(rawValue: defaults?.string(forKey: defaultsKey) ?? "") ?? defaultKind
     }
 
     @MainActor
@@ -45,6 +47,8 @@ public enum AgentProviders {
         switch kind(environment, defaults: defaults) {
         case .codex: return CodexAppServer(config: codex)
         case .opencode: return OpenCodeProvider(config: .fromEnvironment(environment))
+        case .sarvam:
+            return SarvamProvider(config: .fromEnvironment(environment), keyResolver: { SarvamKey.resolve(environment: environment) })
         case .gemini:
             return GeminiProvider(config: .fromEnvironment(environment),
                                   keyResolver: { GeminiKey.resolve(environment: environment) })

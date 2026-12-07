@@ -5,6 +5,12 @@ import simd
 /// Turns the model's `stage3d` mark into a renderable `StageScene` and sizes the sheet it sits on from the model's real
 /// extents, so tall, wide and tiny models are never squeezed into a rectangle that clips them.
 public enum StageBuilder {
+    /// Live app: the model floats straight on the screen with no window card and no white sheet, like the product.
+    nonisolated(unsafe) public static var frameless = false
+    /// Mean brightness (0 black ... 1 white) of the screen behind the model; decides whether a backing is needed (see ModelTone).
+    nonisolated(unsafe) public static var backdropLuminance: Double?
+    /// Live app: at most this many labels per answer (the product names the 3 or 4 parts that matter, not every part). Nil: no cap.
+    nonisolated(unsafe) public static var maxLabels: Int?
     /// Live app only: an authored "orbit":0 holds a model still only when it has a cutaway; solid objects keep their turntable.
     nonisolated(unsafe) public static var holdOnlyCutaways = false
 
@@ -61,6 +67,7 @@ public enum StageBuilder {
             var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
                                  mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
             part.name = p.name
+            part.step = p.step
             part.sfx = SfxCue.canonical(p.sfx)
             let loops = usableLoops(p)
             let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
@@ -156,12 +163,48 @@ public enum StageBuilder {
         return simd_max(hi - lo, SIMD3(repeating: 0.001))
     }
 
+    /// Frameless: a drawing goes straight onto the screen, with no white page behind it. The card's title stays as plain text where the
+    /// card's top-left corner was.
+    static func stripCards(_ beats: [Beat]) -> [Beat] {
+        beats.map { beat in
+            var beat = beat
+            var marks: [Mark] = []
+            for mark in beat.marks {
+                guard mark.kind == "card" else { marks.append(mark); continue }
+                if let title = mark.text, !title.isEmpty, let rect = mark.rect {
+                    var text = mark
+                    text.kind = "text"
+                    text.at = CGPoint(x: rect.minX + 16, y: rect.minY + 14)
+                    text.rect = nil
+                    text.size = 26
+                    marks.append(text)
+                }
+            }
+            beat.marks = marks
+            return beat
+        }
+    }
+
+    /// Keeps the first `limit` label3d marks of the answer and drops the rest.
+    static func capLabels(_ beats: [Beat], to limit: Int) -> [Beat] {
+        var kept = 0
+        return beats.map { beat in
+            var beat = beat
+            beat.marks = beat.marks.filter { mark in
+                guard mark.kind == "label3d" else { return true }
+                kept += 1
+                return kept <= limit
+            }
+            return beat
+        }
+    }
+
     /// Extra sheet width for the label columns beside a model.
     public static let labelRoom = 1.3
 
     /// The sheet: aspect follows the object (a tall object gets a tall sheet), at least 420 x 320 points, at most 70% of
     /// the canvas, centred on the model's requested rectangle (or the right of the screen) and kept on the canvas.
-    public static func sheetRect(parts: [StagePart], requested: CGRect?, canvas: CGSize) -> CGRect {
+    public static func sheetRect(parts: [StagePart], requested: CGRect?, canvas: CGSize, heightFraction: CGFloat = 0.5, frameless: Bool = false) -> CGRect {
         let size = extents(of: parts)
         // The size seen from the default view (a few tenths of a radian off the front, tilted 15 degrees): the width is mostly x with a
         // little of the depth, the height is y with a little of the length and depth tilted into view. Measured against the
@@ -170,15 +213,16 @@ public enum StageBuilder {
         let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
         let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
         let aspect = min(max(wide / max(tall, 0.001), 0.55), 2.0)
-        let maxW = canvas.width * maximumFraction, maxH = canvas.height * maximumFraction
-        var height = min(max(canvas.height * 0.5, minimumSheet.height), maxH)
+        let limit = frameless ? 0.8 : maximumFraction   // frameless: there is no card to leave room for, the model may use the screen
+        let maxW = canvas.width * limit, maxH = canvas.height * limit
+        var height = min(max(canvas.height * heightFraction, minimumSheet.height), maxH)
         var width = height * CGFloat(aspect)
         if width > maxW { width = maxW; height = width / CGFloat(aspect) }
         width = max(width, minimumSheet.width)
         height = max(height, minimumSheet.height)
         width = min(width, canvas.width - 2 * margin)
         height = min(height, canvas.height - 2 * margin)
-        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * 0.68, y: canvas.height * 0.46)
+        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? 0.5 : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
         let x = min(max(center.x - width / 2, margin), canvas.width - width - margin)
         let y = min(max(center.y - height / 2, margin), canvas.height - height - margin)
         return CGRect(x: x, y: y, width: width, height: height).integral
@@ -189,6 +233,7 @@ public enum StageBuilder {
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
         // A 3D model never appears in silence: it waits for a beat that has narration.
         var beats = SceneRepair.holdSilentStages(beats)
+        if Self.frameless { beats = stripCards(beats) }
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
         for (index, beat) in beats.enumerated() {
@@ -198,8 +243,11 @@ public enum StageBuilder {
                 // Point every label at the renderer's part number (1...N in part order), whichever way the model named it. A label
                 // whose part is not in the stage is dropped (with a logged reason), never drawn pointing at nothing.
                 beats = LabelResolver.repair(beats: beats, identities: identities, stageID: mark.stageID, hasStage: true)
+                if let cap = Self.maxLabels { beats = capLabels(beats, to: cap) }
                 let canvas = CGSize(width: width, height: height)
-                var sheet = sheetRect(parts: parts, requested: mark.rect, canvas: canvas)
+                // Frameless: the model sits in the middle of the screen, large, wherever the model said it wanted a card.
+                var sheet = sheetRect(parts: parts, requested: Self.frameless ? nil : mark.rect, canvas: canvas,
+                                      heightFraction: Self.frameless ? 0.95 : 0.5, frameless: Self.frameless)
                 beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
                 var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
@@ -210,6 +258,7 @@ public enum StageBuilder {
                         m.kind == "card" && (mark.cardID.map { m.cardID == $0 } ??
                             (m.rect.map { $0.intersects(mark.rect ?? sheet) || $0.intersects(sheet) } ?? false))
                     }) else { continue }
+                    if Self.frameless { beats[b].marks.remove(at: ci); continue }   // no card around a frameless model
                     let top = header
                     var card = CGRect(x: sheet.minX - pad, y: sheet.minY - top - pad, width: sheet.width + 2 * pad, height: sheet.height + top + 2 * pad)
                     // Keep the whole card on the canvas, moving the sheet with it.
@@ -234,7 +283,23 @@ public enum StageBuilder {
                 let fitModel = mark.camera?.fitModel == true
                 scene.stage = StageScene(rect: sheet, cardID: hostID, orbit: orbit, fitSheet: fitModel || !hasHost ? true : nil,
                                          title: mark.text, parts: parts)
-                scene.stage?.fitModel = fitModel ? true : nil
+                if Self.frameless {
+                    scene.stage?.frameless = true
+                    scene.stage?.fitSheet = nil
+                    scene.stage?.fitModel = true   // fill the space: the product's models are about a third of the screen wide
+                    scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance)
+                }
+                scene.stage?.fitModel = (fitModel || Self.frameless) ? true : nil
+                // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose
+                // beat has not arrived yet stays hidden until it does.
+                if scene.stage?.parts.contains(where: { ($0.step ?? 0) > 0 }) == true {
+                    for i in scene.stage!.parts.indices {
+                        guard let k = scene.stage!.parts[i].step, k > 0 else { continue }
+                        let known = lineDurations.count - index
+                        scene.stage!.parts[i].appearAt = k < known ? lineDurations[index..<(index + k)].reduce(0, +) + 0.1 + 0.05 * Double(i % 4) : 1e6
+                    }
+                }
+                StageSchedule.use(parts: scene.stage?.parts ?? [])
                 let found = emitters(from: mark, keys: keys)
                 scene.stage?.emitters = found.isEmpty ? nil : found
                 scene.stageStart = start
