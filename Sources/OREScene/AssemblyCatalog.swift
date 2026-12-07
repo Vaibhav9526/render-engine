@@ -39,7 +39,7 @@ public enum AssemblyCatalog {
         name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
     }
 
-    private static let entries = mechanical + scienceEntries + extraEntries + batch3Entries
+    private static let entries = mechanical + scienceEntries + extraEntries + batch3Entries + batch4Entries
 
     /// The mechanical half of the library. The builders live in AssemblyMechanical*.swift.
     static let mechanical: [Entry] = [

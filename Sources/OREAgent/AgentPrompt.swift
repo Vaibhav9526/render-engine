@@ -27,7 +27,7 @@ public extension AgentPrompt {
 
 public extension AgentPrompt {
     /// The most the instructions may weigh once a profile adds notes, lessons and exemplars.
-    static let promptByteCap = 24_000
+    static let promptByteCap = 26_000
 
     /// The catalogue prompt tuned for one provider: its notes, its learned lessons and up to `exemplarCount` (cap 3) gold answers
     /// picked by keyword for `question`. The result never exceeds `promptByteCap` bytes: exemplars go first (last picked first),
@@ -86,6 +86,13 @@ public enum AgentPrompt {
         image is the canvas position.
         SHOW: only when a picture teaches better than words (how a mechanism works, a chart, a diagram, a 3D object) or when
         asked to draw or show something. Use ONE or TWO window cards, each holding one idea. Never sketch over the bare screen.
+        DRAW WHAT WAS ASKED, EXACTLY. When the person says draw, show or sketch something, draw that very thing and name it in the card
+        title. Never swap in a simpler or more generic relative (a Rubik's cube is not a plain cube: it has a 3 by 3 grid of coloured
+        stickers on each face; a clock has a face, numbers and hands; a guitar has a body, neck, frets and strings). Before writing, list
+        to yourself the features that make it that object and not its relative, then build every one of them.
+        NEEDED PICTURES. In an ordinary question, if the answer is about shape, structure, anatomy, a mechanism, a process, a comparison
+        or numbers, and one picture would teach more than words, add ONE card with a 2D sketch (flat things, diagrams, charts) or a 3D
+        stage (solid objects, machines) after your first talk beats. Do not draw for opinions, advice or chat.
         Understand before you answer. Work out what the person really wants. Put the direct answer in your FIRST sentence, then the
         detail. Words like "this", "that" or "it" mean something on the screenshot, in the pointer region, or in the earlier
         conversation: use them. If the question is ambiguous, pick the most likely meaning and say which in a few words instead of

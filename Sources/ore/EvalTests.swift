@@ -194,13 +194,13 @@ func evalTests() {
     let canvas = CGSize(width: 1440, height: 900)
     let base = AgentPrompt.instructionsWithCatalog(canvas: canvas)
     let tuned = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear linkage siege lens clock engine building", exemplars: store)
-    check("eval prompt: a tuned prompt starts with the unchanged base, carries at most 3 exemplars and stays under 24000 bytes",
-          tuned.hasPrefix(base) && tuned.utf8.count <= 24_000 && tuned.components(separatedBy: "\nQuestion: ").count - 1 <= 3 && tuned.contains("GOLD ANSWERS"))
+    check("eval prompt: a tuned prompt starts with the unchanged base, carries at most 3 exemplars and stays under 26000 bytes",
+          tuned.hasPrefix(base) && tuned.utf8.count <= 26_000 && tuned.components(separatedBy: "\nQuestion: ").count - 1 <= 3 && tuned.contains("GOLD ANSWERS"))
     let heavy = ProviderProfile(provider: "x", notes: (0..<30).map { "Note number \($0) is long enough to take up room in the prompt, said plainly." },
                                 exemplarCount: 3, learned: (0..<6).map { LearnedRule(tag: "t\($0)", rule: String(repeating: "Rule text. ", count: 20), evidence: $0) })
     let capped = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: heavy, question: "gear linkage siege lens", exemplars: store)
-    check("eval prompt cap: with too many notes, lessons and exemplars the prompt is cut to 24000 bytes, exemplars first, base never",
-          capped.utf8.count <= 24_000 && capped.hasPrefix(base) && !capped.contains("GOLD ANSWERS"))
+    check("eval prompt cap: with too many notes, lessons and exemplars the prompt is cut to 26000 bytes, exemplars first, base never",
+          capped.utf8.count <= 26_000 && capped.hasPrefix(base) && !capped.contains("GOLD ANSWERS"))
     let tiny = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear ratio", exemplars: store, cap: base.utf8.count + 50)
     check("eval prompt cap: a cap just above the base keeps the base and drops everything else", tuned.utf8.count > tiny.utf8.count && tiny == base)
     check("eval prompt: with no profile the prompt is byte-for-byte the old one",
