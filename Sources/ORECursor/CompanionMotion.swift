@@ -137,6 +137,10 @@ public struct CompanionMotion {
             }
         } else if phase == .drawing, let target {
             position = CGPoint(x: target.tip.x, y: target.tip.y + 0.65 * sin(now * 24))
+        } else if persistent, phase == .following {
+            // Rigid: the guide is glued beside the real pointer and moves with it, not swinging behind it on a rope.
+            position = besideMouse
+            spring = GuideSpring(position: besideMouse, rate: 26)
         } else {
             spring?.step(toward: besideMouse, elapsed: dt)
             position = spring?.position ?? besideMouse
@@ -147,7 +151,7 @@ public struct CompanionMotion {
         let input = microphone.isFinite ? CGFloat(min(max(microphone, 0), 1)) : 0
         level += (input - level) * (1 - exp(-26 * dt))
         trail.record(position, at: now)
-        return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: trail.opacity,
+        return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: persistent && phase == .following ? 0 : trail.opacity,
                      scale: scale, opacity: persistent ? 1 : min(1, max(0, (Self.linger - quiet) / 0.24)),
                      listening: listening.position.x, thinking: thinking.position.x, level: level, time: now, flight: body)
     }
@@ -156,7 +160,7 @@ public struct CompanionMotion {
         flight = nil
         phase = .following
         position = point
-        spring = GuideSpring(position: point, rate: 13)   // follows the pointer with a visible trailing spring, not rigidly
+        spring = GuideSpring(position: point, rate: 26)
     }
 
     private mutating func beginFlight(to target: CGPoint, at now: TimeInterval, phase: Phase) {
