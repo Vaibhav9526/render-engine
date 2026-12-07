@@ -174,16 +174,16 @@ func evalTests() {
     // MARK: prompt, exemplars, profiles
 
     let store = ExemplarStore.load(directory: dir)
-    check("eval exemplars: 7 gold answers for gear train, linkage, siege, optical system, clock, engine, building, none a suite object",
-          store.count == 7 && Set(store.map(\.kind)) == ["gear train", "linkage", "siege", "optical system", "clock", "engine", "building"]
-          && Set(store.map(\.id)).count == 7 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
-    check("eval exemplars: every gold answer parses, builds a stage and has all its labels resolving, within 1500 bytes",
+    check("eval exemplars: 8 gold answers for gear train, linkage, siege, optical system, clock, engine, building, crusher, none a suite object",
+          store.count == 8 && Set(store.map(\.kind)) == ["gear train", "linkage", "siege", "optical system", "clock", "engine", "building", "crusher mill press"]
+          && Set(store.map(\.id)).count == 8 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
+    check("eval exemplars: every gold answer parses, builds a stage and has all its labels resolving, within 2600 bytes",
           store.allSatisfy { e in
               let parsed = EvalMetrics.parse(e.answer)
               let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: parsed.beats, lineDurations: parsed.beats.map { _ in 3 })
               let wanted = parsed.beats.flatMap(\.marks).filter { $0.kind == "label3d" }.count
               let kept = scene.beats.flatMap(\.marks).filter { $0.kind == "label3d" }.count
-              return parsed.jsonLines == parsed.nonEmpty && scene.stage != nil && wanted > 0 && kept == wanted && e.answer.utf8.count <= 1500
+              return parsed.jsonLines == parsed.nonEmpty && scene.stage != nil && wanted > 0 && kept == wanted && e.answer.utf8.count <= 2600
           })
     check("eval exemplars: retrieval by keyword picks the gear exemplar for a gear question and nothing for an unrelated one",
           ExemplarStore.select(question: "How does a gear ratio work?", from: store, limit: 1).first?.id == "gold-winch-gears"

@@ -12,7 +12,7 @@ enum StageTiming {
     static func opacity(at time: Float) -> Float { min(1, max(0, time / fade)) }
 
     static func growth(for index: Int, at time: Float) -> Float {
-        let t = min(1, max(0, (time - Float(index + 1) * advance) / growth))
+        let t = min(1, max(0, (time - Float(StageSchedule.start(index: index))) / growth))
         return t * t * (3 - 2 * t)
     }
 }
@@ -31,6 +31,7 @@ final class StudioStage {
 
     init(scene: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+        StageSchedule.use(parts: scene.parts)
         let hasCut = scene.parts.contains { ($0.shape?.cut ?? 0) > 0 }
         let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)
         // A cutaway opens on one side: with no orbit asked for, sway slowly around that side instead of turning the open half away.

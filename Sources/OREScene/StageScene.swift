@@ -62,6 +62,9 @@ public struct StagePart: Codable, Equatable {
     public var shape: StageShape?
     /// Continuous motions that loop for as long as the stage is shown, starting when the part has grown in.
     public var loops: [StagePartLoop]?
+    /// Build-up beat (see StagePartMotion.step) and the stage second the part starts growing (see StageSchedule).
+    public var step: Int?
+    public var appearAt: Double?
     /// The model's name for the part and its optional sound hint (a cue name or "none"); only the sound score reads them.
     public var name: String?
     public var sfx: String?
@@ -253,5 +256,22 @@ public struct StageEmitter: Codable, Equatable {
 extension StageEmitter {
     /// Stage seconds at which part `index` (0 based) has finished growing in: the same numbers as `StageEntry.partGrown` in the
     /// renderer (a test keeps them equal). Emitters and loops wait for this.
-    public static func grownAt(index: Int) -> Double { Double(index + 1) * 0.12 + 0.65 }
+    public static func grownAt(index: Int) -> Double { StageSchedule.start(index: index) + 0.65 }
+}
+
+/// When each part of the current stage starts growing in. Parts built up beat by beat ("step") have their own start; every other
+/// part keeps the quick staggered pop-in. The scene is authoritative: the renderer sets this when it builds a stage.
+public enum StageSchedule {
+    nonisolated(unsafe) public static var appear: [Double?] = []
+    public static let advance = 0.12
+
+    public static func use(parts: [StagePart]) {
+        appear = parts.contains { $0.appearAt != nil } ? parts.map(\.appearAt) : []
+    }
+
+    /// Stage seconds at which part `index` (0 based) starts growing.
+    public static func start(index: Int) -> Double {
+        if index >= 0, index < appear.count, let at = appear[index] { return at }
+        return Double(index + 1) * advance
+    }
 }

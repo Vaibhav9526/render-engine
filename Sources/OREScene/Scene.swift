@@ -75,6 +75,8 @@ public struct StagePartMotion: Codable, Equatable {
     public var parentName: String?
     public var spin: [Double]?
     public var delay: Double?
+    /// Which beat after the stage's first beat builds this part: 0 (or none) with the stage, 1 in the next beat, and so on.
+    public var step: Int?
     public var bob: Double?
     /// Physical parameters (r, h, size, profile, around, copies, cut ...), read from the same flat JSON object.
     public var shape: StageShape?
@@ -83,7 +85,7 @@ public struct StagePartMotion: Codable, Equatable {
     /// Optional sound hint: a general cue name, or "none" to keep this part silent. Overrides the sound heuristics.
     public var sfx: String?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx, step }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -102,6 +104,7 @@ public struct StagePartMotion: Codable, Equatable {
         if parent == nil, let text = try? c.decodeIfPresent(String.self, forKey: .parent) { parent = Int(text); parentName = Int(text) == nil ? text : nil }
         spin = try? c.decodeIfPresent([Double].self, forKey: .spin)
         delay = try? c.decodeIfPresent(Double.self, forKey: .delay)
+        step = try? c.decodeIfPresent(Int.self, forKey: .step)
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
         loop = try? c.decodeIfPresent([StagePartLoop].self, forKey: .loop)
         sfx = try? c.decodeIfPresent(String.self, forKey: .sfx)

@@ -1,4 +1,5 @@
 import Foundation
+import OREScene
 
 /// Pure timing for how a 3D answer enters: the window card, then the parts, then each part's label.
 /// Part times are the ones the stage already uses (`StageTiming`): the stage fades in over `fade`, part i (0 based) starts to grow
@@ -16,7 +17,7 @@ public enum StageEntry {
     public static func cardScale(progress: Float) -> Double { cardScaleFrom + (1 - cardScaleFrom) * Double(progress) }
 
     /// Stage seconds at which part `index` (0 based) has finished growing.
-    public static func partGrown(index: Int) -> Double { Double(index + 1) * Double(StageTiming.advance) + Double(StageTiming.growth) }
+    public static func partGrown(index: Int) -> Double { StageSchedule.start(index: index) + Double(StageTiming.growth) }
 
     /// When a label for a part (1 based `partID`) may start: its requested time, but never before the part has grown.
     public static func labelStart(requested: Double, stageOrigin: Double, partID: Int?) -> Double {

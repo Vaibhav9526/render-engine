@@ -67,6 +67,7 @@ public enum StageBuilder {
             var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,
                                  mat: mat, color: p.color, pose: p.pose, parent: parent, shape: p.shape)
             part.name = p.name
+            part.step = p.step
             part.sfx = SfxCue.canonical(p.sfx)
             let loops = usableLoops(p)
             let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
@@ -181,7 +182,7 @@ public enum StageBuilder {
 
     /// The sheet: aspect follows the object (a tall object gets a tall sheet), at least 420 x 320 points, at most 70% of
     /// the canvas, centred on the model's requested rectangle (or the right of the screen) and kept on the canvas.
-    public static func sheetRect(parts: [StagePart], requested: CGRect?, canvas: CGSize, heightFraction: CGFloat = 0.5) -> CGRect {
+    public static func sheetRect(parts: [StagePart], requested: CGRect?, canvas: CGSize, heightFraction: CGFloat = 0.5, frameless: Bool = false) -> CGRect {
         let size = extents(of: parts)
         // The size seen from the default view (a few tenths of a radian off the front, tilted 15 degrees): the width is mostly x with a
         // little of the depth, the height is y with a little of the length and depth tilted into view. Measured against the
@@ -198,7 +199,7 @@ public enum StageBuilder {
         height = max(height, minimumSheet.height)
         width = min(width, canvas.width - 2 * margin)
         height = min(height, canvas.height - 2 * margin)
-        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * 0.68, y: canvas.height * 0.46)
+        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? 0.5 : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
         let x = min(max(center.x - width / 2, margin), canvas.width - width - margin)
         let y = min(max(center.y - height / 2, margin), canvas.height - height - margin)
         return CGRect(x: x, y: y, width: width, height: height).integral
@@ -220,7 +221,9 @@ public enum StageBuilder {
                 beats = LabelResolver.repair(beats: beats, identities: identities, stageID: mark.stageID, hasStage: true)
                 if let cap = Self.maxLabels { beats = capLabels(beats, to: cap) }
                 let canvas = CGSize(width: width, height: height)
-                var sheet = sheetRect(parts: parts, requested: mark.rect, canvas: canvas, heightFraction: Self.frameless ? 0.7 : 0.5)
+                // Frameless: the model sits in the middle of the screen, large, wherever the model said it wanted a card.
+                var sheet = sheetRect(parts: parts, requested: Self.frameless ? nil : mark.rect, canvas: canvas,
+                                      heightFraction: Self.frameless ? 0.8 : 0.5, frameless: Self.frameless)
                 beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
                 var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin
@@ -262,6 +265,16 @@ public enum StageBuilder {
                     scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance)
                 }
                 scene.stage?.fitModel = fitModel ? true : nil
+                // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose
+                // beat has not arrived yet stays hidden until it does.
+                if scene.stage?.parts.contains(where: { ($0.step ?? 0) > 0 }) == true {
+                    for i in scene.stage!.parts.indices {
+                        guard let k = scene.stage!.parts[i].step, k > 0 else { continue }
+                        let known = lineDurations.count - index
+                        scene.stage!.parts[i].appearAt = k < known ? lineDurations[index..<(index + k)].reduce(0, +) + 0.1 + 0.05 * Double(i % 4) : 1e6
+                    }
+                }
+                StageSchedule.use(parts: scene.stage?.parts ?? [])
                 let found = emitters(from: mark, keys: keys)
                 scene.stage?.emitters = found.isEmpty ? nil : found
                 scene.stageStart = start

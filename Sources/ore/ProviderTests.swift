@@ -113,20 +113,21 @@ func providerTests() {
           AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
           && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
     // Selection by environment.
-    check("ORE_PROVIDER defaults to codex", AgentProviders.kind([:]) == .codex)
+    check("the default provider is Sarvam (DeepSeek V4.1 Flash)", AgentProviders.kind([:]) == .sarvam)
+    check("ORE_PROVIDER=codex still selects Codex", AgentProviders.kind(["ORE_PROVIDER": "codex"]) == .codex)
     check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)
-    check("ORE_PROVIDER is case-insensitive and unknown values fall back to codex",
-          AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .codex)
+    check("ORE_PROVIDER is case-insensitive and unknown values fall back to the default",
+          AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .sarvam)
     let suite = UserDefaults(suiteName: "ore.provider.test")!
     suite.removePersistentDomain(forName: "ore.provider.test")
     suite.set("gemini", forKey: AgentProviders.defaultsKey)
     check("the Settings choice applies when ORE_PROVIDER is unset", AgentProviders.kind([:], defaults: suite) == .gemini)
     check("ORE_PROVIDER overrides the Settings choice", AgentProviders.kind(["ORE_PROVIDER": "opencode"], defaults: suite) == .opencode)
     suite.set("garbage", forKey: AgentProviders.defaultsKey)
-    check("a bad stored provider falls back to codex", AgentProviders.kind([:], defaults: suite) == .codex)
+    check("a bad stored provider falls back to the default", AgentProviders.kind([:], defaults: suite) == .sarvam)
     suite.removePersistentDomain(forName: "ore.provider.test")
-    check("the factory builds the Codex app-server by default",
-          AgentProviders.make(environment: [:]) is CodexAppServer)
+    check("the factory builds the Sarvam provider by default and Codex on request",
+          AgentProviders.make(environment: [:]) is SarvamProvider && AgentProviders.make(environment: ["ORE_PROVIDER": "codex"]) is CodexAppServer)
     check("the factory builds the opencode provider on request",
           AgentProviders.make(environment: ["ORE_PROVIDER": "opencode"]) is OpenCodeProvider)
     check("opencode model defaults to deepseek-v4.1-flash-free and qualifies bare names",

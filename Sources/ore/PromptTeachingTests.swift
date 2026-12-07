@@ -16,7 +16,7 @@ func promptTeachingTests() {
           && prompt.contains("\"camera\":{\"orbit\":0}") && prompt.contains("NO talk-only beats before the stage") && prompt.contains("6–12 words"))
     check("the default prompt has no assemblies section and keeps the old rules", !prompt.contains("ASSEMBLIES") && prompt.contains("Draw only when a picture")
           && prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("Worked excerpt for a lever"))
-    check("the instructions stay under 14 KB", prompt.utf8.count < 14_000)
+    check("the instructions stay under 16 KB", prompt.utf8.count < 16_000)
 
     let entries = [AssemblyPromptEntry(name: "turbofan", summary: "A jet engine cutaway.", parameters: ["blades", "cutaway"], partNames: ["fanBlades", "combustor"]),
                    AssemblyPromptEntry(name: "gearbox", summary: "Two meshing gears.", parameters: ["ratio"], partNames: ["driver", "driven"])]
