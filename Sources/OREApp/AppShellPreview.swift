@@ -26,6 +26,9 @@ public enum AppShellPreview {
         let model = SettingsModel(cache: CredentialCache(read: { nil }, write: { _ in }, remove: {}),
                                   dictionary: noWords, cursorDefaults: defaults)
         try export(SettingsView(model: model, preview: true), name: "settings", to: directory)
+        let dropdown = NotchDropdownState()
+        dropdown.isOpen = true
+        try export(NotchDropdownView(state: dropdown, model: model, preview: true), name: "notch-dropdown", to: directory)
         model.selectCursorColor(.green)
         try export(SettingsView(model: model, preview: true), name: "settings-cursor-color", to: directory)
         model.selectCursorColor(.auto)

@@ -41,7 +41,10 @@ public enum AppShell {
                                          timestamp: 0, windowNumber: 0, context: nil, characters: "v",
                                          charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) else { return false }
         let editPaste = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste")
-        return editPaste?.keyEquivalent == "v" && field.performKeyEquivalent(with: key) && model.draft == "second-value"
+        // A field that is not being edited must not take Command-V (the first key field used to answer every paste).
+        let ignored = !field.performKeyEquivalent(with: key) && model.draft.isEmpty
+        field.treatAsEditing = true
+        return editPaste?.keyEquivalent == "v" && ignored && field.performKeyEquivalent(with: key) && model.draft == "second-value"
     }
 
     public static func testMotion() -> Bool {
@@ -68,6 +71,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = NotchSurface()
+    private lazy var notchDropdown = NotchDropdown(model: settings)
     private let caption = FloatingSurface()
     private var ink: LiveInk?
     private let companion = CompanionCursor()
@@ -117,6 +121,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         StageBuilder.frameless = true   // the model floats on the screen, no window card
         StageBuilder.maxLabels = 4      // name the parts that matter, not every part
         companion.keepVisible()
+        notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice
