@@ -79,6 +79,35 @@ final class SettingsModel: ObservableObject {
     }
     var geminiTest: (String) async -> String = { await GeminiProvider.testKey($0) }
 
+    @Published var sarvamDraft = ""
+    @Published private(set) var sarvamSaved = false
+    @Published private(set) var sarvamMessage = ""
+
+    func openSarvam() {
+        sarvamDraft = ""
+        sarvamSaved = SarvamKeychain.read() != nil
+        if SarvamKey.clean(ProcessInfo.processInfo.environment[SarvamKey.environmentName]) != nil {
+            sarvamMessage = "Using SARVAM_API_KEY from your environment."
+        } else {
+            sarvamMessage = sarvamSaved ? "Sarvam key saved in the macOS Keychain." : "Paste your Sarvam API key to use the Sarvam provider."
+        }
+    }
+
+    func pasteSarvam() {
+        guard let value = SarvamKey.clean(pasteboard.string(forType: .string)) else { sarvamMessage = "The pasteboard has no text."; return }
+        sarvamDraft = value
+        sarvamMessage = "Key pasted. Choose Save Sarvam key to store it."
+    }
+
+    func saveSarvam() {
+        guard let key = SarvamKey.clean(sarvamDraft) else { return }
+        do { try SarvamKeychain.write(key); openSarvam() } catch { sarvamMessage = error.localizedDescription }
+    }
+
+    func removeSarvam() {
+        do { try SarvamKeychain.remove(); openSarvam() } catch { sarvamMessage = error.localizedDescription }
+    }
+
     func openGemini() {
         geminiDraft = ""
         geminiSaved = GeminiKeychain.read() != nil
@@ -140,6 +169,7 @@ final class SettingsModel: ObservableObject {
         dictionary.reload()
         words = dictionary.list()
         openGemini()
+        openSarvam()
         draft = ""
         let stored = cache.saved
         hasSaved = stored.key != nil
@@ -342,6 +372,21 @@ struct SettingsView: View {
             .labelsHidden().pickerStyle(.segmented)
             .disabled(model.providerOverridden)
             Toggle("Send screenshots to Sarvam", isOn: $model.sendScreenshotsSarvam)
+            HStack(spacing: 10) {
+                let label = model.sarvamSaved ? "Paste a new key to replace the saved key" : "Paste your Sarvam API key"
+                if preview {
+                    Text(label).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    KeyField(text: $model.sarvamDraft, placeholder: label, paste: model.pasteSarvam).frame(height: 26)
+                        .accessibilityLabel("Sarvam API key")
+                }
+                Button("Paste", action: model.pasteSarvam)
+            }
+            HStack(spacing: 8) {
+                Button("Save Sarvam key", action: model.saveSarvam).disabled(SarvamKey.clean(model.sarvamDraft) == nil)
+                Button("Remove", action: model.removeSarvam).disabled(!model.sarvamSaved)
+            }
+            Text(model.sarvamMessage).font(.system(size: 12)).foregroundStyle(.secondary)
             Text(model.providerOverridden
                  ? "ORE_PROVIDER is set in the environment, so it decides. Unset it to use this choice."
                  : "Applies from the next question. Sarvam runs DeepSeek V4.1 Flash with the key in SARVAM_API_KEY or the Keychain (account sarvam). Codex streams and answers fastest. opencode with DeepSeek replies only when the whole answer is ready and takes no screenshots. Gemini needs a key below and sends screenshots only if you allow it.")

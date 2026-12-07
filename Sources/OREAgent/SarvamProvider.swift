@@ -15,6 +15,7 @@ public enum SarvamError: Error, LocalizedError, Equatable {
     case timeout(Int)
     case noText
     case emptyByLength
+    case keychain(Int32)
 
     public var errorDescription: String? {
         switch self {
@@ -27,6 +28,7 @@ public enum SarvamError: Error, LocalizedError, Equatable {
         case .timeout(let s): return "Sarvam produced no answer within \(s) s."
         case .noText: return "Sarvam returned no text."
         case .emptyByLength: return "Sarvam spent the whole token budget thinking. Lower the reasoning effort."
+        case .keychain(let code): return "The Keychain operation failed (\(code))."
         }
     }
 
@@ -68,6 +70,27 @@ public enum SarvamKeychain {
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
         return SarvamKey.clean(String(data: data, encoding: .utf8))
+    }
+
+    private static let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.ore.render-engine",
+                                              kSecAttrAccount as String: "sarvam"]
+
+    public static func write(_ key: String) throws {
+        let attributes: [String: Any] = [kSecValueData as String: Data(key.utf8)]
+        let update = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
+        if update == errSecItemNotFound {
+            var new = item
+            new.merge(attributes) { _, current in current }
+            let added = SecItemAdd(new as CFDictionary, nil)
+            guard added == errSecSuccess else { throw SarvamError.keychain(added) }
+        } else if update != errSecSuccess {
+            throw SarvamError.keychain(update)
+        }
+    }
+
+    public static func remove() throws {
+        let status = SecItemDelete(item as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw SarvamError.keychain(status) }
     }
 }
 
