@@ -186,7 +186,7 @@ func agentTests() {
           && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
     check("prompt narrates one part per beat in a warm tone, uses 3D selectively, and grounds screen targets",
           prompt.contains("describes the part being shown in that beat")
-          && prompt.contains("cheerful, warm, playful, light") && prompt.contains("only when asked for 3D or")
+          && prompt.contains("cheerful, warm, playful, light") && prompt.contains("MEDIUM POLICY")
           && prompt.contains("point to or ring the real thing") && prompt.contains("cropped image"))
     check("spatial context and its attachment label accompany the original question",
           AgentPrompt.user(question: "What does that do?", displays: [display], spatialContext: "Circle around Save")
@@ -532,8 +532,10 @@ func memoryTests() {
 
 func modePromptTests() {
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
-    check("the prompt asks for a visual by default and names the three modes", prompt.contains("Draw only when a picture") && prompt.contains("TALK:") && prompt.contains("POINT:") && prompt.contains("SHOW:"))
-    check("the prompt forbids sketching over the bare screen and asks for window cards", prompt.contains("Never sketch over the bare screen") && prompt.contains("\"style\":\"window\""))
+    check("the prompt's medium policy names talk, point, 3D, sketch, info card and dissect mode", prompt.contains("Draw only when a picture") && prompt.contains("TALK:") && prompt.contains("POINT:")
+          && prompt.contains("3D RENDER:") && prompt.contains("PAPER SKETCH") && prompt.contains("INFO CARD:") && prompt.contains("DISSECT MODE:"))
+    // Superseded by the measured product (docs/clicky-standard.md): 3D models and sketches float frameless; only info cards are cards.
+    check("the prompt keeps cards for info only and forbids a backing behind a model", prompt.contains("never put a card, frame or page behind a 3D model") && prompt.contains("\"style\":\"info\""))
     check("talk answers keep marks empty", prompt.contains("keep \"marks\" empty"))
     check("pointing is followed by a highlight at the same coordinates", prompt.contains("ONE mark") && prompt.contains("the screenshot is exactly the canvas size")
           && prompt.contains("\"do\":\"ring\"") && prompt.contains("\"do\":\"marquee\"") && prompt.contains("\"do\":\"tag\""))
@@ -693,6 +695,7 @@ case "selftest":
     MainActor.assumeIsolated { codexTierTests() }
     MainActor.assumeIsolated { geminiLiveTests() }
     MainActor.assumeIsolated { evalTests() }
+    MainActor.assumeIsolated { policyTests() }
     notchTests()
     print(failures == 0 ? "all passed" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)

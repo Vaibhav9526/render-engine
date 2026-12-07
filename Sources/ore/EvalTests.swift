@@ -174,16 +174,20 @@ func evalTests() {
     // MARK: prompt, exemplars, profiles
 
     let store = ExemplarStore.load(directory: dir)
-    check("eval exemplars: 8 gold answers for gear train, linkage, siege, optical system, clock, engine, building, crusher, none a suite object",
-          store.count == 8 && Set(store.map(\.kind)) == ["gear train", "linkage", "siege", "optical system", "clock", "engine", "building", "crusher mill press"]
-          && Set(store.map(\.id)).count == 8 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
-    check("eval exemplars: every gold answer parses, builds a stage and has all its labels resolving, within 2600 bytes",
+    let stageless: Set<String> = ["screen pointing", "software ml pipeline diagram"]
+    check("eval exemplars: 13 gold answers (8 objects plus 5 Clicky-standard media), unique ids, none a suite object",
+          store.count == 13 && Set(store.map(\.kind)).isSuperset(of: Set(["gear train", "linkage", "siege", "optical system", "clock", "engine", "building", "crusher mill press",
+                                                                   "circuit board wiring", "cell organism", "dissect cutaway"]).union(stageless))
+          && Set(store.map(\.id)).count == 13 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
+    // Raised from 2600 to 3000 bytes: a circuit answer in the measured style carries four build steps, wires and a wiring-key card.
+    check("eval exemplars: every gold answer parses; 3D ones build a stage with all labels resolving, 2D and pointing ones build none; all within 3000 bytes",
           store.allSatisfy { e in
               let parsed = EvalMetrics.parse(e.answer)
               let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: parsed.beats, lineDurations: parsed.beats.map { _ in 3 })
               let wanted = parsed.beats.flatMap(\.marks).filter { $0.kind == "label3d" }.count
               let kept = scene.beats.flatMap(\.marks).filter { $0.kind == "label3d" }.count
-              return parsed.jsonLines == parsed.nonEmpty && scene.stage != nil && wanted > 0 && kept == wanted && e.answer.utf8.count <= 2600
+              let shape = stageless.contains(e.kind) ? (scene.stage == nil && wanted == 0) : (scene.stage != nil && wanted > 0 && kept == wanted)
+              return parsed.jsonLines == parsed.nonEmpty && shape && e.answer.utf8.count <= 3000
           })
     check("eval exemplars: retrieval by keyword picks the gear exemplar for a gear question and nothing for an unrelated one",
           ExemplarStore.select(question: "How does a gear ratio work?", from: store, limit: 1).first?.id == "gold-winch-gears"
@@ -194,13 +198,13 @@ func evalTests() {
     let canvas = CGSize(width: 1440, height: 900)
     let base = AgentPrompt.instructionsWithCatalog(canvas: canvas)
     let tuned = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear linkage siege lens clock engine building", exemplars: store)
-    check("eval prompt: a tuned prompt starts with the unchanged base, carries at most 3 exemplars and stays under 30000 bytes",
-          tuned.hasPrefix(base) && tuned.utf8.count <= 30_000 && tuned.components(separatedBy: "\nQuestion: ").count - 1 <= 3 && tuned.contains("GOLD ANSWERS"))
-    let heavy = ProviderProfile(provider: "x", notes: (0..<30).map { "Note number \($0) is long enough to take up room in the prompt, said plainly." },
+    check("eval prompt: a tuned prompt starts with the unchanged base, carries at most 3 exemplars and stays under 32000 bytes",
+          tuned.hasPrefix(base) && tuned.utf8.count <= 32_000 && tuned.components(separatedBy: "\nQuestion: ").count - 1 <= 3 && tuned.contains("GOLD ANSWERS"))
+    let heavy = ProviderProfile(provider: "x", notes: (0..<60).map { "Note number \($0) is long enough to take up room in the prompt, said plainly." },
                                 exemplarCount: 3, learned: (0..<6).map { LearnedRule(tag: "t\($0)", rule: String(repeating: "Rule text. ", count: 20), evidence: $0) })
     let capped = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: heavy, question: "gear linkage siege lens", exemplars: store)
-    check("eval prompt cap: with too many notes, lessons and exemplars the prompt is cut to 30000 bytes, exemplars first, base never",
-          capped.utf8.count <= 30_000 && capped.hasPrefix(base) && !capped.contains("GOLD ANSWERS"))
+    check("eval prompt cap: with too many notes, lessons and exemplars the prompt is cut to 32000 bytes, exemplars first, base never",
+          capped.utf8.count <= 32_000 && capped.hasPrefix(base) && !capped.contains("GOLD ANSWERS"))
     let tiny = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear ratio", exemplars: store, cap: base.utf8.count + 50)
     check("eval prompt cap: a cap just above the base keeps the base and drops everything else", tuned.utf8.count > tiny.utf8.count && tiny == base)
     check("eval prompt: with no profile the prompt is byte-for-byte the old one",

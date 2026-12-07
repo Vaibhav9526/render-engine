@@ -33,6 +33,23 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Opinions get speech only.
+    check("opinion and advice questions are talk-only; explain and draw questions are not",
+          MediumGuard.isTalkOnly("Do you think I should learn Rust?") && MediumGuard.isTalkOnly("what's your opinion on tabs")
+          && !MediumGuard.isTalkOnly("how does a crankshaft work") && !MediumGuard.isTalkOnly("draw a rubics cube"))
+    let drawn = beat(#"{"say":"Sure.","marks":[{"do":"circle","at":[100,100],"r":20},{"do":"suggest","text":"Tell me more"}]}"#)
+    if case .beatDone(_, let kept)? = MediumGuard.filter(.beatDone(beatID: 0, beat: drawn)) {
+        check("the guard removes drawing marks and keeps the suggestions", kept.marks.allSatisfy { $0.kind == "suggest" } && !kept.marks.isEmpty)
+    } else { check("the guard removes drawing marks and keeps the suggestions", false) }
+    // Closed casings become glass so inner parts show.
+    func casingParts(_ json: String) -> [StagePart] {
+        let b = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":\#(json)}]}"#)
+        return StageBuilder.inkScene(width: 1440, height: 900, beats: [b], lineDurations: [3]).stage?.parts ?? []
+    }
+    let enclosed = casingParts(#"[{"kind":"box","name":"shell","size":[2,0.4,1],"mat":"steel"},{"kind":"box","name":"core","pos":[0,0,0],"size":[1,0.1,0.5],"mat":"black"}]"#)
+    check("a box that encloses another part becomes glass; the inner part stays solid", enclosed[0].opacity == 0.3 && enclosed[1].opacity == nil)
+    let separate = casingParts(#"[{"kind":"box","name":"base","size":[2,0.4,1],"mat":"steel"},{"kind":"box","name":"top","pos":[0,1,0],"size":[1,0.1,0.5],"mat":"black"}]"#)
+    check("a box with nothing inside stays solid", separate[0].opacity == nil)
     // Generic motion: working part names turn or slide without a table.
     MotionInference.enabled = true
     defer { MotionInference.enabled = false }
@@ -58,6 +75,17 @@ func providerTests() {
     let namedStage = named.marks.first { $0.kind == "stage3d" }
     check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
     check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
+    // Keys live in a private file, not the Keychain.
+    let keyFile = FileManager.default.temporaryDirectory.appendingPathComponent("ore-keys-test-\(UUID().uuidString)/keys.json")
+    defer { try? FileManager.default.removeItem(at: keyFile.deletingLastPathComponent()) }
+    try? LocalKeys.write("sarvam", "test-key-1", file: keyFile)
+    try? LocalKeys.write("gemini", "test-key-2", file: keyFile)
+    let mode = ((try? FileManager.default.attributesOfItem(atPath: keyFile.path))?[.posixPermissions] as? NSNumber)?.intValue
+    check("the key file is private (0600) and keeps each key under its account",
+          mode == 0o600 && LocalKeys.read("sarvam", file: keyFile) == "test-key-1" && LocalKeys.read("gemini", file: keyFile) == "test-key-2"
+          && LocalKeys.read("nope", file: keyFile) == nil)
+    try? LocalKeys.remove("sarvam", file: keyFile)
+    check("removing one key leaves the others", LocalKeys.read("sarvam", file: keyFile) == nil && LocalKeys.read("gemini", file: keyFile) == "test-key-2")
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
@@ -111,7 +139,7 @@ func providerTests() {
           (AssemblyCatalog.parts(name: "rubiks_cube", params: [:])?.count ?? 0) == 19)
     check("the prompt carries the draw-exactly and needed-pictures rules",
           AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
-          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
+          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("MEDIUM POLICY"))
     // Selection by environment.
     check("the default provider is Sarvam (DeepSeek V4.1 Flash)", AgentProviders.kind([:]) == .sarvam)
     check("ORE_PROVIDER=codex still selects Codex", AgentProviders.kind(["ORE_PROVIDER": "codex"]) == .codex)

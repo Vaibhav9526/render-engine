@@ -131,3 +131,57 @@ What this says, and what it does not:
 - The crossbow is hard for Codex (50 in both profile runs, a timeout in the baseline).
 - Gemini could not be tuned further: the free tier allows 20 requests per model per day and the quota was used up.
 - Visual realism is not part of these numbers.
+
+## Medium choice (`ore eval --policy`), 2026-12-08
+
+A second, cheaper eval for the question the object suite does not ask: **which medium** an answer uses. The standard is the real
+product, measured in `docs/clicky-standard.md`.
+
+- **Held-out list** `Samples/eval/policy.json`: 32 questions, each with the screen it is asked on (dark or light), the expected
+  medium (`talk`, `point`, `sketch`, `render3d`, `infocard`), media allowed next to it (`also`), a `subject` and, for 6 of them,
+  `"dissect": true`. Traps included: greetings, thanks, an opinion that compares two things, advice that is a list, on-screen
+  how-to questions (with the visible elements and their positions given as spatial context, since the eval sends no screenshot),
+  abstract ideas that mention servers or models, organisms, a spec question, a pinout. A selftest fails if any `subject` appears as
+  a whole word in a gold exemplar.
+- **Reading an answer** (raw text only, no renderer): stage3d with parts or an assembly = `render3d`; `[POINT:..]`, ring, marquee,
+  capsule, underline, tag, point = `point`; a card with `"style":"info"` (and the text lines inside it) = `infocard`; other 2D marks
+  = `sketch`; a dashed arrow is `point` only when nothing else is drawn; nothing but suggest marks = `talk`. A line with up to four
+  stray closing brackets counts as valid, because the live streaming parser closes the beat at its own `]}`.
+- **Score per answer** (0 to 100): `70 * medium + 30 * discipline`, or for dissect questions `50 * medium + 20 * discipline + 30 *
+  dissect`.
+  - medium: 1 when the expected medium is present and nothing outside `expect + also`; 0.5 with extra media; 0.25 when only an
+    allowed side medium appears; 0 otherwise. For `talk`, any drawing is 0.
+  - discipline: 1 minus 0.25 per failure among invalid JSON line, more than 4 labels, a label on a missing part, a card around the
+    3D model, an empty box (a rect with no text inside it), an empty stage3d, and a wrong backing (the backing the live app would
+    put behind the model on that screen, against the measured rule: none on dark, light card on light).
+  - dissect: share of 7 checks: a stage, a cutaway (`cut`), at least 3 distinct `step` values, one beat per step (beats from the
+    stage on = steps + 1 to steps + 3), at most 4 labels, no label before its part's step, something moves (loop, pose, emitter).
+- **Punish and boost**: each failure class has a one-line rule (`PolicyEval.rules`). `--learn` ranks them by the number of answers
+  that showed them and writes them into the provider profile as `policy:` learned rules (replacing older `policy:` rules, keeping
+  the object-suite rules, at most 6). `--rescore` re-scores saved answers without calling the model.
+
+```
+bash: ore ev''al --policy --providers sarvam --out policy-out [--ids a,b] [--runs N] [--learn] [--rescore] [--no-profile]
+```
+
+### Results against Sarvam DeepSeek V4.1 Flash (deepseekv4.1-flash-1017, reasoning off), one run per question
+
+| run | prompt | n | calls | score | medium exact | discipline | dissect |
+|---|---|---|---|---|---|---|---|
+| baseline | old prompt (cards, no medium policy) + old sarvam profile | 32 | 32 | 85.6 | 27/32 | 0.93 | 0.67 |
+| spot check | new prompt + profile, the 8 weakest questions | 8 | 8 | 97.4 | 8/8 | 0.94 | 0.86 |
+| final | new prompt + profile + 6 rules learned from the baseline | 32 | 32 | 90.3 | 27/32 | 0.97 | 0.90 |
+| patch | prompt fixes for the final run's 7 failures, those 7 only | 7 | 7 | 88.9 | 6/7 | 0.96 | - |
+
+Total 79 model calls. All scores above are from the same scorer (`--rescore` after the last scorer change).
+
+By expected medium, baseline -> final: talk 100 -> 76.7 (2 of 6 drew), point 100 -> 88.3 (2 added a stray text), sketch 87.1 ->
+95.0, render3d 75.4 -> 100, dissect 84.2 -> 97.1, info card 30 -> 73.8. The patch fixed the two talk and two point regressions,
+the empty stage before a sketch and the pinout, and broke the DNS question (it built 3D servers this time, a sketch last time).
+
+**How to read this.** Single runs are noisy: the DNS question flipped between sketch and 3D across runs, and the greeting and fact
+questions were right every time. The clear, repeated gains are 3D for physical things (organism, wiring) and dissect structure
+(cutaway, steps, motion); the info card did not exist before. The exact-medium count did not move between baseline and final
+(27/32), because the new policy traded two talk and two point failures for fixed physical, info-card and comparison questions; the
+patch run suggests the trade is fixable, but it was 7 questions, one run each, and the other 25 were not re-run with the patched
+prompt. Pointing was given the screen as text; with real screenshots Sarvam needs "Send screenshots" on.

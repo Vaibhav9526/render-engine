@@ -34,9 +34,37 @@ public enum StageBuilder {
         return (full.parts, full.keys)
     }
 
+    /// "cut" opens revolved shells only; on a box it did nothing, so a dissect answer's box casing (microwave, padlock) stayed shut and
+    /// hid every part inside. An unrotated box with "cut" becomes an open box: back, sides, top and bottom walls, no front (+z, the
+    /// side the cutaway camera faces). The back wall keeps the name, so labels and parents still find it.
+    static func openCutBoxes(_ parts: [StagePartMotion]) -> [StagePartMotion] {
+        parts.flatMap { part -> [StagePartMotion] in
+            guard part.kind.lowercased() == "box", (part.shape?.cut ?? 0) > 0, let size = part.shape?.size, size.count == 3,
+                  size.allSatisfy({ $0 > 0 && $0.isFinite }), (part.rot ?? []).allSatisfy({ $0 == 0 }), part.shape?.around == nil else { return [part] }
+            let (w, h, d) = (size[0], size[1], size[2])
+            let t = max(min(w, h, d) * 0.05, 0.01)
+            let c = part.pos ?? [0, 0, 0]
+            guard c.count == 3 else { return [part] }
+            func wall(_ suffix: String, _ offset: [Double], _ dims: [Float]) -> StagePartMotion {
+                var p = part
+                p.name = suffix.isEmpty ? part.name : (part.name ?? "box") + suffix
+                p.pos = [c[0] + offset[0], c[1] + offset[1], c[2] + offset[2]]
+                p.shape?.size = dims
+                p.shape?.cut = nil
+                p.shape?.cutAt = nil
+                if !suffix.isEmpty { p.loop = nil; p.pose = nil; p.sfx = "none" }
+                return p
+            }
+            let (hw, hh, hd, ht) = (Double(w) / 2, Double(h) / 2, Double(d) / 2, Double(t) / 2)
+            return [wall("", [0, 0, -hd + ht], [w, h, t]),
+                    wall("Left", [-hw + ht, 0, 0], [t, h, d]), wall("Right", [hw - ht, 0, 0], [t, h, d]),
+                    wall("Top", [0, hh - ht, 0], [w, t, d]), wall("Bottom", [0, -hh + ht, 0], [w, t, d])]
+        }
+    }
+
     /// `resolved`, plus how the model named each part (its own spelling and number) for label matching.
     public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
-        var own = Array((mark.parts ?? []).prefix(40))
+        var own = openCutBoxes(Array((mark.parts ?? []).prefix(40)))
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
         // more likely to be integers, so a small, fractional set of angles is read as radians. Assembly parts are always degrees.
         let angles = own.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
@@ -166,11 +194,22 @@ public enum StageBuilder {
     /// Frameless: a drawing goes straight onto the screen, with no white page behind it. The card's title stays as plain text where the
     /// card's top-left corner was.
     static func stripCards(_ beats: [Beat]) -> [Beat] {
-        beats.map { beat in
+        var infoCount = 0
+        return beats.map { beat in
             var beat = beat
             var marks: [Mark] = []
             for mark in beat.marks {
                 guard mark.kind == "card" else { marks.append(mark); continue }
+                // A light info card (specs, a wiring key, a short list) is kept: the product shows these as light window cards
+                // even on a dark screen. It never hosts the model (see `isInfoCard`).
+                if mark.style?.lowercased() == "info" {
+                    var info = mark
+                    info.style = "window"
+                    info.cardID = "info-\(infoCount)"
+                    infoCount += 1
+                    marks.append(info)
+                    continue
+                }
                 if let title = mark.text, !title.isEmpty, let rect = mark.rect {
                     var text = mark
                     text.kind = "text"
@@ -184,6 +223,9 @@ public enum StageBuilder {
             return beat
         }
     }
+
+    /// An info card kept by `stripCards`: never the model's host, never removed with it.
+    static func isInfoCard(_ mark: Mark) -> Bool { mark.kind == "card" && (mark.cardID ?? "").hasPrefix("info-") }
 
     /// Keeps the first `limit` label3d marks of the answer and drops the rest.
     static func capLabels(_ beats: [Beat], to limit: Int) -> [Beat] {
@@ -213,8 +255,10 @@ public enum StageBuilder {
         let wide = Double(0.92 * size.x + 0.4 * size.z) * labelRoom
         let tall = Double(0.97 * size.y + 0.15 * (size.x + size.z))
         let aspect = min(max(wide / max(tall, 0.001), 0.55), 2.0)
-        let limit = frameless ? 0.8 : maximumFraction   // frameless: there is no card to leave room for, the model may use the screen
-        let maxW = canvas.width * limit, maxH = canvas.height * limit
+        // Frameless: no card to leave room for, but the product's models stay about a quarter to a third of the screen wide (measured
+        // 20 to 35 percent in docs/clicky-standard.md), and on a light screen this sheet is the light card (measured about 53 percent
+        // of the width): 60 percent of the width and two thirds of the height keep a wide model, with its label room, inside that.
+        let maxW = canvas.width * (frameless ? 0.6 : maximumFraction), maxH = canvas.height * (frameless ? 0.66 : maximumFraction)
         var height = min(max(canvas.height * heightFraction, minimumSheet.height), maxH)
         var width = height * CGFloat(aspect)
         if width > maxW { width = maxW; height = width / CGFloat(aspect) }
@@ -238,7 +282,8 @@ public enum StageBuilder {
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                let (parts, keys, identities) = resolvedFull(from: mark)
+                let (rawParts, keys, identities) = resolvedFull(from: mark)
+                let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show
                 guard !parts.isEmpty else { break }
                 // Point every label at the renderer's part number (1...N in part order), whichever way the model named it. A label
                 // whose part is not in the stage is dropped (with a logged reason), never drawn pointing at nothing.
@@ -255,7 +300,7 @@ public enum StageBuilder {
                 let header: CGFloat = 30, pad: CGFloat = 8
                 for b in beats.indices {
                     guard let ci = beats[b].marks.firstIndex(where: { m in
-                        m.kind == "card" && (mark.cardID.map { m.cardID == $0 } ??
+                        m.kind == "card" && !isInfoCard(m) && (mark.cardID.map { m.cardID == $0 } ??
                             (m.rect.map { $0.intersects(mark.rect ?? sheet) || $0.intersects(sheet) } ?? false))
                     }) else { continue }
                     if Self.frameless { beats[b].marks.remove(at: ci); continue }   // no card around a frameless model

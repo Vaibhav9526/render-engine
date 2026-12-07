@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import OREScene
 
 /// Where the Gemini key lives. Same order as the ElevenLabs key: the environment variable first, then the macOS Keychain
 /// (saved from Settings). The key is only ever sent in the `x-goog-api-key` header and is never logged.
@@ -23,39 +23,11 @@ public enum GeminiKey {
     }
 }
 
-/// Keychain item service dev.ore.render-engine, account gemini (the ElevenLabs key uses the same service).
+/// The Gemini key in ORE's private key file (~/.config/ore/keys.json, account gemini), not the macOS Keychain.
 public enum GeminiKeychain {
-    private static let item: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.ore.render-engine",
-        kSecAttrAccount as String: "gemini",
-    ]
-
-    public static func read() -> String? {
-        var query = item
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        query[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return GeminiKey.clean(String(data: data, encoding: .utf8))
-    }
-
-    public static func write(_ key: String) throws {
-        let attributes: [String: Any] = [kSecValueData as String: Data(key.utf8)]
-        let update = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
-        if update == errSecItemNotFound {
-            var new = item
-            new.merge(attributes) { _, current in current }
-            let added = SecItemAdd(new as CFDictionary, nil)
-            guard added == errSecSuccess else { throw GeminiError.keychain(added) }
-        } else if update != errSecSuccess {
-            throw GeminiError.keychain(update)
-        }
-    }
-
-    public static func remove() throws {
-        let status = SecItemDelete(item as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw GeminiError.keychain(status) }
-    }
+    public static func read() -> String? { LocalKeys.read("gemini") }
+    public static func write(_ key: String) throws { try LocalKeys.write("gemini", key) }
+    public static func remove() throws { try LocalKeys.remove("gemini") }
 }
 
 /// The Settings toggle 'Send screenshots to Gemini'. Default OFF: the app cannot tell whether a key is on the free tier,

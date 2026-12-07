@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import OREScene
 
 /// Sarvam Token Factory: open-weight models behind an OpenAI-compatible `POST /v2/chat/completions`. ORE uses DeepSeek V4.1 Flash,
 /// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
@@ -19,7 +19,7 @@ public enum SarvamError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .missingKey: return "No Sarvam key: set SARVAM_API_KEY or store it in the Keychain (account sarvam)."
+        case .missingKey: return "No Sarvam key: set SARVAM_API_KEY or paste it in Settings."
         case .badKey: return "Sarvam rejected the API key (bad, expired or missing)."
         case .rateLimited(let d): return "Sarvam rate limit reached (429). Try again shortly. \(d)"
         case .badRequest(let d): return "Sarvam rejected the request (400). \(d)"
@@ -61,37 +61,12 @@ public enum SarvamKey {
     }
 }
 
-/// Keychain item service dev.ore.render-engine, account sarvam.
+/// The Sarvam key in ORE's private key file (~/.config/ore/keys.json, account sarvam). Not the macOS Keychain: that asked for the login
+/// password on every rebuilt binary. The name stays for the callers.
 public enum SarvamKeychain {
-    public static func read() -> String? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.ore.render-engine",
-                                    kSecAttrAccount as String: "sarvam", kSecMatchLimit as String: kSecMatchLimitOne,
-                                    kSecReturnData as String: true]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return SarvamKey.clean(String(data: data, encoding: .utf8))
-    }
-
-    private static let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.ore.render-engine",
-                                              kSecAttrAccount as String: "sarvam"]
-
-    public static func write(_ key: String) throws {
-        let attributes: [String: Any] = [kSecValueData as String: Data(key.utf8)]
-        let update = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
-        if update == errSecItemNotFound {
-            var new = item
-            new.merge(attributes) { _, current in current }
-            let added = SecItemAdd(new as CFDictionary, nil)
-            guard added == errSecSuccess else { throw SarvamError.keychain(added) }
-        } else if update != errSecSuccess {
-            throw SarvamError.keychain(update)
-        }
-    }
-
-    public static func remove() throws {
-        let status = SecItemDelete(item as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw SarvamError.keychain(status) }
-    }
+    public static func read() -> String? { LocalKeys.read("sarvam") }
+    public static func write(_ key: String) throws { try LocalKeys.write("sarvam", key) }
+    public static func remove() throws { try LocalKeys.remove("sarvam") }
 }
 
 /// 'Send screenshots to Sarvam': default OFF, like Gemini. A screenshot can show anything on the desktop; the person turns this on.
