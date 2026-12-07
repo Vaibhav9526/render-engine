@@ -111,7 +111,7 @@ func providerTests() {
           (AssemblyCatalog.parts(name: "rubiks_cube", params: [:])?.count ?? 0) == 19)
     check("the prompt carries the draw-exactly and needed-pictures rules",
           AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
-          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("NEEDED PICTURES"))
+          && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("MEDIUM POLICY"))
     // Selection by environment.
     check("the default provider is Sarvam (DeepSeek V4.1 Flash)", AgentProviders.kind([:]) == .sarvam)
     check("ORE_PROVIDER=codex still selects Codex", AgentProviders.kind(["ORE_PROVIDER": "codex"]) == .codex)
