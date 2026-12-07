@@ -2,7 +2,8 @@ import Foundation
 import Security
 
 /// Sarvam Token Factory: open-weight models behind an OpenAI-compatible `POST /v2/chat/completions`. ORE uses DeepSeek V4.1 Flash,
-/// in its high-throughput "interactive" deployment (more than 200 output tokens a second, about 2.5 times the base model).
+/// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
+/// deployment (`deepseekv4.1-flash-1017-interactive`, over 200 tokens a second, ₹25 / ₹105) is one ORE_SARVAM_MODEL away.
 /// https://docs.sarvam.ai/api/token-factory/models
 public enum SarvamError: Error, LocalizedError, Equatable {
     case missingKey
@@ -86,8 +87,8 @@ public enum SarvamPrivacy {
 
 public struct SarvamConfig {
     public static let defaultBaseURL = "https://api.sarvam.ai/v2"
-    /// The high-throughput deployment of DeepSeek V4.1 Flash. `deepseekv4.1-flash-1017` is the slower, cheaper base model.
-    public static let defaultModel = "deepseekv4.1-flash-1017-interactive"
+    /// The cheap base deployment of DeepSeek V4.1 Flash. `deepseekv4.1-flash-1017-interactive` is faster and costs more.
+    public static let defaultModel = "deepseekv4.1-flash-1017"
     public var model = defaultModel
     public var baseURL = defaultBaseURL
     public var sendScreenshots = false
@@ -105,13 +106,13 @@ public struct SarvamConfig {
         return config
     }
 
-    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Thinking tokens are billed and slow the first word,
-    /// so ORE's default asks for little of it.
+    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Thinking tokens are billed as output and slow the first
+    /// word, so the cheap default turns thinking off and only a high effort asks for it.
     public static func reasoningEffort(_ effort: String?) -> String {
         switch (effort ?? "").lowercased() {
-        case "xhigh", "high": return "high"
-        case "low", "minimal", "none": return "none"
-        default: return "low"
+        case "xhigh": return "high"
+        case "high": return "low"
+        default: return "none"
         }
     }
 }

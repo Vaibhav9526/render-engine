@@ -61,18 +61,18 @@ func providerTests() {
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
-    check("Sarvam defaults to the interactive DeepSeek V4.1 Flash on the /v2 API, screenshots off",
-          SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).model == "deepseekv4.1-flash-1017-interactive"
+    check("Sarvam defaults to the cheap base DeepSeek V4.1 Flash on the /v2 API, screenshots off",
+          SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).model == "deepseekv4.1-flash-1017"
           && SarvamConfig.defaultBaseURL == "https://api.sarvam.ai/v2"
           && SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).sendScreenshots == false
-          && SarvamConfig.fromEnvironment(["ORE_SARVAM_MODEL": "deepseekv4.1-flash-1017", "ORE_SARVAM_SEND_IMAGES": "1"]).model == "deepseekv4.1-flash-1017")
-    check("ORE effort maps to Sarvam reasoning_effort", SarvamConfig.reasoningEffort("xhigh") == "high" && SarvamConfig.reasoningEffort("low") == "none"
-          && SarvamConfig.reasoningEffort(nil) == "low" && SarvamConfig.reasoningEffort("medium") == "low")
+          && SarvamConfig.fromEnvironment(["ORE_SARVAM_MODEL": "deepseekv4.1-flash-1017-interactive", "ORE_SARVAM_SEND_IMAGES": "1"]).model == "deepseekv4.1-flash-1017-interactive")
+    check("ORE effort maps to Sarvam reasoning_effort", SarvamConfig.reasoningEffort("xhigh") == "high" && SarvamConfig.reasoningEffort("high") == "low"
+          && SarvamConfig.reasoningEffort(nil) == "none" && SarvamConfig.reasoningEffort("medium") == "none")
     let sarvamRequest = try? SarvamRequest.stream(config: SarvamConfig(), key: "k", instructions: "sys", prompt: "hi", images: [], effort: "medium")
     let sarvamBody = (sarvamRequest?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     check("the Sarvam request is a streaming chat completion with the key header and a string user message",
           sarvamRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/chat/completions" && sarvamRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
-          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == "low"
+          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == "none"
           && ((sarvamBody?["messages"] as? [[String: Any]])?.last?["content"] as? String) == "hi")
     var sse = SarvamSSEParser()
     check("the Sarvam stream parser yields content, ignores reasoning, reports finish and done",
