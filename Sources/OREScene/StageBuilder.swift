@@ -53,7 +53,7 @@ public enum StageBuilder {
             let p = entry.part
             var rot = vector(p.rot)
             if radians, entry.own, let r = rot { rot = r * (180 / .pi) }
-            let parent = p.parent.flatMap { keys.firstIndex(of: String($0)) }.map { $0 + 1 }
+            let parent = (p.parent.flatMap { keys.firstIndex(of: String($0)) } ?? p.parentName.flatMap { keys.firstIndex(of: $0.lowercased()) }).map { $0 + 1 }
             // A glowing ring is a torus that glows unless the model chose another material.
             let mat = p.mat ?? (p.kind.lowercased() == "glowring" ? "glow" : nil)
             var part = StagePart(kind: p.kind, pos: vector(p.pos), scale: vector(p.scale), rot: rot,

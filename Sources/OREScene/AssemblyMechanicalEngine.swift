@@ -4,14 +4,19 @@ extension AssemblyCatalog {
     static let pistonEngineInfo = AssemblyInfo(
         name: "piston_engine",
         summary: "A single-cylinder four-stroke petrol engine cut open: the piston with rings moves in a finned cylinder, a connecting rod turns the counterweighted crankshaft, and two cam-driven valves with springs and a spark plug sit in the head.",
-        parameters: ["crank_angle (55): crankshaft angle in degrees from top dead centre, 0 to 360, which sets where the piston is"],
+        parameters: ["animate (1): 1 runs the engine (crank turns, piston slides, rod swings, cams turn); 0 holds the crank_angle pose",
+                     "period (3): seconds per crankshaft turn when animated",
+                     "crank_angle (55): crankshaft angle in degrees from top dead centre, 0 to 360, only used when animate is 0"],
         partNames: ["cylinder", "piston", "piston_rings", "rod", "crankshaft", "counterweight", "flywheel", "valve", "valve_spring", "spark_plug", "camshaft", "head", "crankcase", "intake", "exhaust"])
 
     /// Crankshaft along z at the origin, cylinder straight up, cut open toward the viewer (+z). About 3.9 high and 2.6 wide.
     static func buildPistonEngine(_ params: [String: Double]) -> [StagePartMotion] {
         var b = AssemblyBuilder(params)
         b.shift = [0, -1.2, 0]
-        let theta = b.number("crank_angle", 55, 0...360) * .pi / 180
+        let animate = b.number("animate", 1, 0...1) >= 0.5
+        let period = b.number("period", 3, 0.5...20)
+        // Animated engines are built with the crank at 90 degrees (pin level with the axis) so the motion is a zero-mean sinusoid.
+        let theta = (animate ? 90 : b.number("crank_angle", 55, 0...360)) * .pi / 180
         let crankR = 0.25, rodLength = 1.0
         // Crank pin position (x right, y up) and the piston pin straight above the axis, joined by the rod.
         let pin = (x: crankR * sin(theta), y: crankR * cos(theta))
@@ -44,8 +49,9 @@ extension AssemblyCatalog {
             $0.around = StageAround(n: 5, axis: [0, 0, 1], offset: [0.32, 0, 0], twist: nil)
         }
         // Connecting rod: big end on the crank pin, small end on the piston pin.
+        // Animated: the rod is built plumb under the piston pin and swings (the swing loop supplies all of its tilt).
         b.add("frustum", "rod", "steel") {
-            $0.from = [Float(pin.x), Float(pin.y), 0]; $0.to = [0, Float(pistonPinY), 0]
+            $0.from = animate ? [0, Float(pistonPinY - rodLength), 0] : [Float(pin.x), Float(pin.y), 0]; $0.to = [0, Float(pistonPinY), 0]
             $0.r = 0.065; $0.top = 0.042; $0.bevel = 0.01
         }
         b.add("tube", "rod_big_end", "steel", at: [pin.x, pin.y, 0], rot: [90, 0, 0]) { $0.r = 0.13; $0.inner = 0.078; $0.h = 0.2; $0.bevel = 0.01 }
@@ -98,7 +104,39 @@ extension AssemblyCatalog {
         b.add("pipe", "exhaust", "copper") {
             $0.points = [[0.2, 2.38, 0.0], [0.55, 2.5, 0], [0.95, 2.35, 0], [1.15, 1.95, 0]]; $0.r = 0.1
         }
+        if animate { addEngineMotion(&b, period: period, crankR: crankR, rodLength: rodLength) }
         return b.parts
+    }
+
+    /// Real crank-slider kinematics from loops and parents: the crank parts ride the crankshaft's spin, the piston slides up and
+    /// down by the crank radius, and the connecting rod rides the gudgeon pin, which slides with the piston and rocks by
+    /// asin(radius / rod length) so the rod's lower end follows the crank pin around its circle.
+    private static func addEngineMotion(_ b: inout AssemblyBuilder, period: Double, crankR: Double, rodLength: Double) {
+        // Spin ramps in over 0.4 s, so after that it is 0.2 s behind a plain sine: phase everything else the same amount.
+        func phase(_ extra: Double = 0, _ cycle: Double = 1) -> Double {
+            var p = (1 - 0.2 / (period * cycle) + extra).truncatingRemainder(dividingBy: 1)
+            if p < 0 { p += 1 }
+            return p
+        }
+        func edit(_ name: String, parent: String? = nil, loops: [StagePartLoop]? = nil) {
+            guard let i = b.parts.firstIndex(where: { $0.name == name }) else { return }
+            if let parent { b.parts[i].parentName = parent }
+            if let loops { b.parts[i].loop = loops }
+        }
+        edit("crankshaft", loops: [StagePartLoop(type: "spin", axis: [0, 0, -1], period: period)])
+        for name in ["crank_web_front", "crank_web_rear", "counterweight_front", "counterweight_rear", "crank_pin",
+                     "flywheel", "flywheel_hub", "flywheel_spokes"] { edit(name, parent: "crankshaft") }
+        edit("rod_big_end", parent: "crank_pin")
+        let slide = StagePartLoop(type: "bob", axis: [0, 1, 0], period: period, amp: -crankR, phase: phase())
+        for name in ["piston", "piston_rings", "piston_ring_2", "piston_ring_oil"] { edit(name, loops: [slide]) }
+        let rock = StagePartLoop(type: "swing", axis: [0, 0, 1], period: period, amp: asin(crankR / rodLength) * 180 / .pi, phase: phase(0.25))
+        edit("gudgeon_pin", loops: [slide, rock])
+        edit("rod", parent: "gudgeon_pin")
+        edit("rod_small_end", parent: "gudgeon_pin")
+        // Cams turn at half the crankshaft speed.
+        for name in ["camshaft", "camshaft_lobe", "camshaft_exhaust", "camshaft_exhaust_lobe"] {
+            edit(name, loops: [StagePartLoop(type: "spin", axis: [0, 0, -1], period: period * 2)])
+        }
     }
 }
 

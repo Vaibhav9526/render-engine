@@ -27,7 +27,7 @@ public extension AgentPrompt {
 
 public extension AgentPrompt {
     /// The most the instructions may weigh once a profile adds notes, lessons and exemplars.
-    static let promptByteCap = 26_000
+    static let promptByteCap = 30_000
 
     /// The catalogue prompt tuned for one provider: its notes, its learned lessons and up to `exemplarCount` (cap 3) gold answers
     /// picked by keyword for `question`. The result never exceeds `promptByteCap` bytes: exemplars go first (last picked first),
@@ -141,6 +141,12 @@ public enum AgentPrompt {
           Example: {"kind":"tube","name":"wall","pos":[0,1.1,0],"r":0.6,"inner":0.5,"h":2.2,"cut":180,"cutAt":90,"mat":"steel"}.
           Motion: "pose":[{"time":1,"rotation":[0,0,14]},{"time":3,"rotation":[0,0,-14]}] (seconds, degrees) rocks a part, for example a
           seesaw beam; "parent" (that part's name) rides it on another. A "motion" mark (spin, bob, move) shows moving parts.
+          MECHANISMS MUST MOVE THE WAY THEY REALLY MOVE. When asked how something works or moves, every moving part gets a loop, and parts
+          joined to a moving part ride it with "parent":"<its name>" (a child turns and slides with its parent). Build the rest pose,
+          then: shaft, wheel, gear, cam = spin (axis through its centre; meshing gears turn opposite ways, period scaled by tooth
+          count); piston, slider, plunger = bob along its guide with amp equal to the crank radius; rocking rod, pendulum, rocker =
+          swing (amp = peak DEGREES) on its pivot part, with the rod as that pivot's child; crank webs and pins = children of the shaft.
+          Every loop of one mechanism shares one period, and phase 0.25 shifts a cycle by a quarter turn. Never leave a working part still.
           Live motion (things move while you talk, starting once their part has grown in): per part "loop":[{"type":"spin","axis":"y",
           "period":4} | {"type":"bob","axis":"y","amp":0.1,"period":2} | {"type":"pulse","amp":0.2,"period":1.2} | {"type":"flow",
           "path":[[x,y,z],..],"period":3,"count":4,"fall":true} (the part slides along the path and loops; "count" copies; "from"/"to" 0..1 limit

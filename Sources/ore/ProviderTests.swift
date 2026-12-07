@@ -33,6 +33,21 @@ func runBlocking<T>(_ body: @escaping @MainActor () async -> T) -> T? {
 
 @MainActor
 func providerTests() {
+    // Mechanism motion: a running engine from loops and parents.
+    let engineParts = AssemblyCatalog.parts(name: "piston_engine", params: [:]) ?? []
+    func part(_ name: String) -> StagePartMotion? { engineParts.first { $0.name == name } }
+    check("the piston engine runs: crankshaft spins, piston slides, gudgeon pin slides and rocks, cams turn",
+          part("crankshaft")?.loop?.first?.type == "spin" && part("piston")?.loop?.first?.type == "bob"
+          && part("gudgeon_pin")?.loop?.map(\.type) == ["bob", "swing"] && part("camshaft")?.loop?.first?.period == 6)
+    check("the crank parts ride the crankshaft and the rod rides the gudgeon pin",
+          part("crank_pin")?.parentName == "crankshaft" && part("flywheel")?.parentName == "crankshaft"
+          && part("rod")?.parentName == "gudgeon_pin" && part("rod_big_end")?.parentName == "crank_pin")
+    check("every engine loop is valid", engineParts.flatMap { $0.loop ?? [] }.allSatisfy { $0.problem == nil })
+    check("animate 0 keeps the old still pose", (AssemblyCatalog.parts(name: "piston_engine", params: ["animate": 0]) ?? []).allSatisfy { $0.loop == nil })
+    let named = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"shaft","loop":[{"type":"spin","axis":"z","period":2}]},{"kind":"box","name":"arm","parent":"shaft","size":[1,0.1,0.1],"pos":[0.5,0,0]}]}]}"#)
+    let namedStage = named.marks.first { $0.kind == "stage3d" }
+    check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
+    check("the swing loop type is accepted with degrees up to 90", StagePartLoop(type: "swing", amp: 30).problem == nil && StagePartLoop(type: "swing", amp: 120).problem != nil)
     // Small talk: no model for a greeting.
     check("hello, thanks and how are you get a fixed reply; real questions do not",
           SmallTalk.reply(to: "Hello.") != nil && SmallTalk.reply(to: "hey there!") != nil && SmallTalk.reply(to: "Thank you") != nil

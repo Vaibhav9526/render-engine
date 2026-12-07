@@ -42,6 +42,7 @@ struct PartLoops {
             case "pulse": m += abs(amp == 0 ? 0.1 : amp) * reach
             case "ripple": m += max(0, (amp == 0 ? 1 : amp) - 1) * reach
             case "spin": m += 2 * reach
+            case "swing": m += 2 * reach * sin(min(abs(amp), 90) * .pi / 360)
             default: break
             }
         }
@@ -66,6 +67,11 @@ struct PartLoops {
                 let t = max(0, local)
                 let turned = t < Self.rampIn ? t * t / (2 * Self.rampIn) : t - Self.rampIn / 2
                 let angle = (omega * turned + 2 * .pi * phase).truncatingRemainder(dividingBy: 2 * .pi)
+                out.rotation = out.rotation * simd_quatf(angle: angle, axis: axis)
+            case "swing":
+                // Rocks about the part's own centre, peak `amp` degrees either side of rest (a connecting rod about its small end,
+                // a pendulum, a rocker arm). Ride other parts on it with "parent".
+                let angle = amp * .pi / 180 * sin(2 * .pi * (max(0, local) / period + phase)) * ramp
                 out.rotation = out.rotation * simd_quatf(angle: angle, axis: axis)
             case "bob":
                 out.offset += axis * (amp * sin(2 * .pi * (max(0, local) / period + phase)) * ramp)
@@ -122,6 +128,6 @@ struct PartLoops {
     }
 
     private static func defaultAmp(_ type: String) -> Double {
-        switch type { case "bob": return 0.1; case "pulse": return 0.1; case "ripple": return 1; default: return 0 }
+        switch type { case "bob": return 0.1; case "pulse": return 0.1; case "ripple": return 1; case "swing": return 15; default: return 0 }
     }
 }
