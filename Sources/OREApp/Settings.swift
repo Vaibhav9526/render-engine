@@ -474,6 +474,9 @@ struct KeyField: NSViewRepresentable {
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            // AppKit offers a key equivalent to EVERY view in the window until one takes it, so the first key field (ElevenLabs) took
+            // every Command-V, whichever field had focus. Only the field being edited may act.
+            guard currentEditor() != nil else { return super.performKeyEquivalent(with: event) }
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
                 return super.performKeyEquivalent(with: event)
             }
