@@ -271,6 +271,25 @@ final class LiveInk {
             flightRequestedAt = now
             landedAt = nil
         }
+        // A beat that only labels parts of the 3D model has no stroke to follow. It is paced like a drawn beat, over its sentence, so
+        // each label writes in while it is spoken (it used to flash up at once), and the guide follows the pen along the label.
+        let labelTexts = beat.marks.filter { $0.kind == "label3d" }.compactMap(\.text)
+        if line.path.entry == nil, !labelTexts.isEmpty, !blanked.contains(id) {
+            if landedAt == nil { landedAt = now }
+            let startedAt = starts[id] ?? landedAt ?? now
+            let elapsed = min(line.duration, max(0, now - startedAt))
+            renderedTime = max(renderedTime, line.start + min(elapsed, max(0, line.duration - 0.001)))
+            if let tip = labelTip(texts: labelTexts, progress: min(1, elapsed / 1.1)) {
+                companion.setTarget(.init(beat: id, entry: tip, tip: tip))
+            }
+            if elapsed >= min(line.duration, 2.6) {
+                finishedID = id
+                drawingID = nil
+                releasePen = true
+                renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
+            }
+            return true
+        }
         guard let entry = line.path.entry, !blanked.contains(id), !beat.marks.isEmpty else {
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             finishedID = id
@@ -318,6 +337,15 @@ final class LiveInk {
         let now = CACurrentMediaTime()
         if stageWall == nil { stageWall = now; stageRawAtWall = raw }
         return stageRawAtWall + (now - (stageWall ?? now))
+    }
+
+
+    /// The point where the pen is writing the first of these labels: along the text box, at its baseline, in screen points.
+    private func labelTip(texts: [String], progress: Double) -> CGPoint? {
+        guard let labels = window?.labelDebug(at: renderedTime + 0.4),
+              let label = labels.first(where: { texts.contains($0.text) && $0.alpha > 0.05 }) else { return nil }
+        let x = label.rect.minX + label.rect.width * CGFloat(progress)
+        return screenPoint(CGPoint(x: x, y: label.rect.maxY - label.rect.height * 0.15))
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {

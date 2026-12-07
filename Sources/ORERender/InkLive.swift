@@ -34,6 +34,7 @@ public final class InkLiveCompositor {
         buffer.waitUntilCompleted()
     }
 
+    public func labelDebug(at time: Double) -> [LabelDebug] { ink.labelDebug(at: time) }
     public func setStageClock(_ map: ((Double) -> Double)?) { ink.stageClockOverride = map }
     public func setStageView(_ view: StageUserView) { ink.setStageView(view) }
     public func stageInteractionRect(at time: Double) -> CGRect? { ink.stageInteractionRect(at: time) }
@@ -159,6 +160,9 @@ public final class InkOverlayWindow {
     /// The measured brightness of the screen under the drawing, when known. It beats the system appearance, which says nothing about
     /// the window the person is working in.
     public var backdropLuminance: Float?
+
+    /// Where the scene's labels are at `time` (text box, leader), for the guide cursor to follow while one is written.
+    public func labelDebug(at time: Double) -> [LabelDebug] { compositor?.labelDebug(at: time) ?? [] }
 
     public func setScene(_ scene: InkScene) throws {
         let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

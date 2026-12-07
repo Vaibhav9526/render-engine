@@ -45,8 +45,8 @@ func companionCursorTests() {
     check("the outbound cursor lands exactly at the first ink point", motion.phase == .drawing && land?.position == entry)
     let pen = CGPoint(x: 500, y: 112)
     let draw = frame(1.05, target: .init(beat: 3, entry: entry, tip: pen))
-    check("the drawing cursor stays at the pen tip with a small wiggle",
-          draw.map { $0.position.x == pen.x && abs($0.position.y - pen.y) <= 0.65 } == true)
+    check("the drawing cursor rides just below and beside the pen tip with a small wiggle",
+          draw.map { $0.position.x == pen.x + 5 && abs($0.position.y - (pen.y - 13)) <= 0.65 } == true)
     _ = frame(1.10)
     _ = frame(1.16, mouse: CGPoint(x: 150, y: 140))
     check("a return survives exactly 100 points of mouse movement", motion.phase == .returning)
