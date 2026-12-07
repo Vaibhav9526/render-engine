@@ -27,7 +27,7 @@ extension InkRenderer {
             let start = max(stageStart, activeWindows.first { $0.0.index == stageWindow }?.0.start ?? stageStart)
             let raw = max(0, time - start)
             let elapsed = stageClockOverride.map { max(0, $0(raw)) } ?? raw
-            try stageRenderer.encode(at: elapsed, into: texture, on: buffer)
+            try stageRenderer.encode(at: elapsed, into: texture, on: buffer, background: stageBackingColor)
             stageLayer = texture
             labelInputs = stageLabelInputs(at: time)
             let pixels = CGSize(width: width, height: height)
@@ -66,9 +66,9 @@ extension InkRenderer {
 
         let encoder = try pass(target, on: buffer, color: color)
         if let image { drawBackdrop(image, on: encoder) }
-        if let stageLayer, stageRect == nil {
+        if let stageLayer, stageRect == nil || framelessStage {
             drawLayers(.cards, at: time, on: encoder, backdrop: backdrop)
-            drawBackdrop(stageLayer, on: encoder)
+            drawBackdrop(stageLayer, rect: framelessStage ? stageRect : nil, on: encoder)
             drawLayers(.content, at: time, on: encoder, backdrop: backdrop, projectedParts: projections,
                            labelInputs: labelInputs)
         } else {
@@ -78,6 +78,16 @@ extension InkRenderer {
             drawBackdrop(texture, rect: rect, opacity: opacity, on: encoder)
         }
         encoder.endEncoding()
+    }
+
+
+    /// The solid colour behind a frameless model, or clear: only when the model would vanish into the screen under it.
+    var stageBackingColor: MTLClearColor? {
+        switch stageBacking {
+        case "light": return MTLClearColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 0.94)
+        case "dark": return MTLClearColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 0.94)
+        default: return nil
+        }
     }
 
     private func bodyScissor(_ window: InkWindow, texture: MTLTexture) -> MTLScissorRect? {

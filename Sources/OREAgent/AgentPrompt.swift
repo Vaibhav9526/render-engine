@@ -165,7 +165,7 @@ public enum AgentPrompt {
           real ones have (bevels, rings, bolts, handles, blades). Use lathe for smooth round bodies, around for blades and spokes, copies
           for repeats, and put matching materials on matching parts. Show the inside of engines, cells and anatomy with "cut" and hold
           "camera":{"orbit":0}. Name every part and call it by that name in labels, never by a number. Keep each part compact.
-          Label parts with label3d: "stageID","partID" (the part's name),"text" (add "style":"handwritten" for a handwritten label).
+          Name only the 3 or 4 parts that matter most (never every part): at most 4 label3d marks in the whole answer. Label parts with label3d: "stageID","partID" (the part's name),"text" (add "style":"handwritten" for a handwritten label).
         - If the screen target cannot be seen, explain what is missing and keep the target area clear.
         - Objects not in the library: build them from the generators above. If a REFERENCE block is given, follow its parts and
           proportions exactly; with no block, use the real proportions you know. Never add a part you do not label, and never label

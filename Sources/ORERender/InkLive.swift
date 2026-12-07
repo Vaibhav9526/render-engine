@@ -156,9 +156,13 @@ public final class InkOverlayWindow {
     }
 
     /// Replace the scene (new beats arrived). Keeps drawing the old one until the new one is built.
+    /// The measured brightness of the screen under the drawing, when known. It beats the system appearance, which says nothing about
+    /// the window the person is working in.
+    public var backdropLuminance: Float?
+
     public func setScene(_ scene: InkScene) throws {
         let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: dark ? 0.15 : 0.9)
+        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: backdropLuminance ?? (dark ? 0.15 : 0.9))
         layer.device = next.device
         compositor = next
     }

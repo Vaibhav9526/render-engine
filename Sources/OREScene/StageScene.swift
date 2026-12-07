@@ -17,6 +17,10 @@ public struct StageScene: Codable, Equatable {
     /// Derive the camera fit from the mesh and its motion. Emitters still extend the depth range.
     public var fitModel: Bool?
     public var title: String?
+    /// No window card or white sheet: the model floats straight on the screen (the product's look). `backing` ("light" or "dark")
+    /// puts a solid backdrop behind it when the model would disappear into the screen it sits on.
+    public var frameless: Bool?
+    public var backing: String?
     public var parts: [StagePart]
     /// Particle emitters (sparks, smoke, spray). At most `StageEmitter.maxPerStage`.
     public var emitters: [StageEmitter]?

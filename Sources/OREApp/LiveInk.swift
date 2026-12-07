@@ -144,6 +144,7 @@ final class LiveInk {
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
                 target.stageClock = { [weak self] raw in self?.wallStageElapsed(raw) ?? raw }
+                target.backdropLuminance = StageBuilder.backdropLuminance.map { Float($0) }
                 try target.setScene(scene)
                 lines = makeDrawingLines(scene)
                 sketch = SketchActivity(scene: scene)

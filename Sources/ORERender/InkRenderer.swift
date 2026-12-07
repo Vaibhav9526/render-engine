@@ -93,6 +93,9 @@ public final class InkRenderer {
     let stageRect: CGRect?
     let stageWindow: Int?
     let stageStart: Double
+    /// The model floats on the screen with no card; `stageBacking` is "light", "dark" or nil (see StageScene.backing).
+    let framelessStage: Bool
+    let stageBacking: String?
     /// Maps the script-based stage seconds to the seconds the 3D scene should show. The live app uses wall-clock time here, so the
     /// model keeps turning and running while the ink clock is held (the pen flying to the next label, a beat waiting for its voice).
     public var stageClockOverride: ((Double) -> Double)?
@@ -156,6 +159,8 @@ public final class InkRenderer {
                                          stageStart: stageStart, canvas: canvas)
         windows = layout.windows
         stageRect = layout.stageRect
+        framelessStage = scene.stage?.frameless == true && scene.stage?.rect != nil
+        stageBacking = scene.stage?.backing
         stageWindow = layout.host
         let library = try device.makeLibrary(source: InkShaders.source + PaperShaders.source, options: nil)
         paper = try PaperPass(device: device, library: library)
@@ -362,7 +367,9 @@ public final class InkRenderer {
                 draw(map, color: color, progress: progress, surface: surface, on: encoder)
             case .note(let map, let ink, _, let part, let text):
                 guard let placed = notes[index] else { continue }
-                drawNote(map, ink: ink, characters: text.count, placed: placed, elapsed: time - noteStart(timing.start, part: part),
+                // A frameless model sits on the real screen: the label ink follows that screen, white on dark and dark on light.
+                let noteInk = framelessStage ? adaptive(map.rect, backdrop: backdrop, cards: cards) : ink
+                drawNote(map, ink: noteInk, characters: text.count, placed: placed, elapsed: time - noteStart(timing.start, part: part),
                          surface: surface, on: encoder)
             case .label(let map, let ink, let position, let fallback, let part, let handwritten):
                 let anchor: InkPoint?

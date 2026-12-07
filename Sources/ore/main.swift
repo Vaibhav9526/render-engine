@@ -960,6 +960,9 @@ case "snapshot-agent":
     // ore snapshot-agent <beats.jsonl> <seconds> <out.png> <#rrggbb|transparent>: the model's own JSON Lines, through the real
     // parser and stage builder, rendered offscreen.
     guard arguments.count == 5, let time = Double(arguments[2]) else { print("usage: ore snapshot-agent <beats.jsonl> <seconds> <out.png> <bg>"); exit(2) }
+    // ORE_FRAMELESS=1 renders as the live app does (no card, model on the screen); ORE_BACKDROP_LUMINANCE=0.07 simulates a dark screen.
+    StageBuilder.frameless = ProcessInfo.processInfo.environment["ORE_FRAMELESS"] == "1"
+    StageBuilder.backdropLuminance = ProcessInfo.processInfo.environment["ORE_BACKDROP_LUMINANCE"].flatMap(Double.init)
     do {
         let text = try String(contentsOf: URL(fileURLWithPath: arguments[1]), encoding: .utf8)
         var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))

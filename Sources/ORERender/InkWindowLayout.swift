@@ -60,9 +60,12 @@ struct InkWindowLayout {
          canvas: InkPoint) throws {
         let candidateCards = timeline.filter { $0.0.kind == "card" }
         let rect = stage?.rect
-        let fits = stage?.fitSheet == true
+        let frameless = stage?.frameless == true && rect != nil
+        let fits = stage?.fitSheet == true && !frameless
         let sourceHost: Int?
-        if let r = rect {
+        if frameless {
+            sourceHost = nil
+        } else if let r = rect {
             guard [r.origin.x, r.origin.y].allSatisfy({ $0.isFinite && abs($0) <= 8_192 }),
                   (1...2_048).contains(r.size.width), (1...2_048).contains(r.size.height) else {
                 throw InkError("Embedded stage rect needs finite coordinates and a size within 1...2048")
@@ -117,7 +120,7 @@ struct InkWindowLayout {
         }
         let cards = Dictionary(uniqueKeysWithValues: windows.map { ($0.index, $0) })
         let body = host.flatMap { cards[$0]?.body }
-        if let rect {
+        if let rect, !frameless {
             guard let body, fits || body.intersects(rect) else {
                 throw InkError("Embedded stage rect must intersect its window body")
             }
@@ -128,7 +131,7 @@ struct InkWindowLayout {
         self.cards = cards
         self.ids = ids
         self.host = host
-        stageRect = fits ? body : rect
+        stageRect = frameless ? rect : (fits ? body : rect)
     }
 
     /// Older streamed marks have no card ID. Starting inside a visible window associates them with its body.
