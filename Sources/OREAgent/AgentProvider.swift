@@ -25,15 +25,24 @@ extension CodexAppServer: AgentProvider {}
 public enum AgentProviders {
     public enum Kind: String, Equatable { case codex, opencode, gemini }
 
-    /// ORE_PROVIDER = codex (default) | opencode | gemini. Unknown values fall back to codex.
-    public static func kind(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Kind {
-        Kind(rawValue: (environment["ORE_PROVIDER"] ?? "").lowercased()) ?? .codex
+    /// Where the Settings window keeps the chosen provider.
+    public static let defaultsKey = "ore.provider"
+
+    /// ORE_PROVIDER = codex (default) | opencode | gemini wins when set. Otherwise the Settings choice applies, then codex.
+    /// Unknown values fall back to codex.
+    public static func kind(_ environment: [String: String] = ProcessInfo.processInfo.environment,
+                            defaults: UserDefaults? = nil) -> Kind {
+        if let fromEnvironment = environment["ORE_PROVIDER"], !fromEnvironment.isEmpty {
+            return Kind(rawValue: fromEnvironment.lowercased()) ?? .codex
+        }
+        return Kind(rawValue: defaults?.string(forKey: defaultsKey) ?? "") ?? .codex
     }
 
     @MainActor
     public static func make(codex: CodexConfig = .fromEnvironment(),
-                            environment: [String: String] = ProcessInfo.processInfo.environment) -> any AgentProvider {
-        switch kind(environment) {
+                            environment: [String: String] = ProcessInfo.processInfo.environment,
+                            defaults: UserDefaults? = nil) -> any AgentProvider {
+        switch kind(environment, defaults: defaults) {
         case .codex: return CodexAppServer(config: codex)
         case .opencode: return OpenCodeProvider(config: .fromEnvironment(environment))
         case .gemini:

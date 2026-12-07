@@ -38,6 +38,14 @@ func providerTests() {
     check("ORE_PROVIDER=opencode selects opencode", AgentProviders.kind(["ORE_PROVIDER": "opencode"]) == .opencode)
     check("ORE_PROVIDER is case-insensitive and unknown values fall back to codex",
           AgentProviders.kind(["ORE_PROVIDER": "OpenCode"]) == .opencode && AgentProviders.kind(["ORE_PROVIDER": "nope"]) == .codex)
+    let suite = UserDefaults(suiteName: "ore.provider.test")!
+    suite.removePersistentDomain(forName: "ore.provider.test")
+    suite.set("gemini", forKey: AgentProviders.defaultsKey)
+    check("the Settings choice applies when ORE_PROVIDER is unset", AgentProviders.kind([:], defaults: suite) == .gemini)
+    check("ORE_PROVIDER overrides the Settings choice", AgentProviders.kind(["ORE_PROVIDER": "opencode"], defaults: suite) == .opencode)
+    suite.set("garbage", forKey: AgentProviders.defaultsKey)
+    check("a bad stored provider falls back to codex", AgentProviders.kind([:], defaults: suite) == .codex)
+    suite.removePersistentDomain(forName: "ore.provider.test")
     check("the factory builds the Codex app-server by default",
           AgentProviders.make(environment: [:]) is CodexAppServer)
     check("the factory builds the opencode provider on request",

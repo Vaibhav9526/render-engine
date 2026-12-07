@@ -65,7 +65,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let microphone = Microphone()
     private let sounds = SoundPlayer()
     private lazy var sfx = SoundDirector(output: sounds, enabled: { [weak self] in self?.settings.soundEffects ?? true })
-    private let agent = CodexAgent()
+    private var agent = CodexAgent()
     private let settings = SettingsModel(cache: .shared)
     private let notch = NotchSurface()
     private let caption = FloatingSurface()
@@ -174,8 +174,16 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Starts the model connection now, so the first question does not pay for process start and handshake.
+    /// Settings can change the provider at any time: the next question uses the new one, with the same memory.
+    private func refreshAgent() {
+        guard AgentProviders.kind(defaults: .standard) != agent.providerKind else { return }
+        agent.stop()
+        agent = CodexAgent(memory: agent.memory)
+    }
+
     private func warmUpModel() {
         guard !settings.geminiLiveEnabled else { return }
+        refreshAgent()
         let canvas = LiveInk.fit((screen ?? NSScreen.main ?? NSScreen.screens[0]).frame.size)
         Task { [agent] in try? await agent.warmUp(canvas: canvas) }
     }
@@ -395,6 +403,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
                 defer { withExtendedLifetime(turn) {} }
                 try Task.checkCancellation()
+                await MainActor.run { self.refreshAgent() }
                 try await self.agent.answer(turn.text, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
                                             extraImages: turn.attachments,
                                             queue: reply.sentences, clock: clock) { event in
