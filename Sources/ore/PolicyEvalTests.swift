@@ -52,7 +52,7 @@ func policyTests() {
     check("policy dissect: the pump and crusher golds pass every dissect check (cutaway, 3+ steps, one beat per step, labels after their part, motion)",
           pump.dissect == 1 && crusher.dissect == 1 && pump.score == 100 && crusher.score == 100)
     let staticModel = """
-    {"say":"Here is a microwave.","marks":[{"do":"card","style":"window","rect":[300,90,840,620],"text":"microwave"},{"do":"stage3d","stageID":"s1","parts":[{"kind":"box","name":"body","pos":[0,0.5,0],"size":[2,1,1.4],"mat":"steel"},{"kind":"box","name":"door","pos":[0,0.5,0.72],"size":[1.4,0.8,0.05],"mat":"glass"},{"kind":"cyl","name":"plate","pos":[0,0.1,0],"r":0.5,"h":0.04,"mat":"glass"}]}]}
+    {"say":"Here is a microwave.","marks":[{"do":"card","style":"window","rect":[300,90,840,620],"text":"microwave"},{"do":"stage3d","stageID":"s1","parts":[{"kind":"cyl","name":"body","pos":[0,0.5,0],"r":1,"h":1,"mat":"steel"},{"kind":"box","name":"door","pos":[0,0.5,0.72],"size":[1.4,0.8,0.05],"mat":"glass"},{"kind":"cyl","name":"plate","pos":[0,0.1,0],"r":0.5,"h":0.04,"mat":"glass"}]}]}
     {"say":"It has a door, a plate, a body, a magnetron and a fan.","marks":[{"do":"label3d","stageID":"s1","partID":"body","text":"Body"},{"do":"label3d","stageID":"s1","partID":"door","text":"Door"},{"do":"label3d","stageID":"s1","partID":"plate","text":"Plate"},{"do":"label3d","stageID":"s1","partID":"magnetron","text":"Magnetron"},{"do":"label3d","stageID":"s1","partID":"fan","text":"Fan"}]}
     """
     let lazy = PolicyEval.score(staticModel, item: item("dissect-microwave"))
@@ -103,6 +103,25 @@ func policyTests() {
     let walls = opened.parts.filter { ($0.name ?? "").hasPrefix("casing") }
     check("open box: a box with cut becomes five walls with no front, the back keeps the name, other parts untouched",
           walls.count == 5 && opened.keys.first == "casing" && walls.allSatisfy { ($0.pos?.z ?? 1) <= 0.001 } && opened.keys.contains("plate"))
+    let shorthand = #"{"say":"Two squares.","marks":[{"do":"rect":[100,100,80,80],"color":"sky"},{"do":"text","at":[110,130],"text":"a²","size":24}]}"#
+    check("shorthand: {\"do\":\"rect\":[..]} is repaired in the live parser and the scorer, so the rect is drawn and the line counts",
+          EvalMetrics.parse(shorthand).beats.first?.marks.contains { $0.kind == "rect" } == true && PolicyEval.read(shorthand, screen: "dark").badLines == 0
+          && MarkShorthand.repair(#"{"do":"card":[1,2,3,4]}"#) == #"{"do":"card","rect":[1,2,3,4]}"#)
+    let early = """
+    {"say":"Here is the pump body.","marks":[{"do":"stage3d","stageID":"s1","parts":[{"kind":"cyl","name":"body","pos":[0,0,0],"r":1,"h":1,"mat":"steel"},{"kind":"cyl","name":"rotor","step":2,"pos":[0,0,0],"r":0.5,"h":0.2,"mat":"brass"}]}]}
+    {"say":"The body holds everything.","marks":[{"do":"label3d","stageID":"s1","partID":"body","text":"Body"},{"do":"label3d","stageID":"s1","partID":"rotor","text":"Rotor"}]}
+    {"say":"The rotor spins inside.","marks":[]}
+    """
+    let moved = LabelStepRepair.apply(EvalMetrics.parse(early).beats, stageBeat: 0, parts: EvalMetrics.parse(early).beats[0].marks[0].parts ?? [])
+    check("label step: a label written before its part's step moves to the beat that brings the part in; others stay",
+          moved[1].marks.map(\.text) == ["Body"] && moved[2].marks.map(\.text) == ["Rotor"])
+    let casing = """
+    {"say":"Open it up.","marks":[{"do":"stage3d","stageID":"s1","parts":[{"kind":"box","name":"shell","pos":[0,1,0],"size":[2,2,2],"mat":"steel"},{"kind":"cyl","name":"core","step":1,"pos":[0,1,0],"r":0.3,"h":0.5,"mat":"brass","loop":[{"type":"spin","axis":"y","period":2}]},{"kind":"cyl","name":"pin","step":2,"pos":[0.5,1,0],"r":0.05,"h":0.5,"mat":"steel"}]}]}
+    {"say":"The core turns.","marks":[{"do":"label3d","stageID":"s1","partID":"core","text":"Core"}]}
+    {"say":"The pins lock it.","marks":[{"do":"label3d","stageID":"s1","partID":"pin","text":"Pin"}]}
+    {"say":"That is the whole lock.","marks":[]}
+    """
+    check("policy dissect: a closed box the app draws as glass counts as opened", PolicyEval.score(casing, item: item("dissect-padlock")).dissect == 1)
     check("policy prompt: each question is sent with the screen tone and its visible elements as spatial context",
           PolicyEval.prompt(item("point-undo")).contains("dark") && PolicyEval.prompt(item("point-undo")).contains("Undo arrow"))
 }

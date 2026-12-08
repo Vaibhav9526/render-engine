@@ -282,6 +282,7 @@ public enum StageBuilder {
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
+                beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)
                 let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show
                 guard !parts.isEmpty else { break }

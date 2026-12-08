@@ -19,6 +19,11 @@ struct SceneValidator {
     static let maxSuggestionLength = 40
 
     func decodeMark(_ data: Data) -> Mark? {
+        var data = data
+        if (try? JSONSerialization.jsonObject(with: data)) == nil {
+            let fixed = MarkShorthand.repair(String(decoding: data, as: UTF8.self))
+            data = Data(fixed.utf8)
+        }
         guard let wire = try? JSONDecoder().decode(WireMark.self, from: data) else { return nil }
         let kind = wire.kind
         if kind == "suggest" {
@@ -335,5 +340,15 @@ private struct LenientNumbers: Decodable {
             }
         }
         values = out
+    }
+}
+
+public enum MarkShorthand {
+    /// The model sometimes folds the kind and the rect into one key: `{"do":"rect":[x,y,w,h]}` (seen in 2 of 44 policy-eval answers),
+    /// which is not JSON. Rewrite it to `{"do":"rect","rect":[x,y,w,h]}` for the kinds that take a rect.
+    public static func repair(_ text: String) -> String {
+        guard text.contains("\":[") else { return text }
+        return text.replacingOccurrences(of: #""do"\s*:\s*"(rect|card|marquee|capsule|fill|highlight)"\s*:\s*\["#,
+                                         with: #""do":"$1","rect":["#, options: .regularExpression)
     }
 }

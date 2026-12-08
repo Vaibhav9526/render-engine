@@ -1,48 +1,425 @@
 {
  "version": 1,
  "items": [
-  {"id": "talk-greeting", "question": "Hey Clicky, how's it going today?", "screen": "dark", "expect": "talk", "subject": "how's it going"},
-  {"id": "talk-opinion", "question": "Is Rust or Go the better first language for a beginner?", "screen": "dark", "expect": "talk", "subject": "rust"},
-  {"id": "talk-fact", "question": "What year did the Berlin Wall fall?", "screen": "light", "expect": "talk", "subject": "berlin wall"},
-  {"id": "talk-advice", "question": "I'm stuck on my thesis and can't get started. Any tips to get moving?", "screen": "dark", "expect": "talk", "subject": "thesis"},
-  {"id": "talk-meaning", "question": "What does the word ephemeral mean?", "screen": "light", "expect": "talk", "subject": "ephemeral"},
-  {"id": "talk-thanks", "question": "Thanks, that was really helpful!", "screen": "dark", "expect": "talk", "subject": "really helpful"},
-
-  {"id": "point-new-slide", "question": "How do I add a new slide here?", "screen": "light", "expect": "point",
-   "context": "App: Keynote. Visible elements (canvas points, origin top-left): '+ Add Slide' button at (58,96) size 90x28; slide navigator column x 0-180; 'Play' button at (720,40); 'Format' panel button at (1390,40); slide 1 thumbnail at (90,160).", "subject": "keynote"},
-  {"id": "point-font-size", "question": "Where do I change the font size?", "screen": "light", "expect": "point",
-   "context": "App: Google Docs in Chrome. Visible elements: toolbar at y 120; 'Normal text' style menu at (310,120); font menu 'Arial' at (410,120); font size field '11' at (488,120) size 34x24 with '-' at (466,120) and '+' at (512,120); Bold button at (560,120).", "subject": "google docs"},
-  {"id": "point-undo", "question": "Which button undoes my last change?", "screen": "dark", "expect": "point",
-   "context": "App: Excalidraw in Chrome. Visible elements: tool bar at top centre y 73 (Selection 520, Rectangle 600, Pen 680, Eraser 742); bottom-left zoom '211%' at (30,862); Undo arrow button at (92,862) size 28x28; Redo arrow at (122,862); 'Share' button at (1300,73).", "subject": "excalidraw undo"},
-  {"id": "point-share-team", "question": "How do I share this file with my team?", "screen": "dark", "expect": "point",
-   "context": "App: Figma. Visible elements: top bar y 24; file name 'Onboarding v3' at (700,24); blue 'Share' button at (1350,24) size 64x28; 'Present' play icon at (1300,24); avatar at (1255,24); left layers panel x 0-240.", "subject": "figma"},
-  {"id": "point-terminal-error", "question": "What does this red error in my terminal mean?", "screen": "dark", "expect": "point", "also": ["infocard"],
-   "context": "App: Terminal. Visible text lines: line at y 410 'npm ERR! code ERESOLVE' (red, x 20-260); line at y 432 'npm ERR! ERESOLVE unable to resolve dependency tree' (red, x 20-540); line at y 454 'npm ERR! Found: react@18.3.1' (x 20-330); line at y 476 'npm ERR! peer react@\"^17.0.0\" from old-chart@2.1.0' (x 20-520).", "subject": "npm"},
-  {"id": "point-export", "question": "Where is the export option in this app?", "screen": "light", "expect": "point",
-   "context": "App: Canva in Safari. Visible elements: top bar y 30; 'File' menu at (90,30); 'Resize' at (160,30); purple 'Share' button at (1340,30) size 80x32 which opens Download and export; 'Print' icon at (1270,30).", "subject": "canva"},
-
-  {"id": "sketch-attention", "question": "How does attention in a transformer work?", "screen": "dark", "expect": "sketch", "also": ["infocard"], "subject": "transformer"},
-  {"id": "sketch-dns", "question": "Explain how a DNS lookup works.", "screen": "light", "expect": "sketch", "also": ["infocard"], "subject": "dns"},
-  {"id": "sketch-tcp-udp", "question": "What's the difference between TCP and UDP?", "screen": "dark", "expect": "sketch", "also": ["infocard"], "subject": "tcp"},
-  {"id": "sketch-pythagoras", "question": "Show me why the Pythagorean theorem is true.", "screen": "light", "expect": "sketch", "subject": "pythagorean"},
-  {"id": "sketch-compound", "question": "How does compound interest grow over time?", "screen": "dark", "expect": "sketch", "also": ["infocard"], "subject": "compound interest"},
-  {"id": "sketch-rebase", "question": "How is git rebase different from git merge?", "screen": "dark", "expect": "sketch", "subject": "rebase"},
-
-  {"id": "render-heart", "question": "Show me what a human heart looks like.", "screen": "light", "expect": "render3d", "also": ["infocard"], "subject": "heart"},
-  {"id": "render-raspberry-pi", "question": "What does a Raspberry Pi board look like?", "screen": "dark", "expect": "render3d", "also": ["infocard"], "subject": "raspberry pi"},
-  {"id": "render-suspension-bridge", "question": "How does a suspension bridge hold up the road?", "screen": "light", "expect": "render3d", "also": ["infocard"], "subject": "suspension bridge"},
-  {"id": "render-dslr", "question": "Show me a DSLR camera.", "screen": "light", "expect": "render3d", "subject": "dslr"},
-  {"id": "render-tardigrade", "question": "What is a tardigrade?", "screen": "dark", "expect": "render3d", "also": ["infocard"], "subject": "tardigrade"},
-  {"id": "render-esp32-servo", "question": "How do I wire a servo motor to an ESP32 board?", "screen": "dark", "expect": "render3d", "also": ["infocard"], "subject": "esp32"},
-
-  {"id": "info-macbook-specs", "question": "What are the main specs of the M4 MacBook Air?", "screen": "light", "expect": "infocard", "also": ["render3d"], "subject": "macbook"},
-  {"id": "info-usb-c-pins", "question": "Give me the pinout of a USB-C connector.", "screen": "dark", "expect": "infocard", "also": ["sketch", "render3d"], "subject": "usb-c"},
-
-  {"id": "dissect-wristwatch", "question": "Dissect a mechanical wristwatch for me.", "screen": "dark", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "wristwatch"},
-  {"id": "dissect-microwave", "question": "Walk me through how a microwave oven heats food, step by step.", "screen": "dark", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "microwave"},
-  {"id": "dissect-brake", "question": "Break down how a hydraulic car brake works inside.", "screen": "light", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "brake"},
-  {"id": "dissect-fridge", "question": "Explain the working of a refrigerator, step by step.", "screen": "dark", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "refrigerator"},
-  {"id": "dissect-padlock", "question": "How does a combination padlock work inside?", "screen": "dark", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "padlock"},
-  {"id": "dissect-pen", "question": "Take apart a clicky ballpoint pen and show me how the click works.", "screen": "light", "expect": "render3d", "also": ["infocard"], "dissect": true, "subject": "ballpoint"}
+  {
+   "id": "talk-greeting",
+   "question": "Hey Clicky, how's it going today?",
+   "screen": "dark",
+   "expect": "talk",
+   "subject": "how's it going"
+  },
+  {
+   "id": "talk-opinion",
+   "question": "Is Rust or Go the better first language for a beginner?",
+   "screen": "dark",
+   "expect": "talk",
+   "subject": "rust"
+  },
+  {
+   "id": "talk-fact",
+   "question": "What year did the Berlin Wall fall?",
+   "screen": "light",
+   "expect": "talk",
+   "subject": "berlin wall"
+  },
+  {
+   "id": "talk-advice",
+   "question": "I'm stuck on my thesis and can't get started. Any tips to get moving?",
+   "screen": "dark",
+   "expect": "talk",
+   "subject": "thesis"
+  },
+  {
+   "id": "talk-meaning",
+   "question": "What does the word ephemeral mean?",
+   "screen": "light",
+   "expect": "talk",
+   "subject": "ephemeral"
+  },
+  {
+   "id": "talk-thanks",
+   "question": "Thanks, that was really helpful!",
+   "screen": "dark",
+   "expect": "talk",
+   "subject": "really helpful"
+  },
+  {
+   "id": "point-new-slide",
+   "question": "How do I add a new slide here?",
+   "screen": "light",
+   "expect": "point",
+   "context": "App: Keynote. Visible elements (canvas points, origin top-left): '+ Add Slide' button at (58,96) size 90x28; slide navigator column x 0-180; 'Play' button at (720,40); 'Format' panel button at (1390,40); slide 1 thumbnail at (90,160).",
+   "subject": "keynote"
+  },
+  {
+   "id": "point-font-size",
+   "question": "Where do I change the font size?",
+   "screen": "light",
+   "expect": "point",
+   "context": "App: Google Docs in Chrome. Visible elements: toolbar at y 120; 'Normal text' style menu at (310,120); font menu 'Arial' at (410,120); font size field '11' at (488,120) size 34x24 with '-' at (466,120) and '+' at (512,120); Bold button at (560,120).",
+   "subject": "google docs"
+  },
+  {
+   "id": "point-undo",
+   "question": "Which button undoes my last change?",
+   "screen": "dark",
+   "expect": "point",
+   "context": "App: Excalidraw in Chrome. Visible elements: tool bar at top centre y 73 (Selection 520, Rectangle 600, Pen 680, Eraser 742); bottom-left zoom '211%' at (30,862); Undo arrow button at (92,862) size 28x28; Redo arrow at (122,862); 'Share' button at (1300,73).",
+   "subject": "excalidraw undo"
+  },
+  {
+   "id": "point-share-team",
+   "question": "How do I share this file with my team?",
+   "screen": "dark",
+   "expect": "point",
+   "context": "App: Figma. Visible elements: top bar y 24; file name 'Onboarding v3' at (700,24); blue 'Share' button at (1350,24) size 64x28; 'Present' play icon at (1300,24); avatar at (1255,24); left layers panel x 0-240.",
+   "subject": "figma"
+  },
+  {
+   "id": "point-terminal-error",
+   "question": "What does this red error in my terminal mean?",
+   "screen": "dark",
+   "expect": "point",
+   "also": [
+    "infocard"
+   ],
+   "context": "App: Terminal. Visible text lines: line at y 410 'npm ERR! code ERESOLVE' (red, x 20-260); line at y 432 'npm ERR! ERESOLVE unable to resolve dependency tree' (red, x 20-540); line at y 454 'npm ERR! Found: react@18.3.1' (x 20-330); line at y 476 'npm ERR! peer react@\"^17.0.0\" from old-chart@2.1.0' (x 20-520).",
+   "subject": "npm"
+  },
+  {
+   "id": "point-export",
+   "question": "Where is the export option in this app?",
+   "screen": "light",
+   "expect": "point",
+   "context": "App: Canva in Safari. Visible elements: top bar y 30; 'File' menu at (90,30); 'Resize' at (160,30); purple 'Share' button at (1340,30) size 80x32 which opens Download and export; 'Print' icon at (1270,30).",
+   "subject": "canva"
+  },
+  {
+   "id": "sketch-attention",
+   "question": "How does attention in a transformer work?",
+   "screen": "dark",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "transformer"
+  },
+  {
+   "id": "sketch-dns",
+   "question": "Explain how a DNS lookup works.",
+   "screen": "light",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "dns"
+  },
+  {
+   "id": "sketch-tcp-udp",
+   "question": "What's the difference between TCP and UDP?",
+   "screen": "dark",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "tcp"
+  },
+  {
+   "id": "sketch-pythagoras",
+   "question": "Show me why the Pythagorean theorem is true.",
+   "screen": "light",
+   "expect": "sketch",
+   "subject": "pythagorean"
+  },
+  {
+   "id": "sketch-compound",
+   "question": "How does compound interest grow over time?",
+   "screen": "dark",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "compound interest"
+  },
+  {
+   "id": "sketch-rebase",
+   "question": "How is git rebase different from git merge?",
+   "screen": "dark",
+   "expect": "sketch",
+   "subject": "rebase"
+  },
+  {
+   "id": "render-heart",
+   "question": "Show me what a human heart looks like.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "heart"
+  },
+  {
+   "id": "render-raspberry-pi",
+   "question": "What does a Raspberry Pi board look like?",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "raspberry pi"
+  },
+  {
+   "id": "render-suspension-bridge",
+   "question": "How does a suspension bridge hold up the road?",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "suspension bridge"
+  },
+  {
+   "id": "render-dslr",
+   "question": "Show me a DSLR camera.",
+   "screen": "light",
+   "expect": "render3d",
+   "subject": "dslr"
+  },
+  {
+   "id": "render-tardigrade",
+   "question": "What is a tardigrade?",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "tardigrade"
+  },
+  {
+   "id": "render-esp32-servo",
+   "question": "How do I wire a servo motor to an ESP32 board?",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "esp32"
+  },
+  {
+   "id": "info-macbook-specs",
+   "question": "What are the main specs of the M4 MacBook Air?",
+   "screen": "light",
+   "expect": "infocard",
+   "also": [
+    "render3d"
+   ],
+   "subject": "macbook"
+  },
+  {
+   "id": "info-usb-c-pins",
+   "question": "Give me the pinout of a USB-C connector.",
+   "screen": "dark",
+   "expect": "infocard",
+   "also": [
+    "sketch",
+    "render3d"
+   ],
+   "subject": "usb-c"
+  },
+  {
+   "id": "dissect-wristwatch",
+   "question": "Dissect a mechanical wristwatch for me.",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "wristwatch"
+  },
+  {
+   "id": "dissect-microwave",
+   "question": "Walk me through how a microwave oven heats food, step by step.",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "microwave"
+  },
+  {
+   "id": "dissect-brake",
+   "question": "Break down how a hydraulic car brake works inside.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "brake"
+  },
+  {
+   "id": "dissect-fridge",
+   "question": "Explain the working of a refrigerator, step by step.",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "refrigerator"
+  },
+  {
+   "id": "dissect-padlock",
+   "question": "How does a combination padlock work inside?",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "padlock"
+  },
+  {
+   "id": "dissect-pen",
+   "question": "Take apart a clicky ballpoint pen and show me how the click works.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "ballpoint"
+  },
+  {
+   "id": "new-sketch-oauth",
+   "question": "How does OAuth login work?",
+   "screen": "dark",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "oauth",
+   "batch": 2
+  },
+  {
+   "id": "new-sketch-blockchain",
+   "question": "Explain how a blockchain keeps records safe.",
+   "screen": "light",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "blockchain",
+   "batch": 2
+  },
+  {
+   "id": "new-sketch-backprop",
+   "question": "How does backpropagation train a neural network?",
+   "screen": "dark",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "backpropagation",
+   "batch": 2
+  },
+  {
+   "id": "new-sketch-supply-demand",
+   "question": "How do supply and demand set a price?",
+   "screen": "light",
+   "expect": "sketch",
+   "also": [
+    "infocard"
+   ],
+   "subject": "supply and demand",
+   "batch": 2
+  },
+  {
+   "id": "new-dissect-sewing-machine",
+   "question": "Take apart a sewing machine and show me how it makes a stitch.",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "sewing machine",
+   "batch": 2
+  },
+  {
+   "id": "new-dissect-pin-tumbler",
+   "question": "Walk me through how a pin tumbler door lock works inside, step by step.",
+   "screen": "dark",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "pin tumbler",
+   "batch": 2
+  },
+  {
+   "id": "new-dissect-espresso",
+   "question": "Break down how an espresso machine works inside.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "espresso",
+   "batch": 2
+  },
+  {
+   "id": "new-dissect-hard-drive",
+   "question": "Dissect a hard disk drive for me.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "dissect": true,
+   "subject": "hard disk",
+   "batch": 2
+  },
+  {
+   "id": "new-render-mars-rover",
+   "question": "Show me a Mars rover.",
+   "screen": "light",
+   "expect": "render3d",
+   "also": [
+    "infocard"
+   ],
+   "subject": "mars rover",
+   "batch": 2
+  },
+  {
+   "id": "new-render-cello",
+   "question": "What does a cello look like?",
+   "screen": "dark",
+   "expect": "render3d",
+   "subject": "cello",
+   "batch": 2
+  },
+  {
+   "id": "new-point-pull-request",
+   "question": "How do I open a pull request here?",
+   "screen": "light",
+   "expect": "point",
+   "context": "App: GitHub in Chrome, a repository page. Visible elements: tab bar y 150 ('Code' at (60,150), 'Issues' at (140,150), 'Pull requests' at (250,150) size 120x32); yellow banner at y 230 'feature/login had recent pushes' with a green 'Compare & pull request' button at (1180,230) size 190x32; branch menu 'main' at (90,300).",
+   "subject": "pull request",
+   "batch": 2
+  },
+  {
+   "id": "new-point-run-python",
+   "question": "Where do I run this Python file?",
+   "screen": "dark",
+   "expect": "point",
+   "context": "App: VS Code. Visible elements: editor tab 'train.py' at (300,40); a triangle 'Run Python File' button at (1380,40) size 28x28 in the editor title bar; 'Run' menu in the menu bar at (420,10); status bar at y 890 with 'Python 3.12.4' at (1250,890).",
+   "subject": "python file",
+   "batch": 2
+  }
  ]
 }

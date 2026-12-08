@@ -174,11 +174,11 @@ func evalTests() {
     // MARK: prompt, exemplars, profiles
 
     let store = ExemplarStore.load(directory: dir)
-    let stageless: Set<String> = ["screen pointing", "software ml pipeline diagram"]
-    check("eval exemplars: 13 gold answers (8 objects plus 5 Clicky-standard media), unique ids, none a suite object",
-          store.count == 13 && Set(store.map(\.kind)).isSuperset(of: Set(["gear train", "linkage", "siege", "optical system", "clock", "engine", "building", "crusher mill press",
+    let stageless: Set<String> = ["screen pointing", "software ml pipeline diagram", "internet network diagram"]
+    check("eval exemplars: 14 gold answers (8 objects plus 6 Clicky-standard media), unique ids, none a suite object",
+          store.count == 14 && Set(store.map(\.kind)).isSuperset(of: Set(["gear train", "linkage", "siege", "optical system", "clock", "engine", "building", "crusher mill press",
                                                                    "circuit board wiring", "cell organism", "dissect cutaway"]).union(stageless))
-          && Set(store.map(\.id)).count == 13 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
+          && Set(store.map(\.id)).count == 14 && store.allSatisfy { e in !suite.objects.map(\.id).contains(e.id) && nouns.allSatisfy { !e.answer.lowercased().contains($0) && !e.question.lowercased().contains($0) } })
     // Raised from 2600 to 3000 bytes: a circuit answer in the measured style carries four build steps, wires and a wiring-key card.
     check("eval exemplars: every gold answer parses; 3D ones build a stage with all labels resolving, 2D and pointing ones build none; all within 3000 bytes",
           store.allSatisfy { e in
