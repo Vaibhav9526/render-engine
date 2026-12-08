@@ -31,3 +31,9 @@
 {"say":"Water comes in at the centre, the eye of the impeller.","marks":[{"do":"label3d","stageID":"s1","partID":"inlet","text":"Inlet eye"}]}
 {"say":"The vanes fling it outward and the casing pushes it up and out.","marks":[{"do":"label3d","stageID":"s1","partID":"outlet","text":"Outlet"}]}
 {"say":"So: spin, fling, squeeze, and the water keeps flowing.","marks":[{"do":"suggest","text":"Why the snail shape?"},{"do":"suggest","text":"What is cavitation?"}]}
+{"exemplar":{"id":"gold-https-diagram","class":"internet network diagram","keywords":["https","internet","server","servers","website","encrypt","encryption","certificate","browser","network","login","protocol","request","cloud"],"question":"How does HTTPS keep my password secret on its way to a website?"}}
+{"say":"HTTPS locks your password in a box only the site can open.","marks":[{"do":"rect","rect":[140,360,220,90],"color":"blue"},{"do":"text","at":[168,390],"text":"Your browser","size":26}]}
+{"say":"First the site shows a certificate to prove who it is.","marks":[{"do":"rect","rect":[960,360,220,90],"color":"blue"},{"do":"text","at":[990,390],"text":"Web server","size":26},{"do":"arrow","pts":[[955,470],[365,470]],"color":"leaf"},{"do":"text","at":[560,480],"text":"certificate","size":22,"color":"leaf"}]}
+{"say":"Then both sides agree on a secret key nobody else sees.","marks":[{"do":"rect","rect":[560,200,220,80],"color":"tan"},{"do":"text","at":[590,226],"text":"Shared key","size":26},{"do":"arrow","pts":[[365,380],[555,250]]},{"do":"arrow","pts":[[955,380],[785,250]]}]}
+{"say":"Your password travels scrambled, so a snooper sees only noise.","marks":[{"do":"arrow","pts":[[365,410],[955,410]],"color":"red"},{"do":"text","at":[560,340],"text":"x8#Qz!p","size":24,"color":"red"}]}
+{"say":"Want to see what the lock icon checks?","marks":[{"do":"suggest","text":"What does the lock check?"},{"do":"suggest","text":"HTTP vs HTTPS"}]}

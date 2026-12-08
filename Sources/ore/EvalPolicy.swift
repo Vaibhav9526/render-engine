@@ -24,6 +24,8 @@ struct PolicyItem: Codable, Equatable {
     var dissect: Bool?
     /// The subject word(s) that must never appear in a gold exemplar (the list is held out).
     var subject: String
+    /// 1 (or nil): the original 32; 2: the 12 added in the retraining round (kinds that failed before), reported separately.
+    var batch: Int?
 }
 
 struct PolicySuite: Codable, Equatable {
@@ -62,6 +64,10 @@ struct PolicyResult: Codable, Equatable {
     var failures: [String]
     var error: String?
     var rawFile: String?
+    /// The item's batch (1 = the original 32, 2 = the 12 added later).
+    var batch: Int?
+    /// A talk question the model drew for, whose drawing the live app's MediumGuard would drop (the score stays on the raw answer).
+    var guardRescues: Bool?
 }
 
 enum PolicyEval {
@@ -86,7 +92,7 @@ enum PolicyEval {
     /// A line as JSON, forgiving up to four stray closing brackets at its end: the live streaming parser closes the beat at its
     /// own `]}` and ignores the rest, so such a line draws fine and is not a failure.
     static func tolerant(_ line: String) -> [String: Any]? {
-        var text = Substring(line)
+        var text = Substring(MarkShorthand.repair(line))
         for _ in 0..<5 {
             if let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] { return object }
             guard let last = text.last, last == "]" || last == "}" else { return nil }
@@ -177,6 +183,12 @@ enum PolicyEval {
         // Boxes with nothing written inside them (the "empty boxes with labels on the edges" failure).
         if found.contains("sketch") { r.emptyBoxes = rects.filter { box in !texts.contains { box.insetBy(dx: -4, dy: -4).contains($0) } && box.width < 700 }.count }
         if let stage = r.stageBeat { r.beatsAfterStage = beats.count - stage }
+        // Opened also counts when the live app opens it: a closed box casing drawn as glass (CasingRepair) or a box with cut
+        // (StageBuilder.openCutBoxes). The real product also opens by pulling a cover aside (docs/clicky-standard.md).
+        if r.stageBeat != nil, !r.hasCut, let mark = EvalMetrics.parse(text).beats.flatMap(\.marks).first(where: { $0.kind == "stage3d" }) {
+            let parts = StageBuilder.resolved(from: mark).parts
+            r.hasCut = zip(parts, CasingRepair.apply(parts)).contains { $0.opacity != $1.opacity }
+        }
         r.media = found.isEmpty ? ["talk"] : media.filter(found.contains)
         if found.contains("render3d") { r.backing = backing(text: text, screen: screen) }
         return r
@@ -273,7 +285,7 @@ enum PolicyEval {
         "empty-box": "In a 2D diagram write each box's words INSIDE the box; never leave a box empty with its label outside.",
         "json-invalid-line": "Output only JSON Lines, one beat per line; no prose, no code fences.",
         "backing-wrong": "On a dark screen use bright metallic or coloured materials so the model stands out without any backing.",
-        "dissect-no-cutaway": "Dissect and how-it-works-inside questions open the outer shell with \"cut\":180,\"cutAt\":90 so the inside shows.",
+        "dissect-no-cutaway": "Dissect and how-it-works-inside questions open the object: \"cut\":180,\"cutAt\":90 on a round shell, or a cover, lid or dial that moves aside in its own step.",
         "dissect-few-steps": "Dissect mode: give the parts 3 to 5 different \"step\" values, big shell first, working parts next, moving and flowing things last.",
         "dissect-beats-not-steps": "Dissect mode: write exactly one narrated beat per step after the stage beat, then one closing summary beat.",
         "dissect-label-before-part": "Label a part only in the beat whose step brings it in, never earlier.",
@@ -324,6 +336,14 @@ enum PolicyEval {
             lines.append("| \(r.id) | \(r.expect) | \(r.media.joined(separator: "+")) | \(r.medium) | \(r.discipline) | \(r.dissect.map { String(format: "%.2f", $0) } ?? "-") | "
                          + "\(String(format: "%.0f", r.score)) | \(r.error ?? r.failures.joined(separator: ", ")) |")
         }
+        for b in Set(ok.map { $0.batch ?? 1 }).sorted() {
+            let rows = ok.filter { ($0.batch ?? 1) == b }
+            lines.append("")
+            lines.append("Batch \(b): answers \(rows.count), score \(String(format: "%.1f", mean(rows.map(\.score)))), medium exact \(rows.filter { $0.medium == 1 }.count)/\(rows.count)")
+        }
+        let rescued = ok.filter { $0.guardRescues == true }.map(\.id)
+        lines.append("")
+        lines.append("Raw answers are scored. Talk answers the live MediumGuard would turn back into speech only: \(rescued.count)\(rescued.isEmpty ? "" : " (" + rescued.joined(separator: ", ") + ")")")
         var byExpect: [String: [Double]] = [:]
         for r in ok { byExpect[r.expect, default: []].append(r.score) }
         lines += ["", "By expected medium: " + byExpect.keys.sorted().map { "\($0) \(String(format: "%.1f", mean(byExpect[$0]!))) (n=\(byExpect[$0]!.count))" }.joined(separator: ", ")]
@@ -356,6 +376,7 @@ enum PolicyEval {
                     if rescore {
                         guard let saved = try? String(contentsOf: file, encoding: .utf8) else { continue }
                         text = saved
+                        if let marker = saved.range(of: "\n# ERROR: ") { error = String(saved[marker.upperBound...]); text = String(saved[..<marker.lowerBound]) }
                     } else if let provider {
                         let instructions = AgentPrompt.instructionsWithCatalog(canvas: EvalMetrics.canvas, profile: profile, question: item.question, exemplars: store)
                         calls += 1
@@ -366,7 +387,11 @@ enum PolicyEval {
                     }
                     var result = score(text, item: item, run: run)
                     result.rawFile = file.lastPathComponent
-                    if text.isEmpty { result.error = error ?? "empty answer"; result.score = 0 }
+                    result.batch = item.batch ?? 1
+                    if item.expect == "talk", result.medium < 1, MediumGuard.isTalkOnly(item.question) { result.guardRescues = true }
+                    // A stream that broke off (timeout, lost network) is an error, not an answer, even when part of it arrived.
+                    if text.isEmpty || error != nil { result.error = error ?? "empty answer"; result.score = 0 }
+                    if let error, !text.isEmpty { try? (text + "\n# ERROR: " + error).write(to: file, atomically: true, encoding: .utf8) }
                     results.append(result)
                     print("\(item.id) run \(run): \(result.media.joined(separator: "+")) score \(String(format: "%.0f", result.score)) \(result.failures.joined(separator: ","))")
                 }

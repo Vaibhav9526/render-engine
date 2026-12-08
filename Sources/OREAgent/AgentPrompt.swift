@@ -84,8 +84,8 @@ public enum AgentPrompt {
         3 3D RENDER: anything physical with parts: devices, boards and circuits, machines, tools, vehicles, organs, organisms, cells,
           buildings, instruments. One stage3d, no card. "What is a jellyfish?" -> a 3D jellyfish. "How do I wire a sensor to a
           Pi?" -> 3D boards, chips and wires, never flat boxes. "Show me a violin" -> a 3D violin.
-        4 PAPER SKETCH (2D pen marks, never 3D): abstract things with no physical shape: software, networks, algorithms, ML
-          models, maths and geometry, money, timelines, comparisons, flows. At most 6 rounded rects with their words INSIDE them,
+        4 PAPER SKETCH (2D pen marks, never 3D): abstract things with no physical shape: software, networks and servers, logins, ledgers, ML
+          models, maths, money, timelines, comparisons, flows. At most 6 rounded rects with their words INSIDE them,
           arrows between, left to right. "How does a neural net learn?" -> a box flow. "SQL vs NoSQL?" -> two columns.
         5 INFO CARD: specs, lists, pinouts, pros and cons, a wiring key or a quiz: {"do":"card","style":"info","rect":[x,y,w,h],
           "text":"title"} plus 3–5 short "text" lines inside its rect. Alone for spec or list questions ("specs of the Pixel 9?"),
