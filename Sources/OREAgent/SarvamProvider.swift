@@ -5,6 +5,12 @@ import OREScene
 /// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
 /// deployment (`deepseekv4.1-flash-1017-interactive`, over 200 tokens a second, ₹25 / ₹105) is one ORE_SARVAM_MODEL away.
 /// https://docs.sarvam.ai/api/token-factory/models
+extension SarvamError {
+    var isEmptyAnswer: Bool {
+        switch self { case .noText, .emptyByLength: return true; default: return false }
+    }
+}
+
 public enum SarvamError: Error, LocalizedError, Equatable {
     case missingKey
     case badKey
@@ -181,6 +187,19 @@ public final class SarvamProvider: AgentProvider {
 
     public func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
                     onText: @escaping (String) -> Void) async throws {
+        var wrote = false
+        let thinking = SarvamConfig.reasoningEffort(effort) != "none"
+        do {
+            try await askOnce(instructions: instructions, prompt: prompt, attachments: attachments, effort: effort) { wrote = true; onText($0) }
+        } catch let error as SarvamError where thinking && !wrote && error.isEmptyAnswer {
+            // Thinking can end without an answer (no text, or the budget spent): ask once more without it, and say so.
+            FileHandle.standardError.write(Data("sarvam: no answer after thinking; asking again without thinking\n".utf8))
+            try await askOnce(instructions: instructions, prompt: prompt, attachments: attachments, effort: nil, onText: onText)
+        }
+    }
+
+    private func askOnce(instructions: String, prompt: String, attachments: [URL], effort: String?,
+                         onText: @escaping (String) -> Void) async throws {
         guard let key = key() else { throw SarvamError.missingKey }
         var images: [GeminiImage] = []
         var note = ""
