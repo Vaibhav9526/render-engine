@@ -90,8 +90,8 @@ public struct SarvamConfig {
     public var model = defaultModel
     public var baseURL = defaultBaseURL
     public var sendScreenshots = false
-    public var timeout: TimeInterval = 120
-    public var maxTokens = 16_000
+    public var timeout: TimeInterval = 240   // thinking before a drawing can take a minute or more
+    public var maxTokens = 32_000            // thinking tokens count against this; 16k ran out (emptyByLength)
 
     public init() {}
 
@@ -104,12 +104,14 @@ public struct SarvamConfig {
         return config
     }
 
-    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Thinking tokens are billed as output and slow the first
-    /// word, so the cheap default turns thinking off and only a high effort asks for it.
-    public static func reasoningEffort(_ effort: String?) -> String {
+    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Planning a drawing needs thinking: with it off the model
+    /// stacked storeys at one height and left lids floating (live Colosseum runs). Quick replies (low effort) stay unthought; any
+    /// medium or higher ask, which is every drawing step and the research step, thinks at `ORE_SARVAM_REASONING` (default high).
+    public static func reasoningEffort(_ effort: String?, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let planning = ["none", "low", "medium", "high", "max"].contains(environment["ORE_SARVAM_REASONING"] ?? "") ? environment["ORE_SARVAM_REASONING"]! : "high"
         switch (effort ?? "").lowercased() {
-        case "xhigh": return "high"
-        case "high": return "low"
+        case "xhigh": return "max"
+        case "medium", "high": return planning
         default: return "none"
         }
     }
@@ -274,9 +276,9 @@ extension SarvamProvider: ReferenceResearching {
             + "\nAlso add \"sizeMeters\":[width,height,depth] in real metres for the whole object (use the real value, not a guess of a scale model)."
             + "\nOrder parts from the largest structural mass to the smallest detail (the order they should be built). In \"overall\" give the real height : width : depth ratio. In \"proportions\" give counts for repeated elements (arches per row, piers, columns, windows, steps, floors). Give 8 to 20 parts."
         guard let request = try? SarvamRequest.stream(config: config, key: key, instructions: instructions,
-                                                      prompt: ReferenceResearch.prompt(question: question) + facts, images: photos, effort: "none") else { return nil }
+                                                      prompt: ReferenceResearch.prompt(question: question) + facts, images: photos, effort: "medium") else { return nil }
         let session = self.session
-        let wait = max(budget, 14)
+        let wait = max(budget, 90)   // research thinks too; the talk beats are already playing meanwhile
         let fetch = Task { @MainActor () -> ReferenceStructure? in
             var text = ""
             do { try await Self.stream(request: request, session: session, key: key) { text += $0 } } catch { return nil }

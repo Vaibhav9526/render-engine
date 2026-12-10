@@ -29,8 +29,14 @@ final class StudioStage {
     let normRadius: Float
     private let supports: [Int?]
 
-    init(scene: StageScene, device: MTLDevice) throws {
-        guard (1...128).contains(scene.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+    init(scene raw: StageScene, device: MTLDevice) throws {
+        guard (1...128).contains(raw.parts.count) else { throw StageError("A stage needs 1...128 parts") }
+        var scene = raw
+        let seated = StageSeating.seat(raw.parts)
+        if !seated.moved.isEmpty {
+            scene.parts = seated.parts
+            FileHandle.standardError.write(Data("ore: moved detached parts onto their neighbours: \(seated.moved.joined(separator: ", "))\n".utf8))
+        }
         StageSchedule.use(parts: scene.parts)
         let hasCut = scene.parts.contains { ($0.shape?.cut ?? 0) > 0 }
         let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)

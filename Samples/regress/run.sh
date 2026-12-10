@@ -4,7 +4,7 @@ cd /Users/vaibhavsharma/Documents/curosity/render-engine-v2
 out=$1; mkdir -p $out
 first=${2:-1}; last=${3:-25}
 for n in $(seq $first $last); do
-  q=$(sed -n "${n}p" Samples/regress/queries.txt)
+  q=$(sed -n "${n}p" ${ORE_QUERIES:-Samples/regress/queries.txt})
   id=$(printf "%02d" $n)
   rm -f $out/$id.jsonl
   ORE_PROVIDER=sarvam ORE_AGENT_DUMP=$out/$id.jsonl timeout 150 .build/release/ore ask "$q" > $out/$id.log 2>&1

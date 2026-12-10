@@ -94,8 +94,10 @@ func providerTests() {
           && SarvamConfig.defaultBaseURL == "https://api.sarvam.ai/v2"
           && SarvamConfig.fromEnvironment([:], defaults: UserDefaults(suiteName: "ore.sarvam.test")!).sendScreenshots == false
           && SarvamConfig.fromEnvironment(["ORE_SARVAM_MODEL": "deepseekv4.1-flash-1017-interactive", "ORE_SARVAM_SEND_IMAGES": "1"]).model == "deepseekv4.1-flash-1017-interactive")
-    check("ORE effort maps to Sarvam reasoning_effort", SarvamConfig.reasoningEffort("xhigh") == "high" && SarvamConfig.reasoningEffort("high") == "low"
-          && SarvamConfig.reasoningEffort(nil) == "none" && SarvamConfig.reasoningEffort("medium") == "none")
+    check("ORE effort maps to Sarvam reasoning_effort: drawing steps think (high by default, ORE_SARVAM_REASONING overrides), quick replies do not",
+          SarvamConfig.reasoningEffort("xhigh", environment: [:]) == "max" && SarvamConfig.reasoningEffort("high", environment: [:]) == "high"
+          && SarvamConfig.reasoningEffort(nil, environment: [:]) == "none" && SarvamConfig.reasoningEffort("medium", environment: [:]) == "high"
+          && SarvamConfig.reasoningEffort("medium", environment: ["ORE_SARVAM_REASONING": "low"]) == "low")
     let sarvamRequest = try? SarvamRequest.stream(config: SarvamConfig(), key: "k", instructions: "sys", prompt: "hi", images: [], effort: "medium")
     let sarvamBody = (sarvamRequest?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     check("the Sarvam request is a streaming chat completion with the key header and a string user message",

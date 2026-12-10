@@ -291,6 +291,12 @@ public enum StageBuilder {
                     for m in beats[later].marks where m.kind == "label3d" { if let n = m.partName?.lowercased(), labelSteps[n] == nil { labelSteps[n] = later - index - 1 } }
                 }
                 mark.parts = RingRepair.apply(mark.parts ?? [])
+                let storeys = RingStackRepair.apply(mark.parts ?? [])
+                if !storeys.stacked.isEmpty { FileHandle.standardError.write(Data("ore: stacked ring storeys: \(storeys.stacked.joined(separator: ", "))\n".utf8)) }
+                mark.parts = storeys.parts
+                let seated = ContactRepair.apply(mark.parts ?? [])
+                if !seated.moved.isEmpty { FileHandle.standardError.write(Data("ore: seated floating parts on their supports: \(seated.moved.joined(separator: ", "))\n".utf8)) }
+                mark.parts = seated.parts
                 mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)
@@ -359,7 +365,15 @@ public enum StageBuilder {
                         return beats[index...].contains { $0.marks.contains { $0.kind == "label3d" && (($0.partName?.lowercased()).map { $0 == name } ?? false || $0.partID == i + 1) } }
                     }
                     for i in scene.stage!.parts.indices { if let k = scene.stage!.parts[i].step, k > 0, !named(i, step: k) { total[k, default: 0] += 1 } }
-                    for i in scene.stage!.parts.indices {
+                    // Within a step, parts rise from the ground up (lowest bottom first), so nothing appears floating above
+                    // a support that has not been built yet.
+                    func bottom(_ i: Int) -> Float {
+                        let p = scene.stage!.parts[i], s = p.shape
+                        let height = s?.h ?? (s?.size.map { $0.count > 1 ? $0[1] : 0 } ?? 2 * (s?.r ?? 0))
+                        return (p.pos?.y ?? 0) - height * (s?.stretch.map { $0.count > 1 ? $0[1] : 1 } ?? 1) / 2
+                    }
+                    let rising = scene.stage!.parts.indices.sorted { (bottom($0), $0) < (bottom($1), $1) }
+                    for i in rising {
                         guard let k = scene.stage!.parts[i].step, k > 0 else { continue }
                         guard k < known else { scene.stage!.parts[i].appearAt = 1e6; continue }
                         let beatStart = lineDurations[index..<(index + k)].reduce(0, +)
