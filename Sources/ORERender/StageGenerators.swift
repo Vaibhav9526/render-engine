@@ -184,6 +184,8 @@ enum StageGenerators {
             mesh = lathe(s, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
         case "loft":
             mesh = s.loftSections.map(loft) ?? box(SIMD3(repeating: 1), radius: 0.04)
+        case "extrude", "prism":
+            mesh = extrude(outline: s.points ?? [], depth: max(s.d ?? s.h ?? 0.3, 1e-3))
         case "pipe", "arrow":
             mesh = path(kind, s)
         default:
@@ -206,6 +208,55 @@ enum StageGenerators {
     }
 
     /// Joins corresponding cross-section points. Smooth side normals follow both the profile and the span.
+    /// A flat outline [[x, y], ...] (concave allowed, any winding, no repeated closing point) pushed `depth` along z and centred on it:
+    /// an arch wall, a plate, a gear tooth, a sign, a leaf. Flat caps front and back, flat walls round the rim. Nothing here
+    /// fails: fewer than three usable points give a thin square.
+    static func extrude(outline raw: [[Float]], depth: Float) -> MeshData {
+        var pts = raw.compactMap { $0.count >= 2 && $0[0].isFinite && $0[1].isFinite ? SIMD2($0[0], $0[1]) : nil }
+        if pts.count > 1, pts.first == pts.last { pts.removeLast() }
+        if pts.count < 3 { pts = [SIMD2(-0.5, -0.5), SIMD2(0.5, -0.5), SIMD2(0.5, 0.5), SIMD2(-0.5, 0.5)] }
+        func area(_ p: [SIMD2<Float>]) -> Float { p.indices.reduce(0) { $0 + p[$1].x * p[($1 + 1) % p.count].y - p[($1 + 1) % p.count].x * p[$1].y } / 2 }
+        if area(pts) < 0 { pts.reverse() }   // counter-clockwise from here on
+        // Ear clipping: cut off a convex corner that holds no other point until three corners are left.
+        func cross(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+        func inside(_ p: SIMD2<Float>, _ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Bool {
+            cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
+        }
+        var order = Array(pts.indices), triangles: [(Int, Int, Int)] = []
+        var guardCount = 0
+        while order.count > 3, guardCount < 4 * pts.count * pts.count {
+            guardCount += 1
+            var clipped = false
+            for k in order.indices {
+                let i0 = order[(k + order.count - 1) % order.count], i1 = order[k], i2 = order[(k + 1) % order.count]
+                guard cross(pts[i0], pts[i1], pts[i2]) > 1e-9 else { continue }
+                if order.contains(where: { $0 != i0 && $0 != i1 && $0 != i2 && inside(pts[$0], pts[i0], pts[i1], pts[i2]) }) { continue }
+                triangles.append((i0, i1, i2)); order.remove(at: k); clipped = true; break
+            }
+            if !clipped { order.removeFirst() }   // a degenerate corner: drop it rather than loop
+        }
+        if order.count == 3 { triangles.append((order[0], order[1], order[2])) }
+        var mesh = MeshData()
+        let h = depth / 2
+        for (a, b, c) in triangles {   // front (+z) and back (-z) caps
+            let f = [a, b, c].map { mesh.add(SIMD3(pts[$0].x, pts[$0].y, h), SIMD3(0, 0, 1)) }
+            MeshFactory.triangle(&mesh, f[0], f[1], f[2])
+            let k = [a, c, b].map { mesh.add(SIMD3(pts[$0].x, pts[$0].y, -h), SIMD3(0, 0, -1)) }
+            MeshFactory.triangle(&mesh, k[0], k[1], k[2])
+        }
+        for i in pts.indices {   // the rim: one flat wall per edge, normal pointing out of the outline
+            let p = pts[i], q = pts[(i + 1) % pts.count]
+            let edge = q - p, length = simd_length(edge)
+            guard length > 1e-9 else { continue }
+            let n = SIMD3(edge.y / length, -edge.x / length, 0)
+            let a = mesh.add(SIMD3(p.x, p.y, h), n), b = mesh.add(SIMD3(q.x, q.y, h), n)
+            let c = mesh.add(SIMD3(p.x, p.y, -h), n), d = mesh.add(SIMD3(q.x, q.y, -h), n)
+            MeshFactory.triangle(&mesh, a, c, b)
+            MeshFactory.triangle(&mesh, b, c, d)
+        }
+        return mesh
+    }
+
     static func loft(_ sections: [[SIMD3<Float>]]) -> MeshData {
         var mesh = MeshData()
         let count = sections[0].count

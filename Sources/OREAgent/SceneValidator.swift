@@ -12,7 +12,7 @@ struct SceneValidator {
     private static let stageActions: Set<String> = ["label3d", "pose", "move", "spin", "bob", "orbit", "path", "pulse", "camera"]
     private static let partKinds: Set<String> = ["box", "sphere", "cyl", "cylinder", "cone", "torus", "gear", "roundedbox",
                                                  "capsule", "hemisphere", "frustum", "tube", "spring", "pipe", "piston", "valve", "vase", "wedge",
-                                                 "lathe", "arrow", "glowring", "ring"]
+                                                 "lathe", "arrow", "glowring", "ring", "extrude", "prism"]
 
     /// Next-step pills: at most this many per answer, and this many characters each.
     static let maxSuggestions = 4

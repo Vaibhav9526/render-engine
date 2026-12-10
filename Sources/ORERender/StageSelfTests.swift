@@ -6,6 +6,13 @@ import simd
 /// Exercised by `ore selftest`. The render checks need Metal but no display or window.
 public func stageSelfTests() -> [(String, Bool)] {
     var checks: [(String, Bool)] = []
+    // The extrude generator: an arch outline (concave) becomes a closed solid with caps and walls at +-depth/2.
+    let arch: [[Float]] = [[-0.45, -0.7], [-0.45, 0.7], [0.45, 0.7], [0.45, -0.7], [0.3, -0.7], [0.3, 0.2], [0.15, 0.5], [0, 0.55], [-0.15, 0.5], [-0.3, 0.2], [-0.3, -0.7]]
+    let extruded = StageGenerators.extrude(outline: arch, depth: 0.5)
+    let zs = stride(from: 2, to: extruded.vertices.count, by: 6).map { extruded.vertices[$0] }
+    checks.append(("extrude: an arch outline gives whole triangles with caps at plus and minus half the depth, and bad input still gives a solid",
+                   !extruded.indices.isEmpty && extruded.indices.count % 3 == 0 && abs((zs.max() ?? 0) - 0.25) < 1e-5 && abs((zs.min() ?? 0) + 0.25) < 1e-5
+                   && !StageGenerators.extrude(outline: [], depth: 1).indices.isEmpty))
     let red = try? StageMaterial(part: StagePart(kind: "box", mat: "red"))
     let explicit = try? StageMaterial(part: StagePart(kind: "box", mat: "paint:red", color: "#ff7711"))
     let orange = try? StageMaterial(part: StagePart(kind: "box", mat: "glow:orange"))

@@ -86,7 +86,7 @@ public struct StageShape: Codable, Equatable {
             (try? c.decodeIfPresent([[Float]].self, forKey: Key(k))).flatMap { $0 }.flatMap { $0.allSatisfy { $0.allSatisfy(\.isFinite) } ? $0 : nil }
         }
         size = StageShape.vector(c, "size")
-        w = f("w"); h = f("h"); d = f("d"); r = f("r"); top = f("top"); inner = f("inner"); tube = f("tube")
+        w = f("w"); h = f("h"); d = f("d") ?? f("depth"); r = f("r"); top = f("top"); inner = f("inner"); tube = f("tube")
         wire = f("wire"); tooth = f("tooth"); hole = f("hole"); bevel = f("bevel") ?? f("round")
         head = f("head"); headR = f("headR"); thick = f("thick"); arc = f("arc")
         seg = i("seg"); teeth = i("teeth"); coils = f("coils"); open = b("open"); dome = b("dome")
