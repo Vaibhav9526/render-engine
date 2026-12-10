@@ -87,8 +87,12 @@ enum GeometryClip {
         guard !cut.report.hasInvalidFaces else { return (base, ["clip produced degenerate geometry; kept the original part"]) }
         if source.report.openEdges == 0 {
             guard source.report.isClosed else { return (base, ["clip could not seal a non-manifold or inconsistently wound mesh"]) }
-            guard seal(&mesh, topology: cut, normal: plane.normal), MeshValidation.check(mesh).isClosed else {
-                return (base, ["clip section could not be sealed; kept the original part"])
+            guard seal(&mesh, topology: cut, normal: plane.normal) else {
+                return (base, ["clip section could not be triangulated; kept the original part"])
+            }
+            let sealed = MeshValidation.check(mesh)
+            guard sealed.isClosed else {
+                return (base, ["clip section could not be sealed (\(sealed.openEdges) open edges, \(sealed.degenerateTriangles) degenerate triangles, \(sealed.inconsistentWinding) winding conflicts); kept the original part"])
             }
         }
         return (mesh, [])
@@ -144,19 +148,18 @@ enum GeometryClip {
         guard let loops = boundaries(topology.boundary) else { return false }
         let seed = abs(normal.x) < 0.75 ? SIMD3<Float>(1, 0, 0) : SIMD3<Float>(0, 1, 0)
         let u = simd_normalize(simd_cross(seed, normal)), v = simd_cross(normal, u)
-        let origin = topology.positions[loops[0][0]]
-        let scale = max((mesh.bounds.high - mesh.bounds.low).max(), 1e-12)
-        let projected = topology.positions.map { point -> SIMD2<Float> in
-            let delta = (point - origin) / scale * 1024
-            return SIMD2(simd_dot(delta, u), simd_dot(delta, v))
+        let origin = SIMD3<Double>(topology.positions[loops[0][0]])
+        let projected = topology.positions.map { point -> SIMD2<Double> in
+            let delta = SIMD3<Double>(point) - origin
+            return SIMD2(simd_dot(delta, SIMD3<Double>(u)), simd_dot(delta, SIMD3<Double>(v)))
         }
-        func area(_ loop: [Int]) -> Float {
+        func area(_ loop: [Int]) -> Double {
             loop.indices.reduce(0) { sum, i in
                 let a = projected[loop[i]], b = projected[loop[(i + 1) % loop.count]]
                 return sum + a.x * b.y - b.x * a.y
             }
         }
-        func contains(_ point: SIMD2<Float>, in loop: [Int]) -> Bool {
+        func contains(_ point: SIMD2<Double>, in loop: [Int]) -> Bool {
             var inside = false
             for i in loop.indices {
                 let a = projected[loop[i]], b = projected[loop[(i + 1) % loop.count]]
@@ -187,23 +190,12 @@ enum GeometryClip {
             caps[id] = index
             return index
         }
-        func cross(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float {
+        func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> Double {
             (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
         }
         for i in loops.indices where depth(i).isMultiple(of: 2) {
             var outline = areas[i] > 0 ? loops[i] : Array(loops[i].reversed())
             let holes = loops.indices.filter { parents[$0] == i }.map { areas[$0] < 0 ? loops[$0] : Array(loops[$0].reversed()) }
-            let convex = holes.isEmpty && outline.indices.allSatisfy { j in
-                cross(projected[outline[j]], projected[outline[(j + 1) % outline.count]],
-                      projected[outline[(j + 2) % outline.count]]) >= -0.01
-            }
-            if convex {
-                let centre = outline.reduce(SIMD3<Float>.zero) { $0 + topology.positions[$1] / Float(outline.count) }
-                let hub = mesh.add(centre, normal)
-                let ids = outline.map(vertex)
-                for j in ids.indices { mesh.indices += [hub, ids[j], ids[(j + 1) % ids.count]] }
-                continue
-            }
             let exterior = outline
             for hole in holes {
                 let h = hole.indices.max { projected[hole[$0]].x < projected[hole[$1]].x } ?? 0
@@ -230,10 +222,32 @@ enum GeometryClip {
                 let bridge = Array(hole[h...]) + Array(hole[..<h]) + [start, outline[j]]
                 outline.insert(contentsOf: bridge, at: j + 1)
             }
-            let triangles = StageGenerators.earClip(outline.map { projected[$0] })
-            guard triangles.count == outline.count - 2 else { return false }
-            let ids = outline.map(vertex)
-            for (a, b, c) in triangles { mesh.indices += [ids[a], ids[b], ids[c]] }
+            // The cut inherits intermediate points along side-triangle edges.
+            // Keep them in the cap so every boundary edge has an opposite use.
+            var remaining = outline
+            while remaining.count > 3 {
+                let count = remaining.count
+                guard let ear = remaining.indices.first(where: { j in
+                    let a = projected[remaining[(j + count - 1) % count]]
+                    let b = projected[remaining[j]]
+                    let c = projected[remaining[(j + 1) % count]]
+                    guard cross(a, b, c) > 0 else { return false }
+                    if count == 4 {
+                        let last = projected[remaining[(j + 2) % count]]
+                        guard cross(a, c, last) > 0 else { return false }
+                    }
+                    return !remaining.contains { id in
+                        let p = projected[id]
+                        return p != a && p != b && p != c
+                            && cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
+                    }
+                }) else { return false }
+                mesh.indices += [vertex(remaining[(ear + count - 1) % count]), vertex(remaining[ear]),
+                                 vertex(remaining[(ear + 1) % count])]
+                remaining.remove(at: ear)
+            }
+            guard cross(projected[remaining[0]], projected[remaining[1]], projected[remaining[2]]) > 0 else { return false }
+            mesh.indices += remaining.map(vertex)
         }
         return mesh.vertexCount < StageGenerators.maxVertices
     }

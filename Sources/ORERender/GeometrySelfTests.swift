@@ -38,9 +38,68 @@ func geometrySelfTests() -> [(String, Bool)] {
 
     var empty = heart
     empty.balls = []
+    empty.sticks = []
     let (fallback, fallbackWarnings) = GeometryBlob.build(empty)
-    checks.append(("geometry: zero balls warn and return a small sphere", !fallbackWarnings.isEmpty && closed(fallback)
+    checks.append(("geometry: zero primitives warn and return a small sphere", !fallbackWarnings.isEmpty && closed(fallback)
                    && almost(fallback.bounds.high.y, 0.15) && almost(fallback.bounds.low.y, -0.15)))
+
+    // The original decoded shapes from held-out turns 05 (octopus) and 11 (molar).
+    func decodeParts(_ json: String) -> [StageShape] {
+        (try? JSONDecoder().decode([StageShape].self, from: Data(json.utf8))) ?? []
+    }
+    let octopus = decodeParts(#"""
+    [
+    {"kind":"blob","name":"armPair1","pos":[0,1.0,0],"sticks":[[0,0,0,1.6,-0.6,0.6,0.32,0.1],[1.6,-0.6,0.6,2.6,-1.4,1.2,0.1,0.04],[0,0,0,-1.6,-0.6,0.6,0.32,0.1],[-1.6,-0.6,0.6,-2.6,-1.4,1.2,0.1,0.04]],"blend":0.3,"mat":"paint:tan","step":1},
+    {"kind":"blob","name":"armPair2","pos":[0,1.0,0],"sticks":[[0,0,0,2.2,-0.3,-0.4,0.3,0.09],[2.2,-0.3,-0.4,3.2,-0.9,-0.9,0.09,0.03],[0,0,0,-2.2,-0.3,-0.4,0.3,0.09],[-2.2,-0.3,-0.4,-3.2,-0.9,-0.9,0.09,0.03]],"blend":0.3,"mat":"paint:tan","step":1},
+    {"kind":"blob","name":"armPair3","pos":[0,1.0,0],"sticks":[[0,0,0,1.0,-0.8,-1.4,0.3,0.09],[1.0,-0.8,-1.4,1.6,-1.6,-2.2,0.09,0.03],[0,0,0,-1.0,-0.8,-1.4,0.3,0.09],[-1.0,-0.8,-1.4,-1.6,-1.6,-2.2,0.09,0.03]],"blend":0.3,"mat":"paint:tan","step":1},
+    {"kind":"blob","name":"armPair4","pos":[0,1.0,0],"sticks":[[0,0,0,0.5,-0.9,1.2,0.28,0.08],[0.5,-0.9,1.2,0.8,-1.5,2.0,0.08,0.03],[0,0,0,-0.5,-0.9,1.2,0.28,0.08],[-0.5,-0.9,1.2,-0.8,-1.5,2.0,0.08,0.03]],"blend":0.3,"mat":"paint:tan","step":1}
+    ]
+    """#)
+    checks.append(("geometry: all four live octopus arm pairs mesh from tapered sticks alone",
+                   octopus.count == 4 && octopus.allSatisfy { shape in
+        let (mesh, warnings) = GeometryBlob.build(shape)
+        guard warnings.isEmpty, closed(mesh), let sticks = shape.sticks, sticks.count == 4 else { return false }
+        return [sticks[1], sticks[3]].allSatisfy { stick in
+            let tip = SIMD3(stick[3], stick[4], stick[5])
+            return (0..<mesh.vertexCount).contains { simd_distance(mesh.position($0), tip) < 0.6 }
+        }
+    }))
+    let molar = decodeParts(#"""
+    [
+    {"kind":"blob","name":"crownDentin","step":0,"balls":[[0,3.4,0,2.6],[0,4.6,0,2.4],[1.6,4.4,0,1.5],[-1.6,4.4,0,1.5],[0,4.4,1.6,1.5],[0,4.4,-1.6,1.5]],"blend":0.4,"mat":"ceramic","clip":[0,0,1,0]},
+    {"kind":"blob","name":"rootDentin","step":0,"balls":[[0,1.6,0,1.9],[0,0.2,0,1.6]],"sticks":[[0,1.8,0,1.3,-3.6,0.9,1.5,0.5],[0,1.8,0,-1.3,-3.6,0.9,1.5,0.5],[0,1.8,0,0,-3.8,-1.2,1.5,0.5]],"blend":0.35,"mat":"ceramic","clip":[0,0,1,0]},
+    {"kind":"blob","name":"enamelCap","step":1,"balls":[[0,4.6,0,2.5],[1.7,4.5,0,1.6],[-1.7,4.5,0,1.6],[0,4.5,1.7,1.6],[0,4.5,-1.7,1.6]],"blend":0.35,"mat":"glass","clip":[0,0,1,0]},
+    {"kind":"blob","name":"pulpChamber","step":2,"balls":[[0,3.6,0,1.1],[0,4.4,0,0.9]],"sticks":[[0,4.2,0,1.1,4.9,0,0.5,0.3],[0,4.2,0,-1.1,4.9,0,0.5,0.3],[0,4.2,0,0,4.9,1.1,0.5,0.3],[0,4.2,0,0,4.9,-1.1,0.5,0.3]],"blend":0.3,"mat":"paint:red","clip":[0,0,1,0]}
+    ]
+    """#)
+    checks.append(("geometry: all four live molar blobs seal at the requested plane",
+                   molar.count == 4 && molar.allSatisfy { shape in
+        guard let plane = shape.clip.flatMap(GeometryClip.Plane.init) else { return false }
+        let (base, baseWarnings) = GeometryBlob.build(shape)
+        let (cut, cutWarnings) = GeometryClip.apply(base, plane)
+        return baseWarnings.isEmpty && closed(base) && cutWarnings.isEmpty && closed(cut)
+            && almost(cut.bounds.high.z, 0) && faceCount(cut, normal: SIMD3(0, 0, 1), distance: 0) > 0
+    }))
+
+    let repeated = decodeParts(#"""
+    [
+      {"size":[0.2,0.2,0.2],"around":{"n":8,"offset":[0,0,1]},"stretch":[1,1,0.5]},
+      {"r":1.1,"h":0.2,"stretch":[1,1,0.5]},
+      {"size":[0.2,0.2,0.2],"copies":{"n":3,"step":[0,0,0.6]},"stretch":[1,1,0.5]}
+    ]
+    """#)
+    let ring = StageGenerators.shaped("box", repeated.first ?? StageShape())
+    let tubeBounds = StageGenerators.shaped("tube", repeated.dropFirst().first ?? StageShape()).bounds
+    let ringExtent = ring.bounds.high - ring.bounds.low
+    checks.append(("geometry: stretch turns an eight-box ring into an oval matching a stretched tube",
+                   repeated.count == 3 && closed(ring)
+                   && ring.vertexCount == 8 * StageGenerators.box(SIMD3(repeating: 0.2), radius: 0).vertexCount
+                   && almost(ringExtent.z, ringExtent.x * 0.5)
+                   && simd_distance(ring.bounds.low, tubeBounds.low) < 0.0001
+                   && simd_distance(ring.bounds.high, tubeBounds.high) < 0.0001))
+    let row = StageGenerators.shaped("box", repeated.last ?? StageShape())
+    checks.append(("geometry: stretch scales spacing between linear copies",
+                   repeated.count == 3 && closed(row) && almost(row.bounds.high.z - row.bounds.low.z, 0.7)))
 
     var cylinder = StageShape()
     cylinder.r = 0.65

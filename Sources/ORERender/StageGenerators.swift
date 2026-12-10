@@ -279,11 +279,11 @@ enum StageGenerators {
                 mesh = mesh.transformed(float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(d))))
             }
         }
+        if let a = s.around, a.n > 1 { mesh = around(mesh, a) }
+        if let c = s.copies, c.n > 1, c.step.count >= 3 { mesh = copies(mesh, n: c.n, step: SIMD3(c.step[0], c.step[1], c.step[2])) }
         if let st = s.stretch, st.count >= 3, st.allSatisfy({ $0.isFinite && abs($0) > 1e-4 }), SIMD3(st[0], st[1], st[2]) != SIMD3(repeating: 1) {
             mesh = mesh.transformed(Mat.scale(SIMD3(st[0], st[1], st[2])))
         }
-        if let a = s.around, a.n > 1 { mesh = around(mesh, a) }
-        if let c = s.copies, c.n > 1, c.step.count >= 3 { mesh = copies(mesh, n: c.n, step: SIMD3(c.step[0], c.step[1], c.step[2])) }
         return mesh
     }
 
