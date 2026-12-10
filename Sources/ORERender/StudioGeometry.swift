@@ -43,7 +43,7 @@ final class StudioStage {
         guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
             throw StageError("3D orbit rate must be between −2π and 2π radians per second")
         }
-        let elevation = scene.elevation ?? StageFraming.defaultElevation
+        var elevation = scene.elevation ?? StageFraming.defaultElevation
         guard (0...45).contains(elevation) else { throw StageError("3D elevation must be between 0 and 45 degrees") }
         var meshes: [String: (MeshData, GPUMesh)] = [:]
         var parts: [StudioPart] = []
@@ -183,6 +183,12 @@ final class StudioStage {
             if simd_length(SIMD2(side.x, side.z)) > 0.35 * Float(cutDirections.count) { yaw0 = atan2(side.x, side.z) }
         }
         let fitModel = modelFit && meshPointCount > 0
+        // Clicky looks down on flat, wide models (a stadium, a plate, a board) from about 35 degrees and nearly level at tall ones.
+        if scene.elevation == nil, low.x.isFinite {
+            let size = high - low
+            let flat = size.y / max(size.x, size.z, 0.001)
+            elevation = StageFraming.defaultElevation + 18 * min(max((0.5 - flat) / 0.25, 0), 1)
+        }
         let framing = StageFraming(points: fitModel ? Array(extent.prefix(meshPointCount)) : extent, orbit: orbit, elevation: elevation,
                                    occupancy: scene.fitSheet == true && !fitModel ? 1 / 1.12 : 0.79, yaw0: yaw0,
                                    sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil,
