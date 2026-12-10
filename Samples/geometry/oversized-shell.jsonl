@@ -1,0 +1,1 @@
+{"say":"An oversized offset keeps the section solid.","marks":[{"do":"stage3d","stageID":"solid","rect":[375,150,690,600],"parts":[{"id":"solid","kind":"sphere","r":0.8,"clip":[0,1,0,0],"thick":1.1,"mat":"foam","rot":[18,0,-10]}],"camera":{"orbit":0}}]}

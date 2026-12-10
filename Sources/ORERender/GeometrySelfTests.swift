@@ -1,0 +1,157 @@
+import Foundation
+import OREScene
+import simd
+
+func geometrySelfTests() -> [(String, Bool)] {
+    func closed(_ mesh: MeshData) -> Bool {
+        !mesh.indices.isEmpty && mesh.vertexCount < StageGenerators.maxVertices && MeshValidation.check(mesh).isClosed
+    }
+    func almost(_ a: Float, _ b: Float) -> Bool { abs(a - b) < 0.0001 }
+    func faceCount(_ mesh: MeshData, normal: SIMD3<Float>, distance: Float) -> Int {
+        stride(from: 0, to: mesh.indices.count, by: 3).filter { i in
+            mesh.indices[i..<(i + 3)].allSatisfy {
+                simd_distance(mesh.normal(Int($0)), normal) < 0.0001
+                    && almost(simd_dot(mesh.position(Int($0)), normal), distance)
+            }
+        }.count
+    }
+
+    var heart = StageShape()
+    heart.balls = [[-0.44, 0.37, 0, 0.57], [0.44, 0.37, 0, 0.57], [0, -0.22, 0, 0.53]]
+    heart.sticks = [[-0.40, 0.27, 0, 0, -0.94, 0, 0.39, 0.10], [0.40, 0.27, 0, 0, -0.94, 0, 0.39, 0.10]]
+    heart.blend = 0.25
+    heart.detail = 8
+    let (heartMesh, heartWarnings) = GeometryBlob.build(heart)
+    let groups = MeshValidation.topology(heartMesh)
+    let heartVolume = stride(from: 0, to: heartMesh.indices.count, by: 3).reduce(Float.zero) { sum, i in
+        let a = heartMesh.position(Int(heartMesh.indices[i]))
+        let b = heartMesh.position(Int(heartMesh.indices[i + 1]))
+        let c = heartMesh.position(Int(heartMesh.indices[i + 2]))
+        return sum + simd_dot(a, simd_cross(b, c)) / 6
+    }
+    var checks = [
+        ("geometry: three-ball two-stick heart is closed and finite", heartWarnings.isEmpty && closed(heartMesh)
+         && heartMesh.bounds.low.y < -0.95 && groups.positions.count == heartMesh.vertexCount && heartVolume > 0
+         && (0..<heartMesh.vertexCount).allSatisfy { almost(simd_length(heartMesh.normal($0)), 1) }),
+        ("geometry: surface nets stay below 120k vertices", heartMesh.vertexCount > 100 && heartMesh.vertexCount < 120_000)
+    ]
+
+    var empty = heart
+    empty.balls = []
+    let (fallback, fallbackWarnings) = GeometryBlob.build(empty)
+    checks.append(("geometry: zero balls warn and return a small sphere", !fallbackWarnings.isEmpty && closed(fallback)
+                   && almost(fallback.bounds.high.y, 0.15) && almost(fallback.bounds.low.y, -0.15)))
+
+    var cylinder = StageShape()
+    cylinder.r = 0.65
+    cylinder.h = 1.6
+    cylinder.clip = [0, 2, 0, 0]
+    let cylinderMesh = StageGenerators.shaped("cylinder", cylinder)
+    checks.append(("geometry: cylinder middle clip seals a flat face", closed(cylinderMesh)
+                   && almost(cylinderMesh.bounds.high.y, 0) && faceCount(cylinderMesh, normal: SIMD3(0, 1, 0), distance: 0) > 0))
+
+    var lathe = StageShape()
+    lathe.profile = [[0.7, -0.8], [0.55, -0.25], [0.74, 0.4], [0.6, 0.8]]
+    lathe.clip = [0, 1, 0, 0]
+    let openCut = StageGenerators.shaped("lathe", lathe)
+    let openReport = MeshValidation.check(openCut)
+    checks.append(("geometry: open lathe clips without a section face", !openCut.indices.isEmpty && !openReport.hasInvalidFaces
+                   && openReport.openEdges > 0 && almost(openCut.bounds.high.y, 0)
+                   && faceCount(openCut, normal: SIMD3(0, 1, 0), distance: 0) == 0))
+
+    var sphere = StageShape()
+    sphere.r = 1
+    let sphereMesh = StageGenerators.shaped("sphere", sphere)
+    sphere.thick = 0.2
+    let shell = StageGenerators.shaped("sphere", sphere)
+    checks.append(("geometry: sphere thickness adds a consistently wound inner wall", closed(shell)
+                   && shell.vertexCount == sphereMesh.vertexCount * 2
+                   && (sphereMesh.vertexCount..<shell.vertexCount).allSatisfy {
+                       almost(simd_length(shell.position($0)), 0.8) && simd_dot(shell.position($0), shell.normal($0)) < -0.79
+                   }))
+
+    sphere.clip = [0, 1, 0, 0]
+    let rim = StageGenerators.shaped("sphere", sphere)
+    let planar = (0..<rim.vertexCount).filter { rim.normal($0) == SIMD3(0, 1, 0) && almost(rim.position($0).y, 0) }
+    checks.append(("geometry: clipped sphere shell seals the rim around its cavity", closed(rim) && almost(rim.bounds.high.y, 0)
+                   && planar.contains { almost(simd_length(rim.position($0)), 0.8) }
+                   && planar.contains { almost(simd_length(rim.position($0)), 1) }
+                   && planar.allSatisfy { simd_length(rim.position($0)) > 0.79 }))
+
+    lathe.thick = 0.1
+    let latheShell = StageGenerators.shaped("lathe", lathe)
+    checks.append(("geometry: clipping a thick open lathe seals both rims", closed(latheShell)
+                   && almost(latheShell.bounds.high.y, 0)))
+
+    var tube = cylinder
+    tube.inner = 0.38
+    let tubeCut = StageGenerators.shaped("tube", tube)
+    let section = (0..<tubeCut.vertexCount).filter { tubeCut.normal($0) == SIMD3(0, 1, 0) && almost(tubeCut.position($0).y, 0) }
+    checks.append(("geometry: planar tube section retains the through-hole", closed(tubeCut) && almost(tubeCut.bounds.high.y, 0)
+                   && !section.isEmpty && section.allSatisfy { simd_length(tubeCut.position($0)) > 0.36 }))
+
+    let (solid, warnings) = GeometryShell.apply(sphereMesh, clipped: sphereMesh, plane: nil, thickness: 1.2)
+    checks.append(("geometry: thickness above half the extent warns and keeps a solid", warnings.contains { $0.contains("half") }
+                   && solid.vertices == sphereMesh.vertices && solid.indices == sphereMesh.indices))
+
+    var arch = StageShape()
+    arch.points = [[-1, -1], [-1, 1], [1, 1], [1, -1], [0.55, -1], [0.55, 0.2], [0, 0.55], [-0.55, 0.2], [-0.55, -1]]
+    arch.d = 0.5
+    let extrude = StageGenerators.shaped("extrude", arch)
+    checks.append(("geometry: concave extrude stays closed", closed(extrude) && almost(extrude.bounds.high.z, 0.25)))
+
+    arch.clip = [0, 1, 0, -0.4]
+    let separated = StageGenerators.shaped("extrude", arch)
+    let caps = (0..<separated.vertexCount).filter { separated.normal($0) == SIMD3(0, 1, 0)
+        && almost(separated.position($0).y, -0.4) }
+    checks.append(("geometry: concave clip seals separate islands without bridging the arch",
+                   closed(separated) && almost(separated.bounds.high.y, -0.4) && !caps.isEmpty
+                   && caps.allSatisfy { abs(separated.position($0).x) >= 0.5499 }))
+
+    var loft = StageShape()
+    let bottom: [[Float]] = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]
+    loft.sections = [bottom, bottom.map { [$0[0] / 2, 1, $0[2] / 2] }]
+    let loftMesh = StageGenerators.shaped("loft", loft)
+    checks.append(("geometry: equal-size loft sections remain a closed part", closed(loftMesh)
+                   && almost(loftMesh.bounds.high.y, 1) && almost(loftMesh.bounds.low.y, -1)))
+
+    var oblique = StageShape()
+    oblique.size = [2, 2, 2]
+    oblique.clip = [2, -1, 1, 0.3]
+    let obliqueBox = StageGenerators.shaped("box", oblique)
+    let plane = GeometryClip.Plane(oblique.clip ?? [])
+    checks.append(("geometry: oblique clip respects the unnormalized plane", closed(obliqueBox) && plane.map { plane in
+        faceCount(obliqueBox, normal: plane.normal, distance: plane.distance) > 0
+            && (0..<obliqueBox.vertexCount).allSatisfy { simd_dot(obliqueBox.position($0), plane.normal) <= plane.distance + 0.0001 }
+    } == true))
+
+    var invalid = StageShape()
+    invalid.balls = [[.nan, 0, 0, 1]]
+    invalid.sticks = [[0]]
+    let (bad, badWarnings) = GeometryBlob.build(invalid)
+    let decoded = try? JSONDecoder().decode(StageShape.self, from: Data(#"{"balls":[["NaN",0,0,1]],"clip":[0,0,0,1],"thick":"NaN","detail":1e35}"#.utf8))
+    checks.append(("geometry: NaN and missing inputs warn with finite fallbacks",
+                   closed(bad) && !badWarnings.isEmpty
+                   && !GeometryBlob.build(StageShape()).1.isEmpty
+                   && GeometryClip.Plane([.nan, 0, 0, 0]) == nil
+                   && GeometryClip.Plane([0, 0, 0, 1]) == nil
+                   && closed(StageGenerators.shaped("blob", decoded ?? StageShape()))
+                   && closed(StageGenerators.shaped("loft", StageShape()))))
+
+    var malformed = MeshData()
+    let n = SIMD3<Float>(0, 0, 1)
+    for p in [SIMD3<Float>(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(.nan, 0, 0)] {
+        _ = malformed.add(p, n)
+    }
+    malformed.indices = [0, 1, 2, 0, 1, 3, 0, 0, 1, 0, 1, 10]
+    let report = MeshValidation.check(malformed)
+    checks.append(("geometry: validator reports non-finite, degenerate, open, winding and index faults",
+                   report.nonFiniteValues == 1 && report.degenerateTriangles == 1 && report.openEdges == 4
+                   && report.inconsistentWinding == 1 && report.invalidIndices == 1))
+
+    checks.append(("geometry: soft finishes are matte", ["flesh", "skin", "fabric", "foam", "rubber"].allSatisfy {
+        guard let material = try? StageMaterial(part: StagePart(kind: "sphere", mat: $0)) else { return false }
+        return material.surface.x >= 0.8 && material.surface.y == 0 && material.surface.z == 0
+    }))
+    return checks
+}

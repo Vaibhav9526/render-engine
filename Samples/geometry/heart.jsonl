@@ -1,0 +1,1 @@
+{"say":"Three overlapping balls and two tapered sticks form a smooth heart.","marks":[{"do":"stage3d","stageID":"heart","rect":[375,150,690,600],"parts":[{"id":"heart","kind":"blob","balls":[[-0.44,0.37,0,0.57],[0.44,0.37,0,0.57],[0,-0.22,0,0.53]],"sticks":[[-0.40,0.27,0,0,-0.94,0,0.39,0.10],[0.40,0.27,0,0,-0.94,0,0.39,0.10]],"blend":0.25,"detail":8,"mat":"flesh"}]}]}

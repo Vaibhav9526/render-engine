@@ -1,0 +1,1 @@
+{"say":"The concave outline becomes a capped arch.","marks":[{"do":"stage3d","stageID":"arch","rect":[375,150,690,600],"parts":[{"id":"arch","kind":"extrude","points":[[-1,-1],[-1,1],[1,1],[1,-1],[0.55,-1],[0.55,0.2],[0,0.55],[-0.55,0.2],[-0.55,-1]],"depth":0.5,"bevel":0,"mat":"matte:tan"}]}]}
