@@ -1,0 +1,1 @@
+{"say":"The plane divides this cylinder at its midpoint and seals the exposed section.","marks":[{"do":"stage3d","stageID":"section","rect":[375,150,690,600],"parts":[{"id":"barrel","kind":"cylinder","r":0.65,"h":1.6,"clip":[0,1,0,0],"bevel":0,"mat":"matte:sky","rot":[18,0,-10]}],"camera":{"orbit":0}}]}

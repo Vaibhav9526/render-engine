@@ -1,0 +1,1 @@
+{"say":"An empty blob falls back to a small foam sphere.","marks":[{"do":"stage3d","stageID":"fallback","rect":[375,150,690,600],"parts":[{"id":"empty","kind":"blob","balls":[],"mat":"foam"}]}]}

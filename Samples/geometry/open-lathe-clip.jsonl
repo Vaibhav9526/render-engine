@@ -1,0 +1,1 @@
+{"say":"The planar cut leaves the lathe mouth open.","marks":[{"do":"stage3d","stageID":"profile","rect":[375,150,690,600],"parts":[{"id":"open","kind":"lathe","profile":[[0.7,-0.8],[0.55,-0.25],[0.74,0.4],[0.6,0.8]],"clip":[0,1,0,0],"mat":"fabric","rot":[18,0,-10]}],"camera":{"orbit":0}}]}

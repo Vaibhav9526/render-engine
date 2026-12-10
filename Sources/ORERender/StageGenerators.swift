@@ -150,16 +150,38 @@ enum StageGenerators {
 
     // MARK: Parametric parts
 
-    static func shaped(_ kind: String, _ s: StageShape) -> MeshData {
+    static func shaped(_ kind: String, _ shape: StageShape) -> MeshData {
+        var s = shape
+        var warnings: [String] = []
+        let finiteFields: [(String, WritableKeyPath<StageShape, Float?>)] = [
+            ("w", \.w), ("h", \.h), ("depth", \.d), ("r", \.r), ("top", \.top), ("inner", \.inner),
+            ("tube", \.tube), ("wire", \.wire), ("tooth", \.tooth), ("hole", \.hole), ("bevel", \.bevel),
+            ("head", \.head), ("headR", \.headR), ("arc", \.arc), ("coils", \.coils), ("cut", \.cut), ("cutAt", \.cutAt)
+        ]
+        for (name, path) in finiteFields where s[keyPath: path]?.isFinite == false {
+            warnings.append("ignored non-finite \(name)")
+            s[keyPath: path] = nil
+        }
+        defer {
+            for warning in warnings {
+                FileHandle.standardError.write(Data("geometry: \(kind): \(warning)\n".utf8))
+            }
+        }
         let seg = min(max(s.seg ?? (kind == "lathe" ? 64 : 48), 3), 128)
         var mesh: MeshData
         let cut = s.cut.flatMap { $0 > 0 ? min($0, 340) : nil }
         let revolveStart: Float = cut.map { ((s.cutAt ?? 0) + $0 / 2) * .pi / 180 } ?? ((s.cutAt ?? 0) * .pi / 180)
         let sweep: Float = cut.map { (360 - $0) * .pi / 180 } ?? (s.arc.map { min(max($0, 1), 360) * .pi / 180 } ?? 2 * .pi)
+        var legacyThickness = false
         switch kind {
         case "box", "roundedbox", "rbox":
             let size: SIMD3<Float>
-            if let v = s.size, v.count >= 3 { size = SIMD3(v[0], v[1], v[2]) } else { size = SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1) }
+            if let v = s.size, v.count >= 3, v.prefix(3).allSatisfy(\.isFinite) {
+                size = SIMD3(v[0], v[1], v[2])
+            } else {
+                if s.size != nil { warnings.append("size needs three finite dimensions; used w, h and d") }
+                size = SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1)
+            }
             mesh = box(simd_max(simd_abs(size), SIMD3(repeating: 1e-4)), radius: s.bevel ?? 0)
         case "cyl", "cylinder", "cone", "frustum", "tube":
             let r = max(s.r ?? 0.5, 1e-4)
@@ -167,6 +189,10 @@ enum StageGenerators {
             let hollow = kind == "tube"
             mesh = cylinder(r: r, top: max(top, 0), h: max(s.h ?? 1, 1e-4), inner: hollow ? min(s.inner ?? r * 0.8, r * 0.98) : nil,
                             bevel: s.bevel ?? 0, seg: seg, start: revolveStart, sweep: sweep, open: s.open == true)
+        case "blob":
+            let built = GeometryBlob.build(s)
+            mesh = built.0
+            warnings += built.1
         case "sphere":
             mesh = sphere(r: max(s.r ?? 0.5, 1e-4), dome: s.dome == true, seg: seg, start: revolveStart, sweep: sweep)
         case "capsule":
@@ -181,17 +207,71 @@ enum StageGenerators {
             mesh = MeshFactory.spring(turns: min(max(s.coils ?? 8, 0.5), 60), coil: max(s.r ?? 0.5, wire), wire: wire,
                                       height: max(s.h ?? 2, 2 * wire + 1e-3), stepsPerTurn: 32, sides: 12)
         case "lathe":
-            mesh = lathe(s, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
+            var profile = s
+            profile.thick = nil
+            let usable = (s.profile ?? []).filter { $0.count >= 2 && $0[0].isFinite && $0[1].isFinite }
+            if usable.count < 2 { warnings.append("lathe needs at least two usable profile points; used a cylinder") }
+            mesh = lathe(profile, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
+            // The existing profile miter preserves revolved shell geometry, including poles and angular cuts.
+            if s.clip == nil, let t = s.thick, t > 1e-5, t < (mesh.bounds.high - mesh.bounds.low).min() / 2,
+               let first = usable.first, let last = usable.last, usable.count >= 2,
+               !(usable.count > 2 && simd_distance(SIMD2(first[0], first[1]), SIMD2(last[0], last[1])) < 1e-6) {
+                mesh = lathe(s, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
+                legacyThickness = true
+            }
         case "loft":
-            mesh = s.loftSections.map(loft) ?? box(SIMD3(repeating: 1), radius: 0.04)
+            if let sections = s.loftSections {
+                mesh = loft(sections)
+            } else {
+                warnings.append("loft needs at least two finite, equal-size sections; used a box")
+                mesh = box(SIMD3(repeating: 1), radius: 0.04)
+            }
         case "extrude", "prism":
+            let valid = (s.points ?? []).filter { $0.count >= 2 && $0.prefix(2).allSatisfy(\.isFinite) }
+            if valid.count < 3 || valid.count != s.points?.count {
+                warnings.append("extrude needs a finite outline with at least three points")
+            }
             mesh = extrude(outline: s.points ?? [], depth: max(s.d ?? s.h ?? 0.3, 1e-3))
         case "pipe", "arrow":
             mesh = path(kind, s)
         default:
-            // Unknown kinds are a plain box, never a failure.
-            mesh = box(SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1), radius: s.bevel ?? 0.04)
+            let fixedKinds = ["wedge", "piston", "valve", "vase", "hemisphere"]
+            if (s.clip != nil || s.thick != nil), fixedKinds.contains(kind), let fixed = MeshFactory.make(kind) {
+                mesh = fixed
+            } else {
+                // Unknown kinds are a plain box, never a failure.
+                mesh = box(SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1), radius: s.bevel ?? 0.04)
+            }
         }
+        if mesh.indices.isEmpty || mesh.vertices.contains(where: { !$0.isFinite }) {
+            warnings.append("base geometry is empty or non-finite; used a small box")
+            mesh = box(SIMD3(repeating: 0.3), radius: 0)
+        }
+        let base = mesh
+        var plane: GeometryClip.Plane?
+        if let values = s.clip {
+            if let cut = GeometryClip.Plane(values) {
+                let clipped = GeometryClip.apply(base, cut)
+                mesh = clipped.0
+                warnings += clipped.1
+                if clipped.1.isEmpty { plane = cut }
+            } else {
+                warnings.append("clip needs four finite values and a nonzero normal; ignored")
+            }
+        }
+        if let thickness = s.thick, !legacyThickness {
+            let shell = GeometryShell.apply(base, clipped: mesh, plane: plane, thickness: thickness)
+            mesh = shell.0
+            warnings += shell.1
+        }
+        #if DEBUG
+        let report = MeshValidation.check(mesh)
+        if report.hasInvalidFaces || report.openEdges > 0 || report.inconsistentWinding > 0 || report.nonManifoldEdges > 0 {
+            warnings.append("mesh check: \(report.nonFiniteValues) non-finite, \(report.degenerateTriangles) degenerate, "
+                            + "\(report.openEdges) open edges, \(report.inconsistentWinding) winding conflicts, "
+                            + "\(report.nonManifoldEdges) non-manifold edges, \(report.invalidIndices) invalid indices")
+        }
+        #endif
         // Axis: the part's long axis (+y) turned to the requested direction.
         if let a = s.axis, a.count >= 3, a.allSatisfy(\.isFinite) {
             let d = SIMD3(a[0], a[1], a[2])

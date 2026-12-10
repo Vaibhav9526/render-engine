@@ -5,7 +5,7 @@ import simd
 
 /// Exercised by `ore selftest`. The render checks need Metal but no display or window.
 public func stageSelfTests() -> [(String, Bool)] {
-    var checks: [(String, Bool)] = []
+    var checks = geometrySelfTests()
     // The extrude generator: an arch outline (concave) becomes a closed solid with caps and walls at +-depth/2.
     let arch: [[Float]] = [[-0.45, -0.7], [-0.45, 0.7], [0.45, 0.7], [0.45, -0.7], [0.3, -0.7], [0.3, 0.2], [0.15, 0.5], [0, 0.55], [-0.15, 0.5], [-0.3, 0.2], [-0.3, -0.7]]
     let extruded = StageGenerators.extrude(outline: arch, depth: 0.5)

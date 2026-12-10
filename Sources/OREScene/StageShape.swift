@@ -31,7 +31,7 @@ public struct StageShape: Codable, Equatable {
     public var bevel: Float?
     public var head: Float?
     public var headR: Float?
-    /// Wall thickness of a lathe given as an open outline (solidified toward the axis).
+    /// Part-local inward shell thickness.
     public var thick: Float?
     public var arc: Float?
     public var seg: Int?
@@ -41,6 +41,12 @@ public struct StageShape: Codable, Equatable {
     public var dome: Bool?
     public var profile: [[Float]]?
     public var points: [[Float]]?
+    public var balls: [[Float]]?
+    public var sticks: [[Float]]?
+    public var blend: Float?
+    public var detail: Int?
+    /// Local half-space [nx, ny, nz, d]. Keep points where n · p <= d.
+    public var clip: [Float]?
     /// Corresponding perimeter points on successive +y cross sections, with no repeated closing point.
     public var sections: [[[Float]]]?
     /// Direction the part's long axis points (default +y). Accepts "x", "-z", or a vector.
@@ -80,7 +86,7 @@ public struct StageShape: Codable, Equatable {
     public init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: Key.self) else { return }
         func f(_ k: String) -> Float? { (try? c.decodeIfPresent(Float.self, forKey: Key(k))).flatMap { $0 }.flatMap { $0.isFinite ? $0 : nil } }
-        func i(_ k: String) -> Int? { f(k).map { Int($0.rounded()) } }
+        func i(_ k: String) -> Int? { f(k).flatMap { Int(exactly: $0.rounded()) } }
         func b(_ k: String) -> Bool? { (try? c.decodeIfPresent(Bool.self, forKey: Key(k))).flatMap { $0 } }
         func m(_ k: String) -> [[Float]]? {
             (try? c.decodeIfPresent([[Float]].self, forKey: Key(k))).flatMap { $0 }.flatMap { $0.allSatisfy { $0.allSatisfy(\.isFinite) } ? $0 : nil }
@@ -88,9 +94,26 @@ public struct StageShape: Codable, Equatable {
         size = StageShape.vector(c, "size")
         w = f("w"); h = f("h"); d = f("d") ?? f("depth"); r = f("r"); top = f("top"); inner = f("inner"); tube = f("tube")
         wire = f("wire"); tooth = f("tooth"); hole = f("hole"); bevel = f("bevel") ?? f("round")
-        head = f("head"); headR = f("headR"); thick = f("thick"); arc = f("arc")
+        head = f("head"); headR = f("headR"); thick = f("thick") ?? (c.contains(Key("thick")) ? 0 : nil); arc = f("arc")
         seg = i("seg"); teeth = i("teeth"); coils = f("coils"); open = b("open"); dome = b("dome")
         profile = m("profile"); points = m("points")
+        // Preserve invalid new fields as invalid shapes so the kernel can warn at the build entry.
+        func rows(_ name: String) -> [[Float]]? {
+            let key = Key(name)
+            guard c.contains(key) else { return nil }
+            guard var list = try? c.nestedUnkeyedContainer(forKey: key) else { return [[]] }
+            var result: [[Float]] = []
+            while !list.isAtEnd, result.count <= 64 {
+                guard let item = try? list.superDecoder() else { break }
+                result.append((try? item.singleValueContainer().decode([Float].self)) ?? [])
+            }
+            return result
+        }
+        balls = rows("balls")
+        sticks = rows("sticks")
+        clip = (try? c.decode([Float].self, forKey: Key("clip"))) ?? (c.contains(Key("clip")) ? [] : nil)
+        blend = f("blend") ?? (c.contains(Key("blend")) ? 0 : nil)
+        detail = i("detail") ?? (c.contains(Key("detail")) ? 0 : nil)
         sections = try? c.decodeIfPresent([[[Float]]].self, forKey: Key("sections"))
         axis = StageShape.vector(c, "axis")
         stretch = StageShape.vector(c, "stretch")
