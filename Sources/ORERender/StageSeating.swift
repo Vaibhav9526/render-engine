@@ -34,7 +34,7 @@ enum StageSeating {
         guard let first = all.first else { return (parts, []) }
         let model = all.dropFirst().reduce(first) { Box(low: simd_min($0.low, $1.low), high: simd_max($0.high, $1.high)) }
         let size = simd_length(model.high - model.low)
-        let touch = 0.01 * size
+        let touch = 0.03 * size   // a sliver of air (a bird on its perch) is not floating; only a visible gap is
         func still(_ p: StagePart) -> Bool {
             let quiet = (p.actions ?? []).isEmpty && (p.loops ?? []).isEmpty
             return p.parent == nil && quiet && (p.pose ?? []).isEmpty
@@ -51,8 +51,10 @@ enum StageSeating {
             let below = others.filter { _, b in b.high.y <= me.low.y + touch && gap(me, b).x <= touch && gap(me, b).z <= touch }
             if let top = below.map({ $0.1.high.y }).max(), me.low.y - top <= max(own, 0.25 * (model.high.y - model.low.y)) {
                 shift = SIMD3(0, top - me.low.y, 0)
-            } else if let (_, near) = others.min(by: { simd_length(gap(me, $0.1)) < simd_length(gap(me, $1.1)) }) {
-                // 2. Just beside its neighbour (a head off a body): close the small gap toward it.
+            } else if ["blob", "sphere", "capsule"].contains(out[i].kind),
+                      let (_, near) = others.min(by: { simd_length(gap(me, $0.1)) < simd_length(gap(me, $1.1)) }),
+                      own < simd_reduce_max(near.high - near.low) {
+                // 2. A small round or soft part just beside a bigger one (a head off a body): close the gap toward it.
                 let g = gap(me, near)
                 if simd_length(g) <= own {   // within one of its own sizes: it belongs to that neighbour
                     let sx: Float = me.low.x > near.high.x ? -1 : 1

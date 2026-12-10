@@ -294,9 +294,6 @@ public enum StageBuilder {
                 let storeys = RingStackRepair.apply(mark.parts ?? [])
                 if !storeys.stacked.isEmpty { FileHandle.standardError.write(Data("ore: stacked ring storeys: \(storeys.stacked.joined(separator: ", "))\n".utf8)) }
                 mark.parts = storeys.parts
-                let seated = ContactRepair.apply(mark.parts ?? [])
-                if !seated.moved.isEmpty { FileHandle.standardError.write(Data("ore: seated floating parts on their supports: \(seated.moved.joined(separator: ", "))\n".utf8)) }
-                mark.parts = seated.parts
                 mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)

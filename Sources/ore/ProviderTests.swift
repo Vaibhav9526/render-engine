@@ -102,7 +102,7 @@ func providerTests() {
     let sarvamBody = (sarvamRequest?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     check("the Sarvam request is a streaming chat completion with the key header and a string user message",
           sarvamRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/chat/completions" && sarvamRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
-          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == "none"
+          && sarvamBody?["stream"] as? Bool == true && sarvamBody?["reasoning_effort"] as? String == SarvamConfig.reasoningEffort("medium")
           && ((sarvamBody?["messages"] as? [[String: Any]])?.last?["content"] as? String) == "hi")
     var sse = SarvamSSEParser()
     check("the Sarvam stream parser yields content, ignores reasoning, reports finish and done",

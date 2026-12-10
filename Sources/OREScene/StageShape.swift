@@ -301,7 +301,6 @@ public enum StageRepair {
             let q = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(a))
             transform { q.act($0) }
         }
-        if let st = vec(s.stretch), simd_abs(st).min() > 1e-4 { transform { $0 * st } }
         if let a = s.around, a.n > 1 {
             // Turn one copy (twisted, then offset) through a full revolution: the ring's bounds are those of its swept points.
             let offset = vec(a.offset) ?? .zero
@@ -325,6 +324,8 @@ public enum StageRepair {
             let end = step * Float(min(c.n, 256) - 1)
             lo = simd_min(lo, lo + end); hi = simd_max(hi, hi + end)
         }
+        // Stretch after the ring and the copies, as the generators do (a stretched ring is an oval, not a ring of squashed copies).
+        if let st = vec(s.stretch), simd_abs(st).min() > 1e-4 { transform { $0 * st } }
         // `scale` multiplies each axis; a shaped part with an uneven scale is stretched by the rest after the uniform multiple.
         let sc = part.scale ?? SIMD3(repeating: 1)
         let a = lo * sc, b = hi * sc
