@@ -52,7 +52,11 @@ final class LabelLayout {
         var anchor: InkPoint
         var alpha: Float
         var size: InkPoint
+        /// Where the label's middle rests. It stays put while its part moves a little (a spinning gear, a bobbing piston, a
+        /// swinging pendulum): only the leader's dot follows the part. It moves on only when the part has gone `rehome` away.
+        var home: Float?
     }
+    static let rehome: Float = 48
     private var states: [Int: State] = [:]
     private var order: [LabelSide: [Int]] = [.left: [], .right: []]
     private var counter = 0
@@ -149,7 +153,16 @@ final class LabelLayout {
                 return state.x
             }
             // Targets: centred on the anchor, packed top to bottom with the gap, kept off headings and inside the bounds.
-            var target = keys.indices.map { states[keys[$0]]!.anchor.y - heights[$0] / 2 }
+            var target = keys.indices.map { i -> Float in
+                var state = states[keys[i]]!
+                // A rubber band, not a jump: past `rehome` the rest point is dragged along only by the excess.
+                if let home = state.home {
+                    let off = state.anchor.y - home
+                    if abs(off) > Self.rehome { state.home = home + off - (off > 0 ? Self.rehome : -Self.rehome) }
+                } else { state.home = state.anchor.y }
+                states[keys[i]] = state
+                return state.home! - heights[i] / 2
+            }
             for _ in 0..<2 {
                 for i in keys.indices {
                     let floor = i > 0 ? target[i - 1] + heights[i - 1] + Self.gap : top

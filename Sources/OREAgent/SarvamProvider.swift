@@ -106,9 +106,9 @@ public struct SarvamConfig {
 
     /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Planning a drawing needs thinking: with it off the model
     /// stacked storeys at one height and left lids floating (live Colosseum runs). Quick replies (low effort) stay unthought; any
-    /// medium or higher ask, which is every drawing step and the research step, thinks at `ORE_SARVAM_REASONING` (default high).
+    /// medium or higher ask, which is every drawing step and the research step, thinks at `ORE_SARVAM_REASONING` (default low: as good as medium on the live Colosseum and lamp, in about half the time).
     public static func reasoningEffort(_ effort: String?, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
-        let planning = ["none", "low", "medium", "high", "max"].contains(environment["ORE_SARVAM_REASONING"] ?? "") ? environment["ORE_SARVAM_REASONING"]! : "high"
+        let planning = ["none", "low", "medium", "high", "max"].contains(environment["ORE_SARVAM_REASONING"] ?? "") ? environment["ORE_SARVAM_REASONING"]! : "low"
         switch (effort ?? "").lowercased() {
         case "xhigh": return "max"
         case "medium", "high": return planning
