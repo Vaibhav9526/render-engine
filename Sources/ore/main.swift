@@ -724,6 +724,10 @@ case "pills-preview":
         print("Wrote pills-light, pills-dark and pills-narrow.")
     } catch { print("pills-preview failed: \(error)"); exit(1) }
     exit(0)
+case "photo-preview":
+    guard arguments.count == 3 else { print("usage: ore photo-preview \"<question>\" <out.png>"); exit(2) }
+    let ok = await PhotoCardPreview.png(question: arguments[1], to: arguments[2])
+    exit(ok ? 0 : 1)
 case "notch-preview", "notch-frames":
     guard arguments.count == 2 else {
         print("usage: ore \(command) <directory>")

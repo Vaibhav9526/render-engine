@@ -2,8 +2,8 @@ import Foundation
 import CoreText
 
 /// Patrick Hand (handwriting) and Barlow (labels), both SIL Open Font License, bundled with the engine.
-enum InkFonts {
-    static let handwriting = "PatrickHand-Regular"
+public enum InkFonts {
+    public static let handwriting = "PatrickHand-Regular"
     static let label = "Barlow-Medium"
 
     private static let registration: Void = {
@@ -14,5 +14,5 @@ enum InkFonts {
     }()
 
     /// Register the bundled fonts for this process. Safe to call repeatedly.
-    static func ensureRegistered() { _ = registration }
+    public static func ensureRegistered() { _ = registration }
 }

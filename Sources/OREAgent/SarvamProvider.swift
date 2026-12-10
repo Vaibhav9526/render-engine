@@ -193,6 +193,15 @@ public final class SarvamProvider: AgentProvider {
                 note = "\nNOTE: no image is attached, whatever the text above says. Answer from the question and the conversation only; do not use [POINT] tags or marks that depend on what is on the screen."
             }
         }
+        // A real photo and description of the subject, so a model of it follows the real thing (a public page, not the screen).
+        if let reference = await ReferenceLookup.fetch(for: prompt) {
+            var line = "\nREFERENCE from Wikipedia, \"\(reference.title)\": \(reference.summary.prefix(600))"
+            if let file = reference.image, let photo = GeminiImage.prepare(url: file) {
+                images.append(photo)
+                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions, tiers and parts, and name parts you can see in it."
+            }
+            note += line
+        }
         let request = try SarvamRequest.stream(config: config, key: key, instructions: instructions, prompt: prompt + note,
                                                images: images, effort: effort)
         let sizes = images.map { "\($0.width)x\($0.height) \($0.data.count / 1024) KB" }.joined(separator: ", ")

@@ -11,6 +11,8 @@ public enum StageBuilder {
     nonisolated(unsafe) public static var backdropLuminance: Double?
     /// Live app: at most this many labels per answer (the product names the 3 or 4 parts that matter, not every part). Nil: no cap.
     nonisolated(unsafe) public static var maxLabels: Int?
+    /// Horizontal centre of a frameless model as a fraction of the screen; the product moves it right when a photo card sits beside it.
+    nonisolated(unsafe) public static var centerX: CGFloat = 0.5
     /// Live app only: an authored "orbit":0 holds a model still only when it has a cutaway; solid objects keep their turntable.
     nonisolated(unsafe) public static var holdOnlyCutaways = false
 
@@ -266,7 +268,7 @@ public enum StageBuilder {
         height = max(height, minimumSheet.height)
         width = min(width, canvas.width - 2 * margin)
         height = min(height, canvas.height - 2 * margin)
-        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? 0.5 : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
+        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? centerX : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
         let x = min(max(center.x - width / 2, margin), canvas.width - width - margin)
         let y = min(max(center.y - height / 2, margin), canvas.height - height - margin)
         return CGRect(x: x, y: y, width: width, height: height).integral
@@ -345,10 +347,24 @@ public enum StageBuilder {
                 // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose
                 // beat has not arrived yet stays hidden until it does.
                 if scene.stage?.parts.contains(where: { ($0.step ?? 0) > 0 }) == true {
+                    // The recordings add about one part a second while the sentence runs, not a whole group at once: the parts of
+                    // one step are spread over the first three quarters of its beat (at most a second apart).
+                    let known = lineDurations.count - index
+                    var seen: [Int: Int] = [:], total: [Int: Int] = [:]
+                    func named(_ i: Int, step k: Int) -> Bool {   // a part that any beat labels appears with its beat, so the label never leads it
+                        let name = scene.stage!.parts[i].name?.lowercased()
+                        return beats[index...].contains { $0.marks.contains { $0.kind == "label3d" && (($0.partName?.lowercased()).map { $0 == name } ?? false || $0.partID == i + 1) } }
+                    }
+                    for i in scene.stage!.parts.indices { if let k = scene.stage!.parts[i].step, k > 0, !named(i, step: k) { total[k, default: 0] += 1 } }
                     for i in scene.stage!.parts.indices {
                         guard let k = scene.stage!.parts[i].step, k > 0 else { continue }
-                        let known = lineDurations.count - index
-                        scene.stage!.parts[i].appearAt = k < known ? lineDurations[index..<(index + k)].reduce(0, +) + 0.1 + 0.05 * Double(i % 4) : 1e6
+                        guard k < known else { scene.stage!.parts[i].appearAt = 1e6; continue }
+                        let beatStart = lineDurations[index..<(index + k)].reduce(0, +)
+                        if named(i, step: k) { scene.stage!.parts[i].appearAt = beatStart + 0.1 + 0.05 * Double(i % 4); continue }
+                        let n = Double(total[k] ?? 1), j = Double(seen[k] ?? 0)
+                        seen[k, default: 0] += 1
+                        let gap = min(1.0, 0.75 * lineDurations[index + k] / n)
+                        scene.stage!.parts[i].appearAt = beatStart + 0.25 + j * gap
                     }
                 }
                 StageSchedule.use(parts: scene.stage?.parts ?? [])

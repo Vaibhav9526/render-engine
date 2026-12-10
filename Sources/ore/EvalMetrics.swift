@@ -337,9 +337,9 @@ enum EvalMetrics {
             if info.position == nil {
                 ok = false
                 failures.append(EvalFailure(tag: "label-unresolved", detail: "label \"\(shown)\" points at \(rawName), which is not a part of the stage", line: rawLineContaining(rawName, full: text)))
-            } else if result.landingChecked, let d = landing[i], d > landingTolerance {
+            } else if result.landingChecked, let d = landing[i], !d.isFinite || d > landingTolerance {
                 ok = false
-                failures.append(EvalFailure(tag: "label-off-mesh", detail: "leader for \(rawName) ends \(Int(d)) pt from the part", line: nil))
+                failures.append(EvalFailure(tag: "label-off-mesh", detail: "leader for \(rawName) ends \(d.isFinite ? String(Int(d)) : "nowhere") pt from the part", line: nil))
             }
             if ok { truthPass += 1 }
 

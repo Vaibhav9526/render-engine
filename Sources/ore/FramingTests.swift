@@ -189,7 +189,7 @@ private func cameraFillsTheSheet() {
     var fills: [Double] = [], clipped = 0, sizes: [Double] = [], steps: [Double] = []
     var previous: Double?
     for k in 0..<49 {
-        let time = 4 + Double(k) * 0.5               // one full 24 s sway, parts all grown in
+        let time = 12 + Double(k) * 0.5              // one full 24 s sway, parts all grown in (reveals now run through each beat)
         guard let box = alphaBox(of: stage, at: time) else { clipped += 1; continue }
         let width = box.maxX - box.minX, height = box.maxY - box.minY
         fills.append(max(width, height))

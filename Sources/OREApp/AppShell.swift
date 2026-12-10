@@ -112,6 +112,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var geminiLiveSentBytes = 0
     private var turnID = UUID()
     private let pills = NextStepPills()
+    private let photo = PhotoCard()
+    private var pendingReference: Reference?
     private var suggestions: [String] = []
     private var lastQuestion = ""
     private var onboardingPresentation = UUID()
@@ -420,6 +422,12 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 defer { withExtendedLifetime(screenshotFile) {} }
                 self.lastQuestion = question
                 FileHandle.standardError.write(Data("turn: question \"\(question.prefix(80))\", screenshot \(screenshotFile == nil ? "NOT captured (check Screen Recording permission)" : "captured")\n".utf8))
+                // Look the subject up first (also used by the provider): a real photo goes beside the model, which moves right for it.
+                let reference = await ReferenceLookup.fetch(for: question)
+                await MainActor.run {
+                    self.pendingReference = reference?.image == nil ? nil : reference
+                    StageBuilder.centerX = self.pendingReference == nil ? 0.5 : 0.64
+                }
                 let spatialQuestion = await spatialTask?.value
                 let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
                 defer { withExtendedLifetime(turn) {} }
@@ -432,6 +440,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                         let (drawn, tips) = NextSteps.split(beat)   // suggestions are pills, not ink
                         DispatchQueue.main.async { MainActor.assumeIsolated {
                             ink.add(beatID, drawn)
+                            if self.turnID == id, let reference = self.pendingReference, drawn.marks.contains(where: { $0.kind == "stage3d" }),
+                               let display = self.screen ?? NSScreen.main {
+                                self.pendingReference = nil
+                                self.photo.show(reference, on: display)
+                            }
                             if self.turnID == id { self.suggestions = NextSteps.merged(self.suggestions, tips) }
                         } }
                     }
@@ -588,6 +601,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         turnID = UUID()
         suggestions = []
         pills.hide()
+        photo.hide()
+        pendingReference = nil
         capture?.cancel()
         capture = nil
         screenText?.cancel()
@@ -724,6 +739,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Clears the drawing with an animation: peel (Escape, like a sticky note) or rub (a new question, like wiping the board).
     private func clearDrawing(_ style: InkOverlayWindow.DismissStyle) {
+        photo.hide()
         guard let ink else { return }
         self.ink = nil
         if ink.isVisible {
