@@ -51,6 +51,7 @@ public enum AskRunner {
             reply.onFailure = { failure = "\($0)"; finish() }
             Task { @MainActor in
                 do {
+                    _ = await ReferenceLookup.fetch(for: question)
                     try await agent.answer(question, canvas: ink.canvas, referenceImages: referenceImages, queue: reply.sentences) { event in
                         if case let .beatDone(id, beat) = event {
                             DispatchQueue.main.async {

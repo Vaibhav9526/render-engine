@@ -31,12 +31,22 @@ public enum ReferenceLookup {
 
     /// The turn asks twice (the app for the photo card, the provider for the model); the second call reuses the first answer.
     public static func fetch(for question: String, timeout: TimeInterval = 3) async -> Reference? {
-        guard ProcessInfo.processInfo.environment["ORE_NO_REFERENCES"] == nil, let subject = subject(of: question) else { return nil }
-        if let hit = cache.object(forKey: subject as NSString) { return hit.value }
-        let found = await lookup(subject, timeout)
-        cache.setObject(Box(found), forKey: subject as NSString)
+        var found: Reference?
+        if ProcessInfo.processInfo.environment["ORE_NO_REFERENCES"] == nil, let subject = subject(of: question) {
+            if let hit = cache.object(forKey: subject as NSString) { found = hit.value } else {
+                found = await lookup(subject, timeout)
+                cache.setObject(Box(found), forKey: subject as NSString)
+            }
+        }
+        remember(found)
         return found
     }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var latest: Reference?
+    private static func remember(_ reference: Reference?) { lock.lock(); latest = reference; lock.unlock() }
+    /// The reference for the question being answered now: the provider reads it, since it only sees the whole prompt.
+    public static var current: Reference? { lock.lock(); defer { lock.unlock() }; return latest }
 
     private static func lookup(_ subject: String, _ timeout: TimeInterval) async -> Reference? {
         var search = URLComponents(string: "https://en.wikipedia.org/w/api.php")!

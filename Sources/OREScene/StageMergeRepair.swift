@@ -31,12 +31,21 @@ public enum StageMergeRepair {
 /// turn about that spot and the ring collapses into one part. The radius moves from `pos` into the offset, the part to the axis.
 public enum RingRepair {
     public static func apply(_ parts: [StagePartMotion]) -> [StagePartMotion] {
-        parts.map { part in
+        /// The outer radius of the round bodies (cylinders, tubes) at height `y`: where a ring of piers or windows belongs.
+        func bodyRadius(at y: Float) -> Float? {
+            parts.compactMap { part -> Float? in
+                guard ["cyl", "tube"].contains(part.kind), part.shape?.around == nil, let r = part.shape?.r, let pos = part.pos, pos.count == 3 else { return nil }
+                let half = (part.shape?.h ?? 0) / 2
+                return abs(Float(pos[1]) - y) <= half + 0.01 ? r : nil
+            }.max()
+        }
+        return parts.map { part in
             guard var shape = part.shape, var around = shape.around, var pos = part.pos, pos.count == 3,
                   (around.axis ?? [0, 1, 0]) == [0, 1, 0], (around.offset ?? []).allSatisfy({ $0 == 0 }) else { return part }
-            let radius = hypot(pos[0], pos[2])
-            guard radius > 0.3 else { return part }
-            around.offset = [Float(radius), 0, 0]
+            var radius = Float(hypot(pos[0], pos[2]))
+            // At the axis with no offset every copy lands on the same spot: put the ring on the body it belongs to.
+            if radius <= 0.3 { guard let body = bodyRadius(at: Float(pos[1])) else { return part }; radius = body }
+            around.offset = [radius, 0, 0]
             shape.around = around
             pos[0] = 0; pos[2] = 0
             var fixed = part
