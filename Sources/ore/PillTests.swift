@@ -30,6 +30,16 @@ func pillTests() {
     check("build order: parts with no steps get big-to-small steps and the moving part comes last",
           ordered.first?.step == nil && (ordered[7].step ?? 0) == 3 && ordered.compactMap(\.step).max() == 3
           && ordered.compactMap(\.step).contains(1) && BuildOrderRepair.apply(flat, beatsAfterStage: 0) == flat)
+    func stageBeat(_ names: [String]) -> Beat {
+        var m = Mark(kind: "stage3d", text: nil, duration: 0, advance: 0)
+        m.parts = names.map { StagePartMotion(kind: "box", name: $0) }
+        return Beat(say: "x", marks: [m])
+    }
+    let merged = StageMergeRepair.apply([stageBeat(["a"]), stageBeat(["b", "a"]), stageBeat(["c"])])
+    let mergedParts = merged[0].marks.first?.parts ?? []
+    check("stage merge: later stage marks fold into the first with steps by beat and no duplicates",
+          mergedParts.map { $0.name ?? "" } == ["a", "b", "c"] && mergedParts.map { $0.step ?? 0 } == [0, 1, 2]
+          && !merged.dropFirst().contains { $0.marks.contains { $0.kind == "stage3d" } })
     check("suggest: a fallback always offers three next steps", NextSteps.fallback(for: "how do gears work").count == 3)
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
     check("the prompt asks every answer to end with suggest marks",

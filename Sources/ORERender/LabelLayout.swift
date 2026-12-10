@@ -41,7 +41,7 @@ final class LabelLayout {
     static let anchorTime: Float = 0.04, positionTime: Float = 0.14, fadeTime: Float = 0.12
     static let maxSpeed: Float = 600
     static let maxAnchorSpeed: Float = 300
-    static let hiddenAlpha: Float = 0.25
+    static let hiddenAlpha: Float = 0.75   // a label on a hidden part stays readable (Clicky never greys one out)
 
     private struct State {
         var side: LabelSide

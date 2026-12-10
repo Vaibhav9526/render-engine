@@ -276,7 +276,7 @@ public enum StageBuilder {
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
         // A 3D model never appears in silence: it waits for a beat that has narration.
-        var beats = SceneRepair.holdSilentStages(beats)
+        var beats = StageMergeRepair.apply(SceneRepair.holdSilentStages(beats))
         if Self.frameless { beats = stripCards(beats) }
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
@@ -286,6 +286,7 @@ public enum StageBuilder {
                 for later in beats.indices where later > index {
                     for m in beats[later].marks where m.kind == "label3d" { if let n = m.partName?.lowercased(), labelSteps[n] == nil { labelSteps[n] = later - index - 1 } }
                 }
+                mark.parts = RingRepair.apply(mark.parts ?? [])
                 mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)

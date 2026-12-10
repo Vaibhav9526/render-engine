@@ -44,7 +44,9 @@
     "ANY object, even one that is not in the catalog: first think of its real size (height : width : depth) and its parts, then build it from primitives at those proportions. A stadium, bridge or plate is wide and low (height under a third of the width); a tower is tall and thin; a person or animal is taller than wide. Never stack a short building into a tower.",
     "Repeated things (arches, columns, spokes, seats, teeth, fins, windows, rungs) are never one smooth cylinder: use \"copies\" for a row and \"around\" or a ring of copies for a circle, with at least 8 repeats, so the structure looks real.",
     "Make a 3D answer feel built: step 0 is the biggest recognisable mass (base, shell, main body), later steps add rings, tiers, wings, then small details, and moving parts last; use at least 3 steps and 8 or more parts for anything that is not a single simple shape.",
-    "Follow-up ideas: after EVERY answer, 3 to 4 short next questions of different kinds (a deeper why, another angle or part, a comparison, a quiz)."
+    "Follow-up ideas: after EVERY answer, 3 to 4 short next questions of different kinds (a deeper why, another angle or part, a comparison, a quiz).",
+    "Before answering count the parts: under 8 means the model is unfinished. Add every missing structural piece (base, supports, upper levels, roof or top, openings, details). Towers taper: stack 5 or more cones or lathes that shrink in radius, with a platform between groups; buildings with arches get a ring of copies of an arch pier or opening, not a plain drum; the top (spire, dome, crown) is always built last.",
+    "Floors, rings, tiers and rims of a round or oval building are cylinders (cyl) or tubes, never flat boxes. For a ring of repeats (piers, windows, columns) put the part's \"pos\" on the axis and the ring radius in around.offset, e.g. \"pos\":[0,1.8,0],\"around\":{\"n\":24,\"axis\":\"y\",\"offset\":[7.2,0,0]}."
   ],
   "provider": "sarvam",
   "repair": "lenient"

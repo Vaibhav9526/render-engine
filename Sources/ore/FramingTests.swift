@@ -61,7 +61,7 @@ private func occlusionWithGeneratorParts() {
     // A closed lathe shell with a pin on its axis: the pin is behind the wall, the blade on top of it is in view.
     let closed = verdict("", camera: "\"camera\":{\"orbit\":0},", from: 7, frames: 6)
     check("generator parts: a pin inside a lathe nacelle is occluded and fades; a blade on the outside keeps its label",
-          closed.count == 6 && closed.allSatisfy { $0.pin?.occluded == true && ($0.pin?.alpha ?? 1) < 0.3
+          closed.count == 6 && closed.allSatisfy { $0.pin?.occluded == true && ($0.pin?.alpha ?? 1) < 0.8
               && $0.blade?.occluded == false && ($0.blade?.alpha ?? 0) > 0.95 })
     // The same shell cut open on one side and left to the default camera: the pin is seen through the cut for the whole sway.
     let cut = verdict(",\"cut\":180,\"cutAt\":90", camera: "", from: 7, frames: 50)
