@@ -95,6 +95,8 @@ public final class InkRenderer {
     let stageStart: Double
     /// The model floats on the screen with no card; `stageBacking` is "light", "dark" or nil (see StageScene.backing).
     let framelessStage: Bool
+    /// The light card behind a frameless model on a busy screen: labels stay on it and take dark ink (never white on the card).
+    var lightCard: CGRect? { framelessStage && stageBacking == "light" ? stageRect?.insetBy(dx: 6, dy: 6) : nil }
     let stageBacking: String?
     /// Maps the script-based stage seconds to the seconds the 3D scene should show. The live app uses wall-clock time here, so the
     /// model keeps turning and running while the ink clock is held (the pen flying to the next label, a beat waiting for its voice).
@@ -314,7 +316,7 @@ public final class InkRenderer {
             guard entry.window == window?.index, time >= entry.timing.start,
                   case .paper(let shape, _) = entry.drawing, shape.isCard else { return nil }
             return shape.rect
-        }
+        } + (window == nil ? lightCard.map { [SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height))] } ?? [] : [])
         let (notes, _) = layers == .cards ? ([:], []) : notePlacements(time: time, group: window?.index, surface: surface,
                                                                        inputs: labelInputs ?? projectedParts.map(Self.inputs))
         for (index, entry) in drawings.enumerated() where entry.window == window?.index {
@@ -368,7 +370,9 @@ public final class InkRenderer {
             case .note(let map, let ink, _, let part, let text):
                 guard let placed = notes[index] else { continue }
                 // A frameless model sits on the real screen: the label ink follows that screen, white on dark and dark on light.
-                let noteInk = framelessStage ? adaptive(map.rect, backdrop: backdrop, cards: cards) : ink
+                // Judged where the label is placed, not where its text was first laid out.
+                let at = SIMD4(placed.origin.x, placed.origin.y, placed.size.x, placed.size.y)
+                let noteInk = framelessStage ? adaptive(at, backdrop: backdrop, cards: cards) : ink
                 drawNote(map, ink: noteInk, characters: text.count, placed: placed, elapsed: time - noteStart(timing.start, part: part),
                          surface: surface, on: encoder)
             case .label(let map, let ink, let position, let fallback, let part, let handwritten):
@@ -484,7 +488,7 @@ public final class InkRenderer {
         }
         guard layout, !requests.isEmpty else { return ([:], obstacles) }
         let placements = labelLayouts.layout(for: group).update(time: time, requests: requests, inputs: inputs,
-                                                                fallbackAnchors: fallback, bounds: surface.labelBounds,
+                                                                fallbackAnchors: fallback, bounds: group == nil ? (lightCard ?? surface.labelBounds) : surface.labelBounds,
                                                                 obstacles: obstacles)
         return (placements, obstacles)
     }

@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Carbon.HIToolbox
 import OREScene
 import ORECursor
@@ -276,13 +277,17 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             ElevenLabsClient.warmConnection()   // the first sentence's request finds the connection already open
             if shortcut { spatial.begin(); spatialHeld = true }
             if let screen {
+                StageBuilder.backdropTiles = nil   // never decide this answer's backing from the last screen
                 let shot = Task { try? await CapturedDisplay.capture(screen) }
                 capture = shot
                 let canvas = LiveInk.fit(screen.frame.size)
                 // How bright is the screen the drawing will sit on? Labels, and a backing behind a dark model, follow it.
                 Task.detached(priority: .userInitiated) {
                     guard let file = await shot.value, let tone = ScreenTone.luminance(file: file.image.url) else { return }
-                    await MainActor.run { StageBuilder.backdropLuminance = tone }
+                    // Tiles of the screen: the backing follows what is under the model, the labels the pixels under each label.
+                    let tiles = CGImageSourceCreateWithURL(file.image.url as CFURL, nil)
+                        .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(BackdropTiles.init(image:))
+                    await MainActor.run { StageBuilder.backdropLuminance = tone; StageBuilder.backdropTiles = tiles }
                 }
                 // Find the real text on the screenshot while the person speaks, so marks can snap onto it.
                 screenText = Task.detached(priority: .userInitiated) {

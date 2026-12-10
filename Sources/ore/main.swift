@@ -4,6 +4,7 @@ import CoreGraphics
 import AppKit
 import QuartzCore
 import Foundation
+import ImageIO
 import OREAgent
 import OREApp
 import OREScene
@@ -724,6 +725,17 @@ case "pills-preview":
         print("Wrote pills-light, pills-dark and pills-narrow.")
     } catch { print("pills-preview failed: \(error)"); exit(1) }
     exit(0)
+case "backdrop-check":
+    // ore backdrop-check <image> <x0> <y0> <x1> <y1>: busy share and brightness of that region (fractions of the image).
+    guard arguments.count == 6, let v = Optional(arguments[2...5].compactMap(Double.init)), v.count == 4,
+          let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: arguments[1]) as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let tiles = BackdropTiles(image: image) else {
+        print("usage: ore backdrop-check <image> <x0> <y0> <x1> <y1>"); exit(2)
+    }
+    let canvas = CGSize(width: 1, height: 1), rect = CGRect(x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1])
+    print(String(format: "busy %.2f  luma %.2f  -> %@", tiles.busyShare(in: rect, canvas: canvas), tiles.luminance(in: rect, canvas: canvas) ?? -1,
+                 tiles.busyShare(in: rect, canvas: canvas) >= BackdropTiles.busyShare ? "card" : "float"))
+    exit(0)
 case "photo-preview":
     guard arguments.count == 3 else { print("usage: ore photo-preview \"<question>\" <out.png>"); exit(2) }
     let ok = await PhotoCardPreview.png(question: arguments[1], to: arguments[2])
@@ -970,6 +982,9 @@ case "snapshot-agent":
     // ORE_FRAMELESS=1 renders as the live app does (no card, model on the screen); ORE_BACKDROP_LUMINANCE=0.07 simulates a dark screen.
     StageBuilder.frameless = ProcessInfo.processInfo.environment["ORE_FRAMELESS"] == "1"
     StageBuilder.backdropLuminance = ProcessInfo.processInfo.environment["ORE_BACKDROP_LUMINANCE"].flatMap(Double.init)
+    // An image background is a screenshot: the backing and the label ink are decided from its tiles, as in the live app.
+    if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: arguments[4]) as CFURL, nil),
+       let shot = CGImageSourceCreateImageAtIndex(source, 0, nil) { StageBuilder.backdropTiles = BackdropTiles(image: shot) }
     do {
         let text = try String(contentsOf: URL(fileURLWithPath: arguments[1]), encoding: .utf8)
         var parser = BeatStreamParser(canvas: CGSize(width: 1440, height: 900))
@@ -977,7 +992,7 @@ case "snapshot-agent":
         for event in parser.feed(text + "\n") { if case let .beatDone(id, beat) = event { beats[id] = beat } }
         let list = (0..<((beats.keys.max() ?? -1) + 1)).map { beats[$0] ?? Beat(say: "", marks: []) }
         let scene = StageBuilder.inkScene(width: 1440, height: 900, beats: list, lineDurations: list.map { _ in 3 })
-        if let rect = scene.stageRect { print("sheet:", Int(rect.width), "x", Int(rect.height), "at", Int(rect.minX), Int(rect.minY)) }
+        if let rect = scene.stageRect { print("sheet:", Int(rect.width), "x", Int(rect.height), "at", Int(rect.minX), Int(rect.minY), "backing:", scene.stage?.backing ?? "none") }
         let png = try InkRenderer(scene: scene).png(at: time, background: arguments[4])
         try png.write(to: URL(fileURLWithPath: arguments[3]))
     } catch { print("snapshot-agent failed:", error); exit(1) }

@@ -9,6 +9,8 @@ public enum StageBuilder {
     nonisolated(unsafe) public static var frameless = false
     /// Mean brightness (0 black ... 1 white) of the screen behind the model; decides whether a backing is needed (see ModelTone).
     nonisolated(unsafe) public static var backdropLuminance: Double?
+    /// The screenshot as busy/brightness tiles, when the live app has one: decides the backing from what is under the model.
+    nonisolated(unsafe) public static var backdropTiles: BackdropTiles?
     /// Live app: at most this many labels per answer (the product names the 3 or 4 parts that matter, not every part). Nil: no cap.
     nonisolated(unsafe) public static var maxLabels: Int?
     /// Horizontal centre of a frameless model as a fraction of the screen; the product moves it right when a photo card sits beside it.
@@ -341,7 +343,8 @@ public enum StageBuilder {
                     scene.stage?.frameless = true
                     scene.stage?.fitSheet = nil
                     scene.stage?.fitModel = true   // fill the space: the product's models are about a third of the screen wide
-                    scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance)
+                    scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance, tiles: Self.backdropTiles,
+                                                              under: sheet, canvas: canvas)
                 }
                 scene.stage?.fitModel = (fitModel || Self.frameless) ? true : nil
                 // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose

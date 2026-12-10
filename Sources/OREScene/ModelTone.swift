@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Decides when a model that floats on the screen needs a backing, by the rule measured in the real product (docs/clicky-standard.md):
@@ -37,10 +38,16 @@ public enum ModelTone {
     /// Screens at least this bright (light pages, busy bright wallpapers) get the light card.
     public static let lightScreen = 0.35
 
-    /// "light" on a light or busy screen, nil on a dark one or when the screen is unknown. `parts` is kept for callers; the product's
-    /// rule does not depend on the model's tone.
-    public static func backing(parts: [StagePart], backdrop: Double?) -> String? {
-        guard let backdrop, backdrop.isFinite, !parts.isEmpty else { return nil }
+    /// "light" when the space under the model is busy (at least `BackdropTiles.busyShare` of its tiles hold words, controls or photo
+    /// detail), nil on calm space of any brightness: a light page with nothing under the model keeps the model floating. Without a
+    /// screenshot (offline evaluation) the older whole-screen rule applies: a light screen counts as a busy page.
+    public static func backing(parts: [StagePart], backdrop: Double?, tiles: BackdropTiles? = nil, under rect: CGRect? = nil,
+                               canvas: CGSize? = nil) -> String? {
+        guard !parts.isEmpty else { return nil }
+        if let tiles, let rect, let canvas {
+            return tiles.busyShare(in: rect, canvas: canvas) >= BackdropTiles.busyShare ? "light" : nil
+        }
+        guard let backdrop, backdrop.isFinite else { return nil }
         return backdrop >= lightScreen ? "light" : nil
     }
 }

@@ -10,9 +10,10 @@ public final class InkLiveCompositor {
     private let ink: InkRenderer
     private let backdrop: InkBackdrop
 
-    public init(scene: InkScene, scale: Float = 2, backdropLuminance: Float = 0.9) throws {
+    /// `backdropImage` (the screenshot) lets each label pick its ink from the pixels under it; without it one luminance is used.
+    public init(scene: InkScene, scale: Float = 2, backdropLuminance: Float = 0.9, backdropImage: CGImage? = nil) throws {
         ink = try InkRenderer(scene: scene, scale: scale)
-        backdrop = InkBackdrop(luminance: backdropLuminance)
+        backdrop = backdropImage.flatMap(InkBackdrop.init(image:)) ?? InkBackdrop(luminance: backdropLuminance)
     }
 
     public var device: MTLDevice { ink.device }
@@ -160,13 +161,16 @@ public final class InkOverlayWindow {
     /// The measured brightness of the screen under the drawing, when known. It beats the system appearance, which says nothing about
     /// the window the person is working in.
     public var backdropLuminance: Float?
+    /// The screenshot under the drawing (small is fine), for per-label ink.
+    public var backdropImage: CGImage?
 
     /// Where the scene's labels are at `time` (text box, leader), for the guide cursor to follow while one is written.
     public func labelDebug(at time: Double) -> [LabelDebug] { compositor?.labelDebug(at: time) ?? [] }
 
     public func setScene(_ scene: InkScene) throws {
         let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: backdropLuminance ?? (dark ? 0.15 : 0.9))
+        let next = try InkLiveCompositor(scene: scene, scale: 2, backdropLuminance: backdropLuminance ?? (dark ? 0.15 : 0.9),
+                                          backdropImage: backdropImage)
         layer.device = next.device
         compositor = next
     }
