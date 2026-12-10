@@ -195,6 +195,8 @@ public final class SarvamProvider: AgentProvider {
         }
         let request = try SarvamRequest.stream(config: config, key: key, instructions: instructions, prompt: prompt + note,
                                                images: images, effort: effort)
+        let sizes = images.map { "\($0.width)x\($0.height) \($0.data.count / 1024) KB" }.joined(separator: ", ")
+        FileHandle.standardError.write(Data("sarvam: asking \(config.model) with \(images.count) image(s) attached\(sizes.isEmpty ? "" : " (\(sizes))"), \(attachments.count) offered\n".utf8))
         let seconds = config.timeout, session = self.session
         let flag = SarvamTimeoutFlag()
         let work = Task { @MainActor in try await Self.stream(request: request, session: session, key: key, onText: onText) }

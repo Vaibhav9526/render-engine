@@ -13,7 +13,7 @@ func pillTests() {
         return result
     }
     let four = (1...4).map { "{\"do\":\"suggest\",\"text\":\"Idea \($0)\"}" }.joined(separator: ",")
-    check("suggest: at most three per beat", beat(four)?.marks.filter { $0.kind == "suggest" }.count == 3)
+    check("suggest: at most four per beat", beat(four)?.marks.filter { $0.kind == "suggest" }.count == 4)
     let long = String(repeating: "word ", count: 20)
     let tip = beat("{\"do\":\"suggest\",\"text\":\"  \(long)  \"}")?.marks.first
     check("suggest: capped at 40 characters and trimmed", (tip?.text?.count ?? 99) <= 40 && tip?.text == tip?.text?.trimmingCharacters(in: .whitespaces))
@@ -22,11 +22,12 @@ func pillTests() {
     let mixed = beat("{\"do\":\"line\",\"pts\":[[10,10],[100,100]]},{\"do\":\"suggest\",\"text\":\"Show more\"}") ?? Beat(say: "", marks: [])
     let split = NextSteps.split(mixed)
     check("suggest: split keeps ink marks and passes suggestions out", split.drawn.marks.map(\.kind) == ["line"] && split.suggestions == ["Show more"])
-    check("suggest: merged caps at three and drops duplicates",
-          NextSteps.merged(["A b"], ["a B", "C d", "E f", "G h"]) == ["A b", "C d", "E f"])
+    check("suggest: merged caps at four and drops duplicates",
+          NextSteps.merged(["A b"], ["a B", "C d", "E f", "G h", "I j"]) == ["A b", "C d", "E f", "G h"])
+    check("suggest: a fallback always offers three next steps", NextSteps.fallback(for: "how do gears work").count == 3)
     let prompt = AgentPrompt.instructions(canvas: CGSize(width: 800, height: 600))
-    check("the prompt asks SHOW and POINT answers to end with suggest marks",
-          prompt.contains("\"do\":\"suggest\"") && prompt.contains("SHOW and POINT") && prompt.contains("2 to 3"))
+    check("the prompt asks every answer to end with suggest marks",
+          prompt.contains("\"do\":\"suggest\"") && prompt.contains("EVERY answer") && prompt.contains("3 to 4"))
     for (name, ok) in MainActor.assumeIsolated({ PillPreview.test() }) { check(name, ok) }
 
     // The tapped-pill path skips the microphone and transcription; the voice path still transcribes.

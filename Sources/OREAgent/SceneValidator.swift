@@ -15,7 +15,7 @@ struct SceneValidator {
                                                  "lathe", "arrow", "glowring", "ring"]
 
     /// Next-step pills: at most this many per answer, and this many characters each.
-    static let maxSuggestions = 3
+    static let maxSuggestions = 4
     static let maxSuggestionLength = 40
 
     func decodeMark(_ data: Data) -> Mark? {

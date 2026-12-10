@@ -113,13 +113,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var turnID = UUID()
     private let pills = NextStepPills()
     private var suggestions: [String] = []
+    private var lastQuestion = ""
     private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StageBuilder.holdOnlyCutaways = true
         MotionInference.enabled = true
         StageBuilder.frameless = true   // the model floats on the screen, no window card
-        StageBuilder.maxLabels = 4      // name the parts that matter, not every part
+        StageBuilder.maxLabels = 5      // Clicky names 1 to 5 parts per model (decoded recordings)
         companion.keepVisible()
         notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
@@ -417,6 +418,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
+                self.lastQuestion = question
+                FileHandle.standardError.write(Data("turn: question \"\(question.prefix(80))\", screenshot \(screenshotFile == nil ? "NOT captured (check Screen Recording permission)" : "captured")\n".utf8))
                 let spatialQuestion = await spatialTask?.value
                 let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
                 defer { withExtendedLifetime(turn) {} }
@@ -748,7 +751,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// After the speech ends, while the drawing is still up: three follow-up pills and Clear beside the notch.
     private func showPills() {
-        guard ink?.isVisible == true, !suggestions.isEmpty, let screen = screen ?? NSScreen.main else { return }
+        guard ink?.isVisible == true, let screen = screen ?? NSScreen.main else { return }
+        if suggestions.isEmpty { suggestions = NextSteps.fallback(for: lastQuestion) }
         pills.show(suggestions, on: screen, pick: { [weak self] in self?.ask($0) }, clear: { [weak self] in self?.dismissResponse() })
     }
 

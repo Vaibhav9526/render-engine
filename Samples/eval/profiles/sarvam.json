@@ -39,7 +39,7 @@
     "Build order, big to small: the largest structural pieces first (base, housing, boards, shell), then the main working parts, then small details and connectors, then moving or flowing things last. Give parts step numbers in that order.",
     "Build a recognisable object from 8 to 14 well-sized parts that touch. Make working parts move: spin for shafts, wheels and fans; bob for pistons; swing for rods; flow with fall for rock, water or sparks.",
     "Dissect, take apart, break down, walk me through, step by step, how it works inside: open the object step by step, either a cutaway (cut and cutAt on the shell) or a cover, lid or dial that moves aside in its own step; 3 to 5 steps, one beat per step, labels only in the beat whose step brings the part in, working parts moving, a last summary beat.",
-    "Label at most 4 parts, the ones that matter, using their exact part names, each in the beat that brings its part in.",
+    "Label 3 to 5 parts, the ones that matter, big structural parts first, using their exact part names, each in the beat that brings its part in.",
     "For a question about something on the screen, point and mark only the real spot: POINT tag plus one ring, capsule or underline and one short tag; no text, no arrows, no 3D, and no stage3d at all in any 2D answer."
   ],
   "provider" : "sarvam",
