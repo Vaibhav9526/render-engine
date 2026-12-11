@@ -73,6 +73,14 @@ public func inkSelfTests() -> [(String, Bool)] {
         let plain = try InkRenderer(scene: InkScene(width: 200, height: 96, beats: [Beat(say: "", marks: [line])]))
         let withoutHalo = try plain.png(at: 1.1, background: "transparent")
         tests.append(("2D contrast halo extends the transparent stroke", withHalo != withoutHalo))
+        let box = CGRect(x: 100, y: 100, width: 300, height: 120)
+        let inside = InkRenderer.clearOfEdges(CGRect(x: 150, y: 92, width: 80, height: 24), boxes: [box])     // middle inside, on the top edge
+        let outside = InkRenderer.clearOfEdges(CGRect(x: 60, y: 90, width: 60, height: 20), boxes: [box])     // middle outside, over the corner
+        tests.append(("sketch words: a word in or on a box goes to its middle, one outside moves clear of its edge, a word in the open stays",
+                      inside == InkPoint(60, 56) && outside.y < 0 && outside.x == 0
+                      && InkRenderer.clearOfEdges(CGRect(x: 210, y: 148, width: 80, height: 24), boxes: [box]) == .zero
+                      && InkRenderer.clearOfEdges(CGRect(x: 250, y: 140, width: 80, height: 24), boxes: [box]) == InkPoint(-40, 8)
+                      && InkRenderer.clearOfEdges(CGRect(x: 500, y: 140, width: 80, height: 24), boxes: [box]) == .zero))
 
         let model = StageScene(parts: [StagePart(kind: "box", mat: "steel")])
         let stage = try StageRenderer(scene: model)

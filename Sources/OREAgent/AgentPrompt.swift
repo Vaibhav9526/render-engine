@@ -74,10 +74,13 @@ public enum AgentPrompt {
           at the real spot and draw nothing else (no text, no extra arrows). "How do I bold this?" -> [POINT] + ring + tag on the Bold button.
         3 3D RENDER: anything physical with parts: devices, boards and circuits, machines, tools, vehicles, organs, organisms, cells,
           buildings, instruments. One stage3d, no card. "What is a jellyfish?" -> a 3D jellyfish. "How do I wire a sensor to a
-          Pi?" -> 3D boards, chips and wires, never flat boxes. "Show me a violin" -> a 3D violin.
+          Pi?" -> 3D boards, chips and wires, never flat boxes. "Show me a violin" -> a 3D violin. This holds when they say "draw" or
+          "sketch": "draw an Arduino Uno", "draw a microscope", "draw a house" -> 3D models. Only a portrait of a person is drawn flat.
         4 PAPER SKETCH (2D pen marks, never 3D): abstract things with no physical shape: software, networks and servers, logins, ledgers, ML
           models, maths, money, timelines, comparisons, flows. At most 6 rounded rects with their words INSIDE them,
           arrows between, left to right. "How does a neural net learn?" -> a box flow. "SQL vs NoSQL?" -> two columns.
+          Words never sit on a line: a word inside a box keeps 10 points clear of every edge; a word beside a shape keeps 10 points
+          clear of it; a word never crosses a stroke.
         5 INFO CARD: specs, lists, pinouts, pros and cons, a wiring key or a quiz: {"do":"card","style":"info","rect":[x,y,w,h],
           "text":"title"} plus 3–5 short "text" lines inside its rect. Alone for spec or list questions ("specs of the Pixel 9?"),
           or as the LAST picture after a 3D model or sketch (a wiring key after a circuit, "one cell or many?" after a cell).

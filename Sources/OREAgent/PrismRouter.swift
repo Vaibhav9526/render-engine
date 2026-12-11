@@ -20,13 +20,13 @@ public enum PrismRouter {
         "detailed": "Getting it right needs planning: many parts that must connect, curved or organic outlines, exact proportions, or a specific real design (a guitar, carved chair, animal, engine, building, machine)."
     ]
 
-    /// Checked on 17 questions against the live model (2026-12-12): "what is a four-stroke engine" went to talk while talk listed "a
-    /// word's meaning", and to model3d once model3d named "what it is or how it works".
+    /// Checked against the live model on 26 questions (2026-12-12). "What is a four-stroke engine" went to talk while talk listed "a
+    /// word's meaning"; "draw a microscope" and "draw an Arduino board" went to sketch while sketch listed "a drawing"; both fixed here.
     public static let mediumChoices = [
         "talk": "Nothing to show, only words: greetings, chit-chat, thanks, opinions and advice, yes or no, a date, a number, the meaning of a word.",
-        "point": "About something on the person own screen right now: where is a button, how do I do this here, what does this error on my screen mean.",
-        "model3d": "A physical thing that has a shape or parts, including what it is or how it works: a machine, engine, device, tool, vehicle, building, instrument, organ, body part, animal, plant, cell, planet.",
-        "sketch": "An abstract process, system or comparison drawn as boxes and arrows (software, networks, protocols, money, maths, timelines), or a drawing or portrait of a person or scene.",
+        "point": "About something on the person own screen right now: where is a button, where do I click, how do I do this here, what does this error on my screen mean.",
+        "model3d": "Any physical object, even when the person says draw or sketch: a machine, engine, device, circuit board, tool, instrument, vehicle, building, house, organ, animal, plant, cell, planet, star, black hole; also what such a thing is or how it works.",
+        "sketch": "Something with no physical shape, drawn flat with boxes and arrows: software, networks, protocols, money, maths, a process, a flowchart, a timeline, a map or route; or a portrait of a person or a face.",
         "card": "A list of facts: specifications, pros and cons, steps to follow, a quiz."
     ]
 
@@ -48,7 +48,7 @@ public enum PrismRouter {
             "state": question,
             "questions": [
                 "medium": ["type": "choice", "criteria": mediumChoices,
-                           "instructions": "A voice assistant that can talk, point at the screen, show a 3D model or draw a sketch was asked this. Which medium helps the person most? A question about a physical thing is best shown as a 3D model."],
+                           "instructions": "A voice assistant that can talk, point at the screen, show a 3D model or draw a flat sketch was asked this. Which medium helps the person most? Physical objects are shown as 3D models even when the person says draw."],
                 "detail": ["type": "choice", "criteria": detailChoices,
                            "instructions": "If this is drawn as a labelled 3D figure, how much planning does an accurate model of the subject need?"]
             ]
