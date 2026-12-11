@@ -109,6 +109,24 @@ func geometrySelfTests() -> [(String, Bool)] {
     checks.append(("geometry: cylinder middle clip seals a flat face", closed(cylinderMesh)
                    && almost(cylinderMesh.bounds.high.y, 0) && faceCount(cylinderMesh, normal: SIMD3(0, 1, 0), distance: 0) > 0))
 
+    // Exact arenaFloor from the live Colosseum dump, v1/01.jsonl.
+    let arenaFloor = decodeParts(#"""
+    [{"kind":"cyl","name":"arenaFloor","pos":[0,0.12,0],"r":2.3,"h":0.06,"clip":[0,0,1,0],"stretch":[1.205,1,1],"mat":"wood","step":5}]
+    """#)
+    if let floor = arenaFloor.first {
+        var uncut = floor
+        uncut.clip = nil
+        uncut.stretch = nil
+        let base = StageGenerators.shaped("cyl", uncut)
+        let cut = StageGenerators.shaped("cyl", floor)
+        checks.append(("geometry: live Colosseum arena floor clips and seals across the diameter",
+                       closed(base) && closed(cut) && almost(cut.bounds.high.z, 0)
+                       && almost(cut.bounds.low.z, -2.3) && almost(cut.bounds.high.x, 2.3 * 1.205)
+                       && faceCount(cut, normal: SIMD3(0, 0, 1), distance: 0) > 0))
+    } else {
+        checks.append(("geometry: decode live Colosseum arenaFloor fixture", false))
+    }
+
     var lathe = StageShape()
     lathe.profile = [[0.7, -0.8], [0.55, -0.25], [0.74, 0.4], [0.6, 0.8]]
     lathe.clip = [0, 1, 0, 0]

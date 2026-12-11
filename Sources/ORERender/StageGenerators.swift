@@ -189,6 +189,10 @@ enum StageGenerators {
             let hollow = kind == "tube"
             mesh = cylinder(r: r, top: max(top, 0), h: max(s.h ?? 1, 1e-4), inner: hollow ? min(s.inner ?? r * 0.8, r * 0.98) : nil,
                             bevel: s.bevel ?? 0, seg: seg, start: revolveStart, sweep: sweep, open: s.open == true)
+            if !hollow && s.open != true {
+                // The pole's coincident vertices can pass the area test through rounding.
+                MeshValidation.removeCoincidentTriangles(&mesh)
+            }
         case "blob":
             let built = GeometryBlob.build(s)
             mesh = built.0
