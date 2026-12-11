@@ -144,6 +144,7 @@ public enum SarvamRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "api-subscription-key")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")   // Sarvam takes either; other OpenAI-style endpoints need this one
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
