@@ -30,6 +30,10 @@ struct StageMaterial {
         "copper": .init(hex: 0xb37f60, roughness: 0.31, metalness: 0.95, coat: 0.13, coatRoughness: 0.22),
         "iron": .init(hex: 0x585d65, roughness: 0.52, metalness: 0.90, coat: 0.05, coatRoughness: 0.33),
         "rubber": .init(hex: 0x34383d, roughness: 0.81, metalness: 0, coat: 0, coatRoughness: 0.5, sheen: 0.55),
+        "flesh": .init(hex: 0xb95550, roughness: 0.88, metalness: 0, coat: 0, coatRoughness: 0.85),
+        "fabric": .init(hex: 0x5a7192, roughness: 0.95, metalness: 0, coat: 0, coatRoughness: 0.92, sheen: 0.16),
+        "skin": .init(hex: 0xc49172, roughness: 0.86, metalness: 0, coat: 0, coatRoughness: 0.85),
+        "foam": .init(hex: 0xe3ddd0, roughness: 0.98, metalness: 0, coat: 0, coatRoughness: 0.95),
         // Normal-incidence reflectance for n = 1.50 (glass) and n = 1.33 (water).
         "glass": .init(hex: 0x9ebfcb, roughness: 0.11, metalness: 0, coat: 0.55, coatRoughness: 0.12, interfaceReflectance: 0.04, opacity: 0.24),
         "water": .init(hex: 0x3f7390, roughness: 0.17, metalness: 0, coat: 0.32, coatRoughness: 0.16, interfaceReflectance: 0.02, opacity: 0.35),

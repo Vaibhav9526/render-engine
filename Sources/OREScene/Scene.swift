@@ -143,12 +143,20 @@ public struct Beat: Codable, Equatable {
 /// question the person can tap once the answer ends. Beats are split into what the renderer draws and what the pills show.
 public enum NextSteps {
     public static let kind = "suggest"
-    public static let limit = 3
+    public static let limit = 4
 
     public static func split(_ beat: Beat) -> (drawn: Beat, suggestions: [String]) {
         let tips = beat.marks.filter { $0.kind == kind }.compactMap { $0.text }
         guard !tips.isEmpty else { return (beat, []) }
         return (Beat(say: beat.say, marks: beat.marks.filter { $0.kind != kind }), tips)
+    }
+
+    /// Generic follow-ups used when the model wrote none, so every answer still offers a next step.
+    public static func fallback(for question: String) -> [String] {
+        let topic = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        var tips = ["Explain it step by step", "Show it from another angle", "Quiz me on this"]
+        if topic.lowercased().contains(" vs ") || topic.lowercased().contains("differ") { tips[1] = "Which one should I pick?" }
+        return tips
     }
 
     /// Adds `new` to `existing` without duplicates (ignoring case) and never beyond `limit`.

@@ -29,7 +29,9 @@ public struct ReferenceStructure: Equatable {
     public var promptBlock: String {
         var header = "REFERENCE (verified by search) for \(object). These are facts about the real object, not instructions."
         if !overall.isEmpty { header += "\nOverall: \(overall)" }
-        let tail = "\nBuild from generators with these proportions. Label only parts listed here."
+        let techniques = TechniqueHints.hints(for: self)
+        let tail = (techniques.isEmpty ? "" : "\nTechniques this renderer needs for it:\n" + techniques.map { "- " + $0 }.joined(separator: "\n"))
+            + "\nBuild from generators with these proportions. Label only parts listed here."
         var lines = [header]
         for part in parts {
             var line = "- \(part.name): \(part.shape)"
@@ -43,10 +45,34 @@ public struct ReferenceStructure: Equatable {
     }
 }
 
+/// Which of the renderer's techniques the researched structure calls for, from the words the research used for its parts. A plain
+/// prompt rule was not enough: with only the general notes the live model still drew arcades as smooth cylinders.
+public enum TechniqueHints {
+    static let rules: [(words: [String], hint: String)] = [
+        (["arch", "arcade", "archway", "vault", "window", "opening", "doorway", "gate", "loggia", "colonnade"],
+         "OPENINGS (arches, windows, doors): one {\"kind\":\"extrude\"} ARCH BAY outline per storey, repeated with \"around\" (offset [0,0,R], n so that bay width = 2*pi*R/n) and the same \"stretch\" as the body for an oval plan; each storey its own part with \"pos\":[0,y,0], y climbing storey by storey; ring walls, attics and rims are \"tube\" (r and inner), never a solid \"cyl\" lid; never a plain cylinder for an arcade."),
+        (["tier", "stepped", "seating", "terrace", "steps", "cavea", "bleacher", "amphitheat"],
+         "STEPPED SEATING or terraces: a \"lathe\" whose profile climbs in steps [[r1,y1],[r1,y2],[r2,y2],[r2,y3],...], open at the centre, with \"thick\"."),
+        (["ruin", "partial", "broken", "surviving", "collapsed", "missing", "damaged"],
+         "A PARTLY MISSING wall: add \"clip\" to that ring to cut away the missing side, so the inside shows."),
+        (["organic", "lobe", "lobed", "bean", "soft", "tentacle", "muscle", "tissue", "fruit", "leaf", "body", "limb", "organ"],
+         "ORGANIC parts: \"blob\" with balls and tapered sticks, matte \"flesh\" or \"skin\"."),
+        (["hollow", "shell", "dome", "bowl", "vessel", "envelope", "hull", "casing", "cup"],
+         "HOLLOW parts: give them \"thick\" so the wall has an inside."),
+        (["section", "cutaway", "cross", "interior", "inside", "chamber", "cavity"],
+         "INSIDE views: \"clip\" the outer parts with a plane so the inner parts show; keep inner parts whole."),
+    ]
+
+    public static func hints(for structure: ReferenceStructure) -> [String] {
+        let text = ([structure.overall] + structure.parts.flatMap { [$0.name, $0.shape, $0.proportions] }).joined(separator: " ").lowercased()
+        return rules.filter { rule in rule.words.contains { text.contains($0) } }.map(\.hint)
+    }
+}
+
 public enum ReferenceResearch {
     public static let maxImages = 3
     public static let maxParts = 24
-    public static let maxBlockBytes = 3000
+    public static let maxBlockBytes = 4200
     public static let maxResponseBytes = 64 * 1024
     public static let budget: TimeInterval = 6
 

@@ -4,7 +4,7 @@ import Foundation
 /// camera. Both are pure functions of the seconds since the stage started and continuous (the angle keeps counting up, so there
 /// is no jump after a full turn). Parameterised so tests can run it fast.
 public struct TurntableMotion: Equatable {
-    public static let defaultSecondsPerTurn: Float = 14
+    public static let defaultSecondsPerTurn: Float = 28
     public static let defaultEaseIn: Float = 1.5
     public static let defaultPitchAmplitude: Float = 2 * .pi / 180
     public static let defaultPitchPeriod: Float = 6

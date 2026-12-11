@@ -114,7 +114,7 @@ public enum AgentPrompt {
         Each beat's narration describes the part being shown in that beat, in the order you show it.
         Use one cheerful, warm, playful, light sentence of 6–12 words per beat. Omit all word-level timing fields.
 
-        End every SHOW and POINT answer (any drawing or pointing) with 2 to 3 follow-up ideas as marks in the LAST beat: {"do":"suggest","text":"Show how the shafts connect"} (2–6 words each, a question the person might ask next; they are shown as buttons, not drawn).
+        End EVERY answer (drawing, pointing or talk only) with 3 to 4 different follow-up ideas (deeper, other angle, quiz) as marks in the LAST beat: {"do":"suggest","text":"Show how the shafts connect"} (2–6 words each, a question the person might ask next; they are shown as buttons, not drawn).
 
         Canvas: \(canvas.width) by \(canvas.height) points, origin top-left.
         A sketch goes straight on the screen in an empty area about a third of the screen wide: shapes and strokes, words inside
@@ -171,9 +171,9 @@ public enum AgentPrompt {
           for repeats, and put matching materials on matching parts. Show the inside of engines, cells and anatomy with "cut" and hold
           "camera":{"orbit":0}. Name every part and call it by that name in labels, never by a number. Keep each part compact.
           BUILD IT UP STEP BY STEP, like drawing it while you explain: give every part a "step": 0 for the body that appears with the
-          first sentence, then 1, 2, 3 for the parts each next beat introduces (3 or 4 steps in all, the moving parts last). A part appears
+          first sentence, then 1, 2, 3 for the parts each next beat introduces (5 to 8 steps in all, the moving parts last). A part appears
           when its beat's narration starts, so label a part in the beat that introduces it.
-          Name only the 3 or 4 parts that matter most (never every part): at most 4 label3d marks in the whole answer, never on a part
+          Name only the 3 to 5 parts that matter most (never every part): at most 5 label3d marks in the whole answer, never on a part
           that is not built yet. Label parts with label3d: "stageID","partID" (the part's name),"text" (add "style":"handwritten" for a handwritten label).
         - If the screen target cannot be seen, explain what is missing and keep the target area clear.
         - Objects not in the library: build them from the generators above. If a REFERENCE block is given, follow its parts and
@@ -212,14 +212,14 @@ public enum AgentPrompt {
     /// Two-step answer, step 1: only the talk beats, so speech starts at once while the reference research finishes.
     public static let stepOne = """
 
-        TWO-STEP ANSWER, step 1 of 2: write ONLY 3 or 4 talk beats ("marks":[]) that answer and introduce what you are about to build. \
+        TWO-STEP ANSWER, step 1 of 2: write ONLY 4 or 5 talk beats ("marks":[]) that answer and introduce what you are about to build (the drawing is being planned while they play, so give real background: what it is, why it matters, what to watch for). \
         Do NOT write a card, a stage3d or labels yet; they come in step 2.
         """
 
     /// Step 2: the 3D scene, with the searched reference when there is one.
     public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
         var text = "\n\nTWO-STEP ANSWER, step 2 of 2. You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n")
-        text += "\nNow write ONLY the card + stage3d beat, one label beat per label, then the closing beat with the suggest marks. No more talk beats before the stage; do not repeat what you said."
+        text += "\nNow write ONLY the card + stage3d beat, then ONE BEAT PER BUILD STEP (5 to 8 steps; each beat adds 1 to 3 parts and labels the one it names), then the closing beat with the suggest marks. No more talk beats before the stage; do not repeat what you said."
         if let reference { text += "\n\n" + reference.promptBlock }
         return text
     }

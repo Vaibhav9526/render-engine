@@ -128,12 +128,18 @@ public struct CompanionMotion {
             let elapsed = now - departure
             let pose = flight.pose(at: elapsed)
             position = pose.position
+            // A return flight lands on where the pointer is NOW, not where it was when the flight began (no chasing or circling).
+            if phase == .returning {
+                let t = CGFloat(min(max(elapsed / flight.duration, 0), 1))
+                position.x += (besideMouse.x - flight.to.x) * t
+                position.y += (besideMouse.y - flight.to.y) * t
+            }
             scale = pose.scale
             body = Flight(angle: -pose.travelAngle, speed: flight.speed(at: elapsed),
                           merge: GooeyBody.merge(elapsed: elapsed, duration: flight.duration))
             if elapsed >= flight.duration {
                 if phase == .outbound { phase = .drawing; self.flight = nil }
-                else { resetFollow(at: flight.to) }
+                else { resetFollow(at: phase == .returning ? besideMouse : flight.to) }
             }
         } else if phase == .drawing, let target {
             // The guide rides just below and beside the pen tip, like a hand writing, so it never covers what is being drawn.

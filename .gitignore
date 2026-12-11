@@ -4,3 +4,4 @@
 *.mp4
 .DS_Store
 !docs/images/*.png
+reference/

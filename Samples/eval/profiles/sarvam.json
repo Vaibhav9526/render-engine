@@ -1,47 +1,57 @@
 {
-  "exemplarCount" : 1,
-  "learned" : [
+  "exemplarCount": 1,
+  "learned": [
     {
-      "evidence" : 2,
-      "rule" : "Label a part only in the beat whose step brings it in, never earlier.",
-      "tag" : "policy:dissect-label-before-part"
+      "evidence": 2,
+      "rule": "Label a part only in the beat whose step brings it in, never earlier.",
+      "tag": "policy:dissect-label-before-part"
     },
     {
-      "evidence" : 2,
-      "rule" : "Dissect and how-it-works-inside questions open the object: \"cut\":180,\"cutAt\":90 on a round shell, or a cover, lid or dial that moves aside in its own step.",
-      "tag" : "policy:dissect-no-cutaway"
+      "evidence": 2,
+      "rule": "Dissect and how-it-works-inside questions open the object: \"cut\":180,\"cutAt\":90 on a round shell, or a cover, lid or dial that moves aside in its own step.",
+      "tag": "policy:dissect-no-cutaway"
     },
     {
-      "evidence" : 2,
-      "rule" : "Never write a stage3d without parts; a 2D answer has no stage3d at all.",
-      "tag" : "policy:empty-stage"
+      "evidence": 2,
+      "rule": "Never write a stage3d without parts; a 2D answer has no stage3d at all.",
+      "tag": "policy:empty-stage"
     },
     {
-      "evidence" : 2,
-      "rule" : "Abstract ideas (software, maths, networks, money, algorithms, ML) are a flat 2D diagram: rounded boxes with the words INSIDE them and arrows between; never a 3D model of cubes.",
-      "tag" : "policy:medium-3d-for-abstract"
+      "evidence": 2,
+      "rule": "Abstract ideas (software, maths, networks, money, algorithms, ML) are a flat 2D diagram: rounded boxes with the words INSIDE them and arrows between; never a 3D model of cubes.",
+      "tag": "policy:medium-3d-for-abstract"
     },
     {
-      "evidence" : 2,
-      "rule" : "Use one medium for the answer (plus an info card at the end when a short list helps); do not mix in other drawings.",
-      "tag" : "policy:medium-extra"
+      "evidence": 2,
+      "rule": "Use one medium for the answer (plus an info card at the end when a short list helps); do not mix in other drawings.",
+      "tag": "policy:medium-extra"
     },
     {
-      "evidence" : 1,
-      "rule" : "Dissect mode: write exactly one narrated beat per step after the stage beat, then one closing summary beat.",
-      "tag" : "policy:dissect-beats-not-steps"
+      "evidence": 1,
+      "rule": "Dissect mode: write exactly one narrated beat per step after the stage beat, then one closing summary beat.",
+      "tag": "policy:dissect-beats-not-steps"
     }
   ],
-  "notes" : [
+  "notes": [
     "Write exactly one JSON object per line: no code fences, no commentary, no trailing text.",
     "First pick the medium with the MEDIUM POLICY: talk, point, 3D, sketch or info card. How two technical things differ (TCP vs UDP) and abstract processes are a 2D sketch, never talk only; anything about the internet, servers, logins, keys, ledgers or crypto is abstract too (boxes, never 3D machines), but opinions, advice and tips (which should I learn, how do I get unstuck) are talk only; any living thing, even a tiny animal or a cell, is a 3D model; spec, list and pinout questions are an info card.",
     "A 3D answer is ONE first beat holding the sentence and the stage3d (no card, no talk-only beats before it), then one beat per build step, then the closing beat.",
     "Build order, big to small: the largest structural pieces first (base, housing, boards, shell), then the main working parts, then small details and connectors, then moving or flowing things last. Give parts step numbers in that order.",
     "Build a recognisable object from 8 to 14 well-sized parts that touch. Make working parts move: spin for shafts, wheels and fans; bob for pistons; swing for rods; flow with fall for rock, water or sparks.",
     "Dissect, take apart, break down, walk me through, step by step, how it works inside: open the object step by step, either a cutaway (cut and cutAt on the shell) or a cover, lid or dial that moves aside in its own step; 3 to 5 steps, one beat per step, labels only in the beat whose step brings the part in, working parts moving, a last summary beat.",
-    "Label at most 4 parts, the ones that matter, using their exact part names, each in the beat that brings its part in.",
-    "For a question about something on the screen, point and mark only the real spot: POINT tag plus one ring, capsule or underline and one short tag; no text, no arrows, no 3D, and no stage3d at all in any 2D answer."
+    "Label 3 to 5 parts, the ones that matter, big structural parts first, using their exact part names, each in the beat that brings its part in.",
+    "For a question about something on the screen, point and mark only the real spot: POINT tag plus one ring, capsule or underline and one short tag; no text, no arrows, no 3D, and no stage3d at all in any 2D answer.",
+    "ANY object, even one that is not in the catalog: first think of its real size (height : width : depth) and its parts, then build it from primitives at those proportions. A stadium, bridge or plate is wide and low (height under a third of the width); a tower is tall and thin; a person or animal is taller than wide. Never stack a short building into a tower.",
+    "Repeated things (arches, columns, spokes, seats, teeth, fins, windows, rungs) are never one smooth cylinder: use \"copies\" for a row and \"around\" or a ring of copies for a circle, with at least 8 repeats, so the structure looks real.",
+    "Make a 3D answer feel built: step 0 is the biggest recognisable mass (base, shell, main body), later steps add rings, tiers, wings, then small details, and moving parts last; use at least 3 steps and 8 or more parts for anything that is not a single simple shape.",
+    "Follow-up ideas: after EVERY answer, 3 to 4 short next questions of different kinds (a deeper why, another angle or part, a comparison, a quiz).",
+    "Before answering count the parts: under 8 means the model is unfinished. Add every missing structural piece (base, supports, upper levels, roof or top, openings, details). Towers taper: stack 5 or more cones or lathes that shrink in radius, with a platform between groups; buildings with arches get a ring of copies of an arch pier or opening, not a plain drum; the top (spire, dome, crown) is always built last.",
+    "Floors, rings, tiers and rims of a round or oval building are cylinders (cyl) or tubes, never flat boxes. For a ring of repeats (piers, windows, columns) put the part's \"pos\" on the axis and the ring radius in around.offset, e.g. \"pos\":[0,1.8,0],\"around\":{\"n\":24,\"axis\":\"y\",\"offset\":[7.2,0,0]}.",
+    "Any flat shape with an outline (an arch bay, a window, a leaf, a sign, a tooth, a wing, a floor plan) is {\"kind\":\"extrude\",\"points\":[[x,y],...],\"depth\":0.5}: the outline is in the part\\u0027s own x-y plane, counter-clockwise or clockwise, concave allowed, and it is pushed along z. An ARCH BAY is a wall with an arched opening cut from the bottom, one outline: [[-0.45,-0.7],[-0.45,0.7],[0.45,0.7],[0.45,-0.7],[0.3,-0.7],[0.3,0.2],[0.25,0.38],[0.15,0.5],[0,0.55],[-0.15,0.5],[-0.25,0.38],[-0.3,0.2],[-0.3,-0.7]]. A ring of arches facing outward: that part with \"around\":{\"n\":24,\"axis\":\"y\",\"offset\":[0,0,R]} and pos on the axis, R the ring radius. Use it for every arcade, window row and gate instead of boxes.",
+    "ORGANIC and soft things (organs, animals, cells, fruit, seeds, shells, rocks, clouds, limbs, tentacles, balloons) are {\"kind\":\"blob\",\"balls\":[[x,y,z,r],...],\"sticks\":[[x1,y1,z1,x2,y2,z2,r1,r2],...],\"blend\":0.3,\"mat\":\"flesh\"}: spheres and tapered sticks melted into one smooth body (a kidney is 3 to 5 overlapping balls in a bean curve, a tentacle is a chain of sticks that taper). Never build a living or soft thing from boxes or plain cylinders.",
+    "CUTAWAYS that show inside: add \"clip\":[nx,ny,nz,d] to a closed part to cut it with a plane and seal the cut face (keep points where nx*x+ny*y+nz*z <= d in the part's own coordinates; [0,0,1,0] removes the front half). HOLLOW things (a bowl, a shell, a hull, a lamp shade, a bottle, a balloon envelope, a pipe wall) get \"thick\":t for a real wall with an inner surface; t is a small fraction of the part size.",
+    "Finishes: flesh, skin, fabric, foam and rubber are matte soft materials for organic or pliable parts; metal, glass, ceramic and plastic for hard parts. Keep sharp edges (no bevel) where the real object has them."
   ],
-  "provider" : "sarvam",
-  "repair" : "lenient"
+  "provider": "sarvam",
+  "repair": "lenient"
 }

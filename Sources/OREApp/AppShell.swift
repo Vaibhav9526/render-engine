@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Carbon.HIToolbox
 import OREScene
 import ORECursor
@@ -112,14 +113,17 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var geminiLiveSentBytes = 0
     private var turnID = UUID()
     private let pills = NextStepPills()
+    private let photo = PhotoCard()
+    private var pendingReference: Reference?
     private var suggestions: [String] = []
+    private var lastQuestion = ""
     private var onboardingPresentation = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StageBuilder.holdOnlyCutaways = true
         MotionInference.enabled = true
         StageBuilder.frameless = true   // the model floats on the screen, no window card
-        StageBuilder.maxLabels = 4      // name the parts that matter, not every part
+        StageBuilder.maxLabels = 5      // Clicky names 1 to 5 parts per model (decoded recordings)
         companion.keepVisible()
         notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
@@ -273,13 +277,17 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             ElevenLabsClient.warmConnection()   // the first sentence's request finds the connection already open
             if shortcut { spatial.begin(); spatialHeld = true }
             if let screen {
+                StageBuilder.backdropTiles = nil   // never decide this answer's backing from the last screen
                 let shot = Task { try? await CapturedDisplay.capture(screen) }
                 capture = shot
                 let canvas = LiveInk.fit(screen.frame.size)
                 // How bright is the screen the drawing will sit on? Labels, and a backing behind a dark model, follow it.
                 Task.detached(priority: .userInitiated) {
                     guard let file = await shot.value, let tone = ScreenTone.luminance(file: file.image.url) else { return }
-                    await MainActor.run { StageBuilder.backdropLuminance = tone }
+                    // Tiles of the screen: the backing follows what is under the model, the labels the pixels under each label.
+                    let tiles = CGImageSourceCreateWithURL(file.image.url as CFURL, nil)
+                        .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(BackdropTiles.init(image:))
+                    await MainActor.run { StageBuilder.backdropLuminance = tone; StageBuilder.backdropTiles = tiles }
                 }
                 // Find the real text on the screenshot while the person speaks, so marks can snap onto it.
                 screenText = Task.detached(priority: .userInitiated) {
@@ -417,6 +425,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard !question.isEmpty else { self.cancelTurn(); self.changeActivity(.idle); return }
                 let screenshotFile = await screenshot?.value
                 defer { withExtendedLifetime(screenshotFile) {} }
+                self.lastQuestion = question
+                FileHandle.standardError.write(Data("turn: question \"\(question.prefix(80))\", screenshot \(screenshotFile == nil ? "NOT captured (check Screen Recording permission)" : "captured")\n".utf8))
+                // Look the subject up first (also used by the provider): a real photo goes beside the model, which moves right for it.
+                let reference = await ReferenceLookup.fetch(for: question)
+                await MainActor.run {
+                    self.pendingReference = reference?.image == nil ? nil : reference
+                    StageBuilder.centerX = self.pendingReference == nil ? 0.5 : 0.64
+                }
                 let spatialQuestion = await spatialTask?.value
                 let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
                 defer { withExtendedLifetime(turn) {} }
@@ -429,6 +445,11 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                         let (drawn, tips) = NextSteps.split(beat)   // suggestions are pills, not ink
                         DispatchQueue.main.async { MainActor.assumeIsolated {
                             ink.add(beatID, drawn)
+                            if self.turnID == id, let reference = self.pendingReference, drawn.marks.contains(where: { $0.kind == "stage3d" }),
+                               let display = self.screen ?? NSScreen.main {
+                                self.pendingReference = nil
+                                self.photo.show(reference, on: display)
+                            }
                             if self.turnID == id { self.suggestions = NextSteps.merged(self.suggestions, tips) }
                         } }
                     }
@@ -585,6 +606,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         turnID = UUID()
         suggestions = []
         pills.hide()
+        photo.hide()
+        pendingReference = nil
         capture?.cancel()
         capture = nil
         screenText?.cancel()
@@ -721,6 +744,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// Clears the drawing with an animation: peel (Escape, like a sticky note) or rub (a new question, like wiping the board).
     private func clearDrawing(_ style: InkOverlayWindow.DismissStyle) {
+        photo.hide()
         guard let ink else { return }
         self.ink = nil
         if ink.isVisible {
@@ -748,7 +772,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     /// After the speech ends, while the drawing is still up: three follow-up pills and Clear beside the notch.
     private func showPills() {
-        guard ink?.isVisible == true, !suggestions.isEmpty, let screen = screen ?? NSScreen.main else { return }
+        guard ink?.isVisible == true, let screen = screen ?? NSScreen.main else { return }
+        if suggestions.isEmpty { suggestions = NextSteps.fallback(for: lastQuestion) }
         pills.show(suggestions, on: screen, pick: { [weak self] in self?.ask($0) }, clear: { [weak self] in self?.dismissResponse() })
     }
 

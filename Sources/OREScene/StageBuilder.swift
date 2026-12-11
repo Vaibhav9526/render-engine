@@ -9,8 +9,12 @@ public enum StageBuilder {
     nonisolated(unsafe) public static var frameless = false
     /// Mean brightness (0 black ... 1 white) of the screen behind the model; decides whether a backing is needed (see ModelTone).
     nonisolated(unsafe) public static var backdropLuminance: Double?
+    /// The screenshot as busy/brightness tiles, when the live app has one: decides the backing from what is under the model.
+    nonisolated(unsafe) public static var backdropTiles: BackdropTiles?
     /// Live app: at most this many labels per answer (the product names the 3 or 4 parts that matter, not every part). Nil: no cap.
     nonisolated(unsafe) public static var maxLabels: Int?
+    /// Horizontal centre of a frameless model as a fraction of the screen; the product moves it right when a photo card sits beside it.
+    nonisolated(unsafe) public static var centerX: CGFloat = 0.5
     /// Live app only: an authored "orbit":0 holds a model still only when it has a cutaway; solid objects keep their turntable.
     nonisolated(unsafe) public static var holdOnlyCutaways = false
 
@@ -266,7 +270,7 @@ public enum StageBuilder {
         height = max(height, minimumSheet.height)
         width = min(width, canvas.width - 2 * margin)
         height = min(height, canvas.height - 2 * margin)
-        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? 0.5 : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
+        let center = requested.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: canvas.width * (frameless ? centerX : 0.68), y: canvas.height * (frameless ? 0.5 : 0.46))
         let x = min(max(center.x - width / 2, margin), canvas.width - width - margin)
         let y = min(max(center.y - height / 2, margin), canvas.height - height - margin)
         return CGRect(x: x, y: y, width: width, height: height).integral
@@ -276,12 +280,21 @@ public enum StageBuilder {
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
         // A 3D model never appears in silence: it waits for a beat that has narration.
-        var beats = SceneRepair.holdSilentStages(beats)
+        var beats = StageMergeRepair.apply(SceneRepair.holdSilentStages(beats))
         if Self.frameless { beats = stripCards(beats) }
         var scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
         var start = 0.0
         for (index, beat) in beats.enumerated() {
-            if let mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
+            if var mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
+                var labelSteps: [String: Int] = [:]
+                for later in beats.indices where later > index {
+                    for m in beats[later].marks where m.kind == "label3d" { if let n = m.partName?.lowercased(), labelSteps[n] == nil { labelSteps[n] = later - index - 1 } }
+                }
+                mark.parts = RingRepair.apply(mark.parts ?? [])
+                let storeys = RingStackRepair.apply(mark.parts ?? [])
+                if !storeys.stacked.isEmpty { FileHandle.standardError.write(Data("ore: stacked ring storeys: \(storeys.stacked.joined(separator: ", "))\n".utf8)) }
+                mark.parts = storeys.parts
+                mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)
                 let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show
@@ -333,16 +346,39 @@ public enum StageBuilder {
                     scene.stage?.frameless = true
                     scene.stage?.fitSheet = nil
                     scene.stage?.fitModel = true   // fill the space: the product's models are about a third of the screen wide
-                    scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance)
+                    scene.stage?.backing = ModelTone.backing(parts: parts, backdrop: Self.backdropLuminance, tiles: Self.backdropTiles,
+                                                              under: sheet, canvas: canvas)
                 }
                 scene.stage?.fitModel = (fitModel || Self.frameless) ? true : nil
                 // Build-up: a part with step k appears when the k-th beat after this one starts (its narration begins). A step whose
                 // beat has not arrived yet stays hidden until it does.
                 if scene.stage?.parts.contains(where: { ($0.step ?? 0) > 0 }) == true {
-                    for i in scene.stage!.parts.indices {
+                    // The recordings add about one part a second while the sentence runs, not a whole group at once: the parts of
+                    // one step are spread over the first three quarters of its beat (at most a second apart).
+                    let known = lineDurations.count - index
+                    var seen: [Int: Int] = [:], total: [Int: Int] = [:]
+                    func named(_ i: Int, step k: Int) -> Bool {   // a part that any beat labels appears with its beat, so the label never leads it
+                        let name = scene.stage!.parts[i].name?.lowercased()
+                        return beats[index...].contains { $0.marks.contains { $0.kind == "label3d" && (($0.partName?.lowercased()).map { $0 == name } ?? false || $0.partID == i + 1) } }
+                    }
+                    for i in scene.stage!.parts.indices { if let k = scene.stage!.parts[i].step, k > 0, !named(i, step: k) { total[k, default: 0] += 1 } }
+                    // Within a step, parts rise from the ground up (lowest bottom first), so nothing appears floating above
+                    // a support that has not been built yet.
+                    func bottom(_ i: Int) -> Float {
+                        let p = scene.stage!.parts[i], s = p.shape
+                        let height = s?.h ?? (s?.size.map { $0.count > 1 ? $0[1] : 0 } ?? 2 * (s?.r ?? 0))
+                        return (p.pos?.y ?? 0) - height * (s?.stretch.map { $0.count > 1 ? $0[1] : 1 } ?? 1) / 2
+                    }
+                    let rising = scene.stage!.parts.indices.sorted { (bottom($0), $0) < (bottom($1), $1) }
+                    for i in rising {
                         guard let k = scene.stage!.parts[i].step, k > 0 else { continue }
-                        let known = lineDurations.count - index
-                        scene.stage!.parts[i].appearAt = k < known ? lineDurations[index..<(index + k)].reduce(0, +) + 0.1 + 0.05 * Double(i % 4) : 1e6
+                        guard k < known else { scene.stage!.parts[i].appearAt = 1e6; continue }
+                        let beatStart = lineDurations[index..<(index + k)].reduce(0, +)
+                        if named(i, step: k) { scene.stage!.parts[i].appearAt = beatStart + 0.1 + 0.05 * Double(i % 4); continue }
+                        let n = Double(total[k] ?? 1), j = Double(seen[k] ?? 0)
+                        seen[k, default: 0] += 1
+                        let gap = min(1.0, 0.75 * lineDurations[index + k] / n)
+                        scene.stage!.parts[i].appearAt = beatStart + 0.25 + j * gap
                     }
                 }
                 StageSchedule.use(parts: scene.stage?.parts ?? [])

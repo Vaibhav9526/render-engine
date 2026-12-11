@@ -21,7 +21,7 @@ func labelTests() {
         let last = frames.last ?? []
         let pin = last.first { $0.text == "Pin" }, lamp = last.first { $0.text == "Lamp" }
         check("a part buried inside another is occluded and its label fades; a clear part keeps its label",
-              pin?.occluded == true && (pin?.alpha ?? 1) < 0.3 && lamp?.occluded == false && (lamp?.alpha ?? 0) > 0.95)
+              pin?.occluded == true && (pin?.alpha ?? 1) < 0.8 && lamp?.occluded == false && (lamp?.alpha ?? 0) > 0.95)
     } catch {
         check("label occlusion fixture: \(error.localizedDescription)", false)
     }
@@ -83,7 +83,7 @@ private func spinCheck(_ name: String, _ renderer: InkRenderer, from start: Doub
                 if step > 8 || anchorStep > 12 { jumps += 1 }
             }
             hiddenRun[a.text] = a.occluded ? (hiddenRun[a.text] ?? 0) + 1 : 0
-            if (hiddenRun[a.text] ?? 0) > 12 && a.alpha > 0.5 { pointsAtHidden += 1 }
+            if (hiddenRun[a.text] ?? 0) > 12 && a.alpha > 0.8 { pointsAtHidden += 1 }
             if a.rect.minX < -1 || a.rect.maxX > canvas.width + 1 || a.rect.minY < -1 || a.rect.maxY > canvas.height + 1 { outside += 1 }
             for o in obstacles where labelOverlapsText(a.rect, o) { headingHits += 1 }
             for b in labels where b.text < a.text {

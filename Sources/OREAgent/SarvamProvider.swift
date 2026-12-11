@@ -5,6 +5,12 @@ import OREScene
 /// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
 /// deployment (`deepseekv4.1-flash-1017-interactive`, over 200 tokens a second, ₹25 / ₹105) is one ORE_SARVAM_MODEL away.
 /// https://docs.sarvam.ai/api/token-factory/models
+extension SarvamError {
+    var isEmptyAnswer: Bool {
+        switch self { case .noText, .emptyByLength: return true; default: return false }
+    }
+}
+
 public enum SarvamError: Error, LocalizedError, Equatable {
     case missingKey
     case badKey
@@ -90,8 +96,8 @@ public struct SarvamConfig {
     public var model = defaultModel
     public var baseURL = defaultBaseURL
     public var sendScreenshots = false
-    public var timeout: TimeInterval = 120
-    public var maxTokens = 16_000
+    public var timeout: TimeInterval = 240   // thinking before a drawing can take a minute or more
+    public var maxTokens = 32_000            // thinking tokens count against this; 16k ran out (emptyByLength)
 
     public init() {}
 
@@ -104,12 +110,14 @@ public struct SarvamConfig {
         return config
     }
 
-    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Thinking tokens are billed as output and slow the first
-    /// word, so the cheap default turns thinking off and only a high effort asks for it.
-    public static func reasoningEffort(_ effort: String?) -> String {
+    /// ORE effort to Sarvam's `reasoning_effort` (none, low, high, max). Planning a drawing needs thinking: with it off the model
+    /// stacked storeys at one height and left lids floating (live Colosseum runs). Quick replies (low effort) stay unthought; any
+    /// medium or higher ask, which is every drawing step and the research step, thinks at `ORE_SARVAM_REASONING` (default low: as good as medium on the live Colosseum and lamp, in about half the time).
+    public static func reasoningEffort(_ effort: String?, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let planning = ["none", "low", "medium", "high", "max"].contains(environment["ORE_SARVAM_REASONING"] ?? "") ? environment["ORE_SARVAM_REASONING"]! : "low"
         switch (effort ?? "").lowercased() {
-        case "xhigh": return "high"
-        case "high": return "low"
+        case "xhigh": return "max"
+        case "medium", "high": return planning
         default: return "none"
         }
     }
@@ -179,6 +187,19 @@ public final class SarvamProvider: AgentProvider {
 
     public func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
                     onText: @escaping (String) -> Void) async throws {
+        var wrote = false
+        let thinking = SarvamConfig.reasoningEffort(effort) != "none"
+        do {
+            try await askOnce(instructions: instructions, prompt: prompt, attachments: attachments, effort: effort) { wrote = true; onText($0) }
+        } catch let error as SarvamError where thinking && !wrote && error.isEmptyAnswer {
+            // Thinking can end without an answer (no text, or the budget spent): ask once more without it, and say so.
+            FileHandle.standardError.write(Data("sarvam: no answer after thinking; asking again without thinking\n".utf8))
+            try await askOnce(instructions: instructions, prompt: prompt, attachments: attachments, effort: nil, onText: onText)
+        }
+    }
+
+    private func askOnce(instructions: String, prompt: String, attachments: [URL], effort: String?,
+                         onText: @escaping (String) -> Void) async throws {
         guard let key = key() else { throw SarvamError.missingKey }
         var images: [GeminiImage] = []
         var note = ""
@@ -193,8 +214,19 @@ public final class SarvamProvider: AgentProvider {
                 note = "\nNOTE: no image is attached, whatever the text above says. Answer from the question and the conversation only; do not use [POINT] tags or marks that depend on what is on the screen."
             }
         }
+        // A real photo and description of the subject, so a model of it follows the real thing (a public page, not the screen).
+        if let reference = ReferenceLookup.current {
+            var line = "\nREFERENCE from Wikipedia, \"\(reference.title)\": \(reference.summary.prefix(600))"
+            if let file = reference.image, let photo = GeminiImage.prepare(url: file) {
+                images.append(photo)
+                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions, tiers and parts, and name parts you can see in it."
+            }
+            note += line
+        }
         let request = try SarvamRequest.stream(config: config, key: key, instructions: instructions, prompt: prompt + note,
                                                images: images, effort: effort)
+        let sizes = images.map { "\($0.width)x\($0.height) \($0.data.count / 1024) KB" }.joined(separator: ", ")
+        FileHandle.standardError.write(Data("sarvam: asking \(config.model) with \(images.count) image(s) attached\(sizes.isEmpty ? "" : " (\(sizes))"), \(attachments.count) offered\n".utf8))
         let seconds = config.timeout, session = self.session
         let flag = SarvamTimeoutFlag()
         let work = Task { @MainActor in try await Self.stream(request: request, session: session, key: key, onText: onText) }
@@ -213,7 +245,7 @@ public final class SarvamProvider: AgentProvider {
         }
     }
 
-    private static func stream(request: URLRequest, session: URLSession, key: String,
+    static func stream(request: URLRequest, session: URLSession, key: String,
                                onText: @escaping (String) -> Void) async throws {
         let bytes: URLSession.AsyncBytes, response: URLResponse
         do { (bytes, response) = try await session.bytes(for: request) }
@@ -246,4 +278,45 @@ private final class SarvamTimeoutFlag: @unchecked Sendable {
     private var value = false
     func fire() { lock.lock(); value = true; lock.unlock() }
     var fired: Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+extension SarvamProvider: ReferenceResearching {
+    /// The real structure of the thing before it is drawn: Wikipedia's description and photo go to the model, which answers with the
+    /// parts in build order, real proportions and counts of repeated elements. The drawing prompt then builds from those facts.
+    public func research(question: String, images: [URL], budget: TimeInterval) async -> ReferenceStructure? {
+        guard let key = key() else { return nil }
+        var photos: [GeminiImage] = []
+        var facts = ""
+        if let reference = ReferenceLookup.current {
+            facts = "\nWikipedia, \"\(reference.title)\": \(reference.summary.prefix(900))"
+            if let file = reference.image, let photo = GeminiImage.prepare(url: file) { photos.append(photo) }
+        }
+        let instructions = ReferenceResearch.instructions.replacingOccurrences(of: "Use Google Search to learn", with: "Use the facts and photo given, and what you know, to learn")
+            + "\nAlso add \"sizeMeters\":[width,height,depth] in real metres for the whole object (use the real value, not a guess of a scale model)."
+            + "\nOrder parts from the largest structural mass to the smallest detail (the order they should be built). In \"overall\" give the real height : width : depth ratio. In \"proportions\" give counts for repeated elements (arches per row, piers, columns, windows, steps, floors). Give 8 to 20 parts."
+        guard let request = try? SarvamRequest.stream(config: config, key: key, instructions: instructions,
+                                                      prompt: ReferenceResearch.prompt(question: question) + facts, images: photos, effort: "medium") else { return nil }
+        let session = self.session
+        let wait = max(budget, 90)   // research thinks too; the talk beats are already playing meanwhile
+        let fetch = Task { @MainActor () -> ReferenceStructure? in
+            var text = ""
+            do { try await Self.stream(request: request, session: session, key: key) { text += $0 } } catch { return nil }
+            guard var found = ReferenceResearch.parse(text: text) else { return nil }
+            // Models mix units (a radius in scale units next to heights in metres): state one scale, with the sizes already converted.
+            if let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"),
+               let object = (try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8))) as? [String: Any],
+               let size = (object["sizeMeters"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), size.count == 3,
+               size.allSatisfy({ $0 > 0 && $0.isFinite }), let largest = size.max() {
+                let unit = largest / 10
+                func u(_ v: Double) -> String { String(format: "%.1f", v / unit) }
+                found.overall = "Real size \(Int(size[0])) m wide, \(Int(size[1])) m high, \(Int(size[2])) m deep. DRAW AT ONE SCALE: 1 unit = \(String(format: "%.1f", unit)) m, so the whole model is \(u(size[0])) wide, \(u(size[1])) high, \(u(size[2])) deep units; every radius, height and size of every part uses this same scale. " + found.overall
+            }
+            return found
+        }
+        let timer = Task { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)); fetch.cancel() }
+        defer { timer.cancel() }
+        let found = await withTaskCancellationHandler { await fetch.value } onCancel: { fetch.cancel() }
+        FileHandle.standardError.write(Data("sarvam: research \(found.map { "\($0.object): \($0.parts.count) parts" } ?? "found nothing")\n".utf8))
+        return found
+    }
 }
