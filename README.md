@@ -4,9 +4,11 @@
 
 ### Ask your Mac a question. It answers out loud and draws the answer on your screen.
 
-[<img src="docs/media/ore-launch-poster.png" alt="Play the short preview: ORE labels a working 3D fan over a dark workspace" width="900">](docs/media/ore-launch-loop.mp4)
+[<img src="docs/media/ore-launch-poster.png" alt="Play the launch film: ORE labels a working 3D fan over a dark workspace" width="900">](docs/media/ore-launch.mp4)
 
-[Watch the 27-second launch film](docs/media/ore-launch.mp4) · [Download the silent loop](docs/media/ore-launch-loop.mp4)
+[Watch the 27-second launch film](docs/media/ore-launch.mp4) · [Silent loop](docs/media/ore-launch-loop.mp4)
+
+<sub>First cut. The demo scenes are written for the film and drawn by ORE's real renderer and guide cursor; a cut made from live answers will replace it.</sub>
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#run-it)
 [![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)](#run-it)
