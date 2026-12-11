@@ -37,9 +37,21 @@ final class ReplyPlayback: VoiceEvents {
         sentences.onSay = { [weak self] id, text in self?.synthesize(id: id, text: text) }
     }
 
+    /// Picture first: each sentence waits until `drawingVisible(beat:)` says its drawing has landed (at most
+    /// `GaplessPlayer.gateTimeout` seconds).
+    func holdForDrawing() { player.gated = true }
+    private var visibleBeats: Set<Int> = []
+
+    /// The drawing of this beat is on screen (or it has nothing to draw): its sentence may play.
+    func drawingVisible(beat: Int) {
+        visibleBeats.insert(beat)
+        if let index = lines.audio(forBeat: beat) { player.release(index) }
+    }
+
     private func synthesize(id: Int, text: String) {
         guard !stopped else { return }
         let audioIndex = lines.assign(beat: id)
+        if visibleBeats.contains(id) { player.release(audioIndex) }
         playing.insert(audioIndex)
         spoken[audioIndex] = text
         player.beginLine(audioIndex)

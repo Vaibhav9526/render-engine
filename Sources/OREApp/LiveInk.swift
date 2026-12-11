@@ -66,6 +66,14 @@ final class LiveInk {
     /// Called with every rebuilt scene (for the sound plan) and with the audio-driven scene clock on every frame.
     var onScene: ((InkScene) -> Void)?
     var onClock: ((Double) -> Void)?
+    /// A beat's drawing has landed on screen (or it has nothing to draw): its sentence may be spoken now. Picture first, then voice.
+    var onBeatVisible: ((Int) -> Void)?
+    private var announced: Set<Int> = []
+    private func announce(_ id: Int) {
+        guard announced.insert(id).inserted else { return }
+        FileHandle.standardError.write(Data(String(format: "ink: beat %d drawing visible %.2f\n", id, CACurrentMediaTime()).utf8))
+        onBeatVisible?(id)
+    }
     var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
@@ -96,6 +104,7 @@ final class LiveInk {
         guard !stopped else { return }
         beats[id] = beat
         lastAdded = id
+        if beat.marks.isEmpty { announce(id) }   // talk only: nothing to wait for
         scheduleRebuild()
     }
 
@@ -304,7 +313,10 @@ final class LiveInk {
             holdGuide()
             return false
         }
-        let nextSpoken = starts.keys.filter { $0 > finishedID }.min()
+        // The next spoken beat is drawn once its audio is ready (its length is known or it already plays); its voice then waits for
+        // the drawing to land (`announce`), so the picture comes first.
+        let nextSpoken = ordered.first { $0.id > finishedID && !$0.beat.say.isEmpty }
+            .flatMap { starts[$0.id] != nil || durations[$0.id] != nil ? $0.id : nil }
         let nextSilentCue = ordered.first { id, beat in
             id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
         }?.id
@@ -320,7 +332,7 @@ final class LiveInk {
         }
         // Labels are driven by the same timeline as their rendered leader and glyphs.
         if line.path.entry == nil, (line.startsStage || beat.marks.contains(where: { $0.kind == "label3d" })), !blanked.contains(id) {
-            if landedAt == nil { landedAt = now }
+            if landedAt == nil { landedAt = now; announce(id) }
             let elapsed = min(line.duration, max(0, now - (starts[id] ?? landedAt ?? now)))
             renderedTime = max(renderedTime, line.start + min(elapsed, max(0, line.duration - 0.001)))
             if elapsed >= line.duration {
@@ -330,6 +342,7 @@ final class LiveInk {
             return true
         }
         guard let entry = line.path.entry, !blanked.contains(id), !beat.marks.isEmpty else {
+            announce(id)
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             finishedID = id
             drawingID = nil
@@ -345,6 +358,7 @@ final class LiveInk {
                 return false
             }
             landedAt = now
+            announce(id)
         }
         guard let landedAt else { return false }
         let lineStartedAt = starts[id] ?? flightRequestedAt ?? landedAt

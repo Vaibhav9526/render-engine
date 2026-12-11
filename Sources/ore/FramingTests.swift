@@ -215,15 +215,15 @@ private func cameraFillsTheSheet() {
         check("label anchoring on the turbofan costs \(String(format: "%.2f", perFrame)) ms per frame (limit 8)", perFrame < 8)
     }
 
-    // A model with no cut still turns the whole way round by default, and one with an explicit orbit of zero holds still.
+    // A model with no orbit asked for sways gently round its three-quarter view (never a full turn), and orbit zero holds still.
     let plain = "{\"kind\":\"box\",\"id\":\"a\",\"size\":[2,0.5,0.5]},{\"kind\":\"cyl\",\"id\":\"c\",\"pos\":[0.5,0.5,0],\"r\":0.2,\"h\":0.6}"
     func centreX(_ camera: String, _ time: Double) -> Double? {
         guard var s = agentScene([stageLine(plain, camera: camera)]).stage, let r = try? StageRenderer(scene: { s.width = 400; s.height = 300; return s }()) else { return nil }
         return r.projectedParts(at: time, canvas: CGSize(width: 400, height: 300))[2].map { Double($0.x) }
     }
     if let a = centreX("", 6), let b = centreX("", 9), let c = centreX("\"camera\":{\"orbit\":0},", 6), let d = centreX("\"camera\":{\"orbit\":0},", 9) {
-        check("no cut, no orbit: the turntable turns (cylinder moves \(Int(abs(a - b))) pt); orbit 0 holds still (\(Int(abs(c - d))) pt)",
-              abs(a - b) > 20 && abs(c - d) < 0.5)
+        check("no orbit asked for: the model sways (cylinder moves \(Int(abs(a - b))) pt); orbit 0 holds still (\(Int(abs(c - d))) pt)",
+              abs(a - b) > 5 && abs(c - d) < 0.5)
     } else {
         check("turntable fixture renders", false)
     }

@@ -40,11 +40,11 @@ final class StudioStage {
         StageSchedule.use(parts: scene.parts)
         let hasCut = scene.parts.contains { ($0.shape?.cut ?? 0) > 0 }
         let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)
-        // A cutaway opens on one side: with no orbit asked for, sway slowly around that side instead of turning the open half away.
-        let swaying = scene.orbit == nil && hasCut && defaultOrbit != 0
-        // No orbit asked for and no cutaway: the slow product turntable (eased start, small pitch wobble). An authored orbit stays a
-        // constant rate.
-        let motion: TurntableMotion? = scene.orbit == nil && !hasCut && defaultOrbit != 0 ? TurntableMotion() : nil
+        // With no orbit asked for, every model sways slowly around its three-quarter front view (a cutaway around its open side), as
+        // the reference holds its model: a full turntable showed flat things edge-on, as a sliver. An authored orbit stays a
+        // constant rate; the person can still drag the model round.
+        let swaying = scene.orbit == nil && defaultOrbit != 0
+        let motion: TurntableMotion? = nil
         let orbit = swaying ? 0 : (scene.orbit ?? motion?.omega ?? defaultOrbit)
         guard (-2 * Float.pi...2 * Float.pi).contains(orbit) else {
             throw StageError("3D orbit rate must be between −2π and 2π radians per second")
@@ -291,7 +291,7 @@ struct StageFraming {
     static let spin: Float = 0.7
     static let radiansPerSecond: Float = spin * (2 * .pi / 24)
     /// A cutaway with no orbit asked for sways this far either side of the cut side, once per period.
-    static let swayAmplitude: Float = 35 * .pi / 180
+    static let swayAmplitude: Float = 25 * .pi / 180
     static let swayPeriod: Float = 24
 
     struct Sway {
