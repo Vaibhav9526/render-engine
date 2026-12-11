@@ -294,15 +294,10 @@ public enum StageBuilder {
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if var mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                var labelSteps: [String: Int] = [:]
-                for later in beats.indices where later > index {
-                    for m in beats[later].marks where m.kind == "label3d" { if let n = m.partName?.lowercased(), labelSteps[n] == nil { labelSteps[n] = later - index - 1 } }
-                }
                 mark.parts = RingRepair.apply(mark.parts ?? [])
                 let storeys = RingStackRepair.apply(mark.parts ?? [])
                 if !storeys.stacked.isEmpty { FileHandle.standardError.write(Data("ore: stacked ring storeys: \(storeys.stacked.joined(separator: ", "))\n".utf8)) }
                 mark.parts = storeys.parts
-                mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)
                 let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show

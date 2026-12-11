@@ -235,7 +235,7 @@ public enum AgentPrompt {
     public static let explain = """
 
         EXPLAIN IT, DON'T TOUR IT. The person wants to understand what it is and how it works. Exactly 5 beats, each one sentence of 8 to 14 words, then the closing beat with the suggest marks:
-        1. What it is and what it does, plainly ("A blender chops food with blades spinning at the bottom of a jar."). This beat holds the WHOLE stage3d at once: only the 5 to 9 parts that do the job, real shapes (lathe profiles for round bodies), and "cut":180,"cutAt":90 on the outer shells when the action happens inside, so the working parts show. The working part already moves (its loop).
+        1. What it is and what it does, plainly ("A blender chops food with blades spinning at the bottom of a jar."). This beat holds the WHOLE stage3d at once: 8 to 16 parts that make it recognisable and do the job, each in its real shape (lathe profiles with 6 to 10 points for round bodies, extrude outlines for flat ones, nothing left as a plain cylinder when the real part is not one), and "cut":180,"cutAt":90 on the outer shells when the action happens inside, so the working parts show. The working part already moves (its loop).
         2. Where the input goes in or what starts it ("Food drops down the jar onto the blades, just above the motor."), with label3d on the 2 parts that sentence names.
         3. The motion that does the work and why it matters ("The blades spin so fast they pull everything into a whirlpool.").
         4. An everyday analogy ("Think of a bath drain: the swirl drags everything to the centre.") while a small moving piece shows the process: a part with a "flow" loop along the path the material really takes.

@@ -172,9 +172,12 @@ public final class CodexAgent {
                 let explainRules = AgentPrompt.explain + AgentPrompt.modelling
                 let explain = !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
                     : decision.medium == .model3d ? explainRules : "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + explainRules
+                // A detailed subject to model gets thinking: without it a "what is" engine came out as eight plain cylinders.
+                let modelling = decision.medium == .model3d || (decision.medium == nil && AgentPrompt.isExplain(question))
+                let modelEffort = modelling && decision.detail != .simple ? "medium" : effort
                 try await server.ask(instructions: instructions, prompt: basePrompt + medium + explain,
                                      attachments: screenshots.map(\.url) + extraImages,
-                                     effort: effort, onText: onDelta)
+                                     effort: modelEffort, onText: onDelta)
             }
         } catch {
             // Close already-started narration even when the server stopped partway through its marks.
