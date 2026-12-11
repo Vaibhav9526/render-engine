@@ -62,7 +62,11 @@ public enum SpatialCropper {
     public static func capture(focus: CGRect, displayID: CGDirectDisplayID, scale: CGFloat, excludingWindowIDs: [CGWindowID]) async throws -> (png: Data, pixels: CGSize) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CocoaError(.fileNoSuchFile) }
-        let excluded = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+        // Keep the companion, its labels and other ORE overlays out of the model's crop.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let excluded = content.windows.filter {
+            $0.owningApplication?.processID == ownPID || excludingWindowIDs.contains($0.windowID)
+        }
         let filter = SCContentFilter(display: display, excludingWindows: excluded)
         let size = pixelSize(for: focus, scale: scale)
         let configuration = SCStreamConfiguration()
