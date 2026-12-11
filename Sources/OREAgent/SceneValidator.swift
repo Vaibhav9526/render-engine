@@ -57,8 +57,6 @@ struct SceneValidator {
             if part.color != nil || part.mat == nil { part.color = Self.materialColor(part.color) }
             return part
         }
-        let assembly = wire.assembly?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let knownAssembly = assembly.map { AssemblyCatalog.parts(name: $0, params: [:]) != nil } ?? false
         if Self.paths.contains(kind) {
             guard (path?.count ?? 0) >= (kind == "curve" ? 3 : 2) else { return nil }
             // A line or arrow whose points all coincide draws nothing.
@@ -68,7 +66,7 @@ struct SceneValidator {
             if ["text", "tag"].contains(kind), text?.isEmpty != false { return nil }
         } else if ["card", "fill", "stage3d", "marquee", "capsule"].contains(kind) {
             // A 3D stage needs its parts but not a rectangle: the sheet is sized from the model (StageBuilder).
-            if kind == "stage3d" { if parts?.isEmpty != false && !knownAssembly { return nil } }
+            if kind == "stage3d" { if parts?.isEmpty != false { return nil } }
             else { guard rect != nil else { return nil } }
         } else if !Self.stageActions.contains(kind) {
             return nil
@@ -103,10 +101,6 @@ struct SceneValidator {
         mark.partID = wire.partID?.number
         mark.partName = wire.partID?.name
         mark.parts = parts
-        if knownAssembly {
-            mark.assembly = assembly
-            mark.assemblyParams = wire.params?.values
-        }
         mark.camera = wire.camera
         mark.motion = wire.motion
         // Particle emitters: at most 3 per stage, bad ranges dropped, at most 300 particles each.
@@ -304,8 +298,6 @@ private struct WireMark: Decodable {
     let stageID: String?
     let partID: FlexibleID?
     let parts: [PartEntry]?
-    let assembly: String?
-    let params: LenientNumbers?
     let camera: StageCamera?
     let motion: StageMotion?
     let emitters: [StageEmitter]?
@@ -314,7 +306,7 @@ private struct WireMark: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, emitters, side, sfx
+        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, camera, motion, emitters, side, sfx
     }
 }
 

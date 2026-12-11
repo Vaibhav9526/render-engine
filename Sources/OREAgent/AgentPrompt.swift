@@ -7,37 +7,23 @@ private enum PromptCache {
     static var built: [String: String] = [:]
 }
 
-/// One authored assembly as the prompt describes it. The integrator maps the scene library's catalogue into these.
 public extension AgentPrompt {
-    /// The instructions the live app and the bake-off use: the base prompt plus the library of authored real-world objects.
-    /// Built once per canvas size: the text is about 19 KB, identical every turn, and the same bytes in front of the model every turn
-    /// are what lets a provider reuse its prompt cache.
+    /// The instructions the live app and the bake-off use. Every model is generated live: there is no library of pre-built models.
+    /// Built once per canvas size: identical every turn, so a provider can reuse its prompt cache.
     static func instructionsWithCatalog(canvas: CGSize) -> String {
         let key = "\(Int(canvas.width))x\(Int(canvas.height))"
         PromptCache.lock.lock()
         if let hit = PromptCache.built[key] { PromptCache.lock.unlock(); return hit }
         PromptCache.lock.unlock()
-        let text = instructions(canvas: canvas, assemblies: AssemblyCatalog.all.map {
-            AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
-        })
+        let text = instructions(canvas: canvas)
         PromptCache.lock.lock(); PromptCache.built[key] = text; PromptCache.lock.unlock()
         return text
     }
 }
 
 public extension AgentPrompt {
-    /// The instructions with only the authored assemblies the question names (by any word of four letters or more in the
-    /// assembly's name). The whole catalogue is 11 KB of a 26 KB prompt, about 2,700 input tokens on every call, and almost every
-    /// question matches none of it.
-    static func relevantCatalog(canvas: CGSize, question: String) -> String {
-        let words = Set(question.lowercased().split { !$0.isLetter }.map(String.init))
-        let matching = AssemblyCatalog.all.filter { entry in
-            entry.name.lowercased().split(separator: "_").contains { $0.count >= 4 && (words.contains(String($0)) || words.contains(String($0) + "s")) }
-        }
-        return instructions(canvas: canvas, assemblies: matching.map {
-            AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
-        })
-    }
+    /// The instructions for a question (kept for the callers; there is no catalogue to pick from any more).
+    static func relevantCatalog(canvas: CGSize, question: String) -> String { instructions(canvas: canvas) }
 }
 
 public extension AgentPrompt {
@@ -77,18 +63,8 @@ public extension AgentPrompt {
     }
 }
 
-public struct AssemblyPromptEntry: Equatable {
-    public var name: String
-    public var summary: String
-    public var parameters: [String]
-    public var partNames: [String]
-    public init(name: String, summary: String, parameters: [String] = [], partNames: [String] = []) {
-        self.name = name; self.summary = summary; self.parameters = parameters; self.partNames = partNames
-    }
-}
-
 public enum AgentPrompt {
-    public static func instructions(canvas: CGSize, assemblies: [AssemblyPromptEntry] = []) -> String {
+    public static func instructions(canvas: CGSize) -> String {
         let base = """
         You are a cheerful voice buddy that talks, points and draws on the person's screen. Pick the MEDIUM first, then write.
         MEDIUM POLICY. Draw only when a picture teaches more than words. The first rule that fits wins:
@@ -206,22 +182,7 @@ public enum AgentPrompt {
         {"say":"The rod turns the piston's push into rotation.","marks":[{"do":"label3d","stageID":"s1","partID":"rod","text":"Connecting rod"},{"do":"label3d","stageID":"s1","partID":"crankshaft","text":"Crankshaft"}]}
         {"say":"Want to see more of the engine?","marks":[{"do":"suggest","text":"Show the valves"},{"do":"suggest","text":"Why a flywheel?"},{"do":"suggest","text":"Compare with a jet"}]}
         """
-        return assemblies.isEmpty ? base : base + "\n\n" + assemblySection(assemblies)
-    }
-
-    /// The ASSEMBLIES section: authored real-world models the model should use instead of building parts.
-    public static func assemblySection(_ entries: [AssemblyPromptEntry]) -> String {
-        var lines = [
-            "ASSEMBLIES (authored real-world models). When the object matches one below, USE IT instead of building parts:",
-            "{\"do\":\"stage3d\",\"stageID\":\"s1\",\"assembly\":\"<name>\",\"params\":{...}} (add \"camera\":{\"orbit\":0} for a cutaway; optional extra \"parts\" add to it),",
-            "then label its parts with label3d, using the part names listed. If nothing matches, build from the generators above."]
-        for e in entries {
-            var line = "- \(e.name): \(e.summary)"
-            if !e.parameters.isEmpty { line += " Params: \(e.parameters.joined(separator: ", "))." }
-            if !e.partNames.isEmpty { line += " Parts: \(e.partNames.joined(separator: ", "))." }
-            lines.append(line)
-        }
-        return lines.joined(separator: "\n")
+        return base
     }
 
     /// Two-step answer, step 1: only the talk beats, so speech starts at once while the reference research finishes.

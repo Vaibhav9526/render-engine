@@ -225,10 +225,8 @@ public final class SarvamProvider: AgentProvider {
             var line = "\nREFERENCE from Wikipedia, \"\(reference.title)\": \(reference.summary.prefix(600))"
             if let file = reference.image, let photo = GeminiImage.prepare(url: file) {
                 images.append(photo)
-                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions, tiers and parts, and name parts you can see in it."
+                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions and parts, and name parts you can see in it."
             }
-            let techniques = TechniqueHints.hints(text: reference.summary)
-            if !techniques.isEmpty { line += "\nTechniques this renderer needs for it:\n" + techniques.map { "- " + $0 }.joined(separator: "\n") }
             note += line
         }
         let request = try SarvamRequest.stream(config: config, key: key, instructions: instructions, prompt: prompt + note,

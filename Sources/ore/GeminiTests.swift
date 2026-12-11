@@ -259,12 +259,11 @@ func geminiTests() {
           && ReferenceResearch.parse(text: "{\"object\":\"x\",\"parts\":[{\"name\":\"a\",\"shape\":\"box\"}]}") == nil
           && ReferenceResearch.parse(text: "{\"object\":\"x\",\"parts\":[{\"name\":\"a\",\"shape\":\"box\"},{\"name\":\"A\",\"shape\":\"box\"}]}") == nil
           && ReferenceResearch.parse(text: "{\"object\":\"x\",\"pad\":\"" + String(repeating: "z", count: 70_000) + "\"}") == nil)
-    let names = AssemblyCatalog.all.map(\.name)
-    check("research: runs for a 3D ask about a new object, not for chat, library objects or when disabled",
-          ReferenceResearch.shouldResearch(question: "show me a 3D model of a stapler", assemblyNames: names, environment: [:])
-          && !ReferenceResearch.shouldResearch(question: "why is the sky blue", assemblyNames: names, environment: [:])
-          && !ReferenceResearch.shouldResearch(question: "show me a 3D \(names.first ?? "turbofan")", assemblyNames: names, environment: [:])
-          && !ReferenceResearch.shouldResearch(question: "show me a 3D stapler", assemblyNames: names, environment: ["ORE_GEMINI_RESEARCH": "0"]))
+    check("research: runs for a 3D ask about any object (no library to skip), not for chat or when disabled",
+          ReferenceResearch.shouldResearch(question: "show me a 3D model of a stapler", environment: [:])
+          && ReferenceResearch.shouldResearch(question: "show me a 3D turbofan", environment: [:])
+          && !ReferenceResearch.shouldResearch(question: "why is the sky blue", environment: [:])
+          && !ReferenceResearch.shouldResearch(question: "show me a 3D stapler", environment: ["ORE_GEMINI_RESEARCH": "0"]))
 
     // Research call through the fake server: google_search tool, key header, reference images, budget.
     let researchJSON = "{\"object\":\"Stapler\",\"overall\":\"15 cm long\",\"parts\":[{\"name\":\"base\",\"shape\":\"box\"},{\"name\":\"arm\",\"shape\":\"box\"}]}"

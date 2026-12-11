@@ -111,17 +111,6 @@ private func labelRepairTests() {
     let full = StageBuilder.resolvedFull(from: listed[0].marks.first { $0.kind == "stage3d" }!)
     let filled = LabelResolver.repair(beats: listed, identities: full.identities, stageID: "s1", hasStage: true, addNamedFromNarration: true)
     check("with supplementing on, the beat gets labels for the parts it names", filled[1].marks.filter { $0.kind == "label3d" }.count == 3)
-    // 11. Every part name the prompt advertises for an assembly resolves in the built stage.
-    var unresolved: [String] = []
-    for entry in AssemblyCatalog.all {
-        var m = Mark(kind: "stage3d", duration: 0.3, advance: 0.1)
-        m.assembly = entry.name
-        let identities = StageBuilder.resolvedFull(from: m).identities
-        for name in entry.partNames {
-            if case .drop = LabelResolver.resolve(ref: name, number: nil, text: name, identities: identities) { unresolved.append("\(entry.name).\(name)") }
-        }
-    }
-    check("every part name listed in the prompt's assembly catalogue resolves to a part of that assembly (\(unresolved.prefix(3)))", unresolved.isEmpty)
 
     // 12. A label for a part still growing in waits for it; one for a hidden part fades (existing renderer behaviour, pinned).
     check("a label never starts before its part has grown in", StageEntry.labelStart(requested: 0, stageOrigin: 1, partID: 5) >= 1 + StageEntry.partGrown(index: 4))

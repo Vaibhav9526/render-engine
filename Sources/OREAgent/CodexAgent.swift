@@ -132,7 +132,7 @@ public final class CodexAgent {
         // 3D scene with the verified REFERENCE and its beats are appended to the same parser, so the scene builds in after
         // the first sentences. If research fails or times out, step 2 still runs without a REFERENCE block.
         let researcher = server as? ReferenceResearching
-        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question, assemblyNames: AssemblyCatalog.all.map(\.name))
+        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question)
         var research: Task<ReferenceStructure?, Never>?
         if twoStep, let researcher {
             let images = Array(referenceImages.prefix(ReferenceResearch.maxImages))

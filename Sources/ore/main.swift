@@ -493,7 +493,7 @@ func dictationTests() {
 
 func catalogPromptTests() {
     let prompt = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900))
-    check("the live prompt lists the authored objects by name", ["turbofan", "piston_engine", "human_heart", "solar_system", "gear_train"].allSatisfy { prompt.contains($0) })
+    check("the live prompt offers no pre-built models: every model is generated", !["turbofan", "piston_engine", "human_heart", "solar_system", "gear_train", "ASSEMBLIES"].contains { prompt.contains($0) })
     check("the live prompt stays within a sane size with the whole library", prompt.utf8.count < 26_000)
 }
 
@@ -678,12 +678,9 @@ case "selftest":
     dictionaryTests()
     dictationSessionTests()
     hotKeyTests()
-    stageBuilderTests(); generatorTests(); promptTeachingTests(); assemblyMechanicalTests()
-    assemblyScienceTests()
+    stageBuilderTests(); generatorTests(); promptTeachingTests()
     orbitLiveTests()
     orbitMotionPolishTests()
-    assemblyPolishTests()
-    assemblyBatch3Tests()
     sketchSoundTests()
     MainActor.assumeIsolated { soundScoreTests() }
     realModelStageTests()

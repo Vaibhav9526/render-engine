@@ -58,7 +58,6 @@ public enum SubjectGuard {
         for beat in beats {
             for mark in beat.marks {
                 if let text = mark.text { pieces.append(text) }
-                if let assembly = mark.assembly { pieces.append(assembly) }
                 if let name = mark.partName { pieces.append(name) }
                 for part in mark.parts ?? [] { if let name = part.name { pieces.append(name) } }
             }

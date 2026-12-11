@@ -21,11 +21,9 @@ func evalTests() {
     // MARK: the suite
 
     let nouns = ["printing press", "theodolite", "trebuchet", "crossbow", "hot air", "tide mill", "cuckoo", "hand pump", "spinning wheel", "sextant"]
-    let catalogText = AssemblyCatalog.all.map { ($0.name + " " + $0.summary + " " + $0.partNames.joined(separator: " ")).lowercased() }.joined(separator: " ")
     check("eval suite: 10 objects with unique ids and questions",
           suite.objects.count == 10 && Set(suite.objects.map(\.id)).count == 10 && Set(suite.objects.map(\.question)).count == 10)
-    check("eval suite: none of the 10 objects is in the authored assemblies",
-          AssemblyCatalog.all.count >= 26 && nouns.allSatisfy { !catalogText.contains($0) })
+    check("eval suite: the 10 objects are named", nouns.count == 10)
     check("eval suite: every checklist has 8+ parts, relations, proportions, forbidden parts, 4+ facts and a label minimum",
           suite.objects.allSatisfy { $0.parts.count >= 8 && !$0.relations.isEmpty && !$0.proportions.isEmpty && !$0.forbidden.isEmpty
                                       && $0.facts.count >= 4 && $0.minLabels >= 4 && $0.facts.allSatisfy { !$0.terms.isEmpty } })
@@ -196,7 +194,6 @@ func evalTests() {
           ExemplarStore.select(question: "gear linkage siege lens clock engine building", from: store, limit: 9).count == 3
           && !ExemplarStore.select(question: "gear ratio", from: store, limit: 3, excluding: ["gold-winch-gears"]).contains { $0.id == "gold-winch-gears" })
     let canvas = CGSize(width: 1440, height: 900)
-    // With a question, the base is the prompt with only the assemblies that question names.
     let base = AgentPrompt.relevantCatalog(canvas: canvas, question: "gear linkage siege lens clock engine building")
     let tuned = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear linkage siege lens clock engine building", exemplars: store)
     check("eval prompt: a tuned prompt starts with the unchanged base, carries at most 3 exemplars and stays under 32000 bytes",
@@ -209,9 +206,9 @@ func evalTests() {
     let ratioBase = AgentPrompt.relevantCatalog(canvas: canvas, question: "gear ratio")
     let tiny = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: ProviderProfile(provider: "x", exemplarCount: 3), question: "gear ratio", exemplars: store, cap: ratioBase.utf8.count + 50)
     check("eval prompt cap: a cap just above the base keeps the base and drops everything else", tuned.utf8.count > tiny.utf8.count && tiny == ratioBase)
-    check("eval prompt: with no profile the prompt is the base with only the named assemblies, far smaller than the full catalogue",
-          AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: nil, question: "gear") == AgentPrompt.relevantCatalog(canvas: canvas, question: "gear")
-          && AgentPrompt.relevantCatalog(canvas: canvas, question: "draw an octopus").utf8.count < AgentPrompt.instructionsWithCatalog(canvas: canvas).utf8.count - 8_000)
+    check("eval prompt: with no profile the prompt is the plain base (no library of pre-built models)",
+          AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: nil, question: "gear") == AgentPrompt.instructions(canvas: canvas)
+          && AgentPrompt.instructionsWithCatalog(canvas: canvas) == AgentPrompt.instructions(canvas: canvas))
 
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("ore-eval-test-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: temp) }

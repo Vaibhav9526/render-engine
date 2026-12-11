@@ -70,21 +70,11 @@ public enum StageBuilder {
     public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
         var own = openCutBoxes(Array((mark.parts ?? []).prefix(40)))
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
-        // more likely to be integers, so a small, fractional set of angles is read as radians. Assembly parts are always degrees.
+        // more likely to be integers, so a small, fractional set of angles is read as radians.
         let angles = own.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
         let radians = !angles.isEmpty && angles.allSatisfy({ abs($0) <= 6.4 }) && angles.contains { abs($0 - $0.rounded()) >= 0.05 }
-        // A named assembly expands first; the mark's own parts then add to it, and a part with the same name replaces it.
-        var motions: [(part: StagePartMotion, own: Bool)] = []
-        if let name = mark.assembly, let built = AssemblyCatalog.parts(name: name, params: mark.assemblyParams ?? [:]) {
-            motions = built.map { ($0, false) }
-            for (i, p) in own.enumerated().reversed() {
-                guard let n = p.name?.lowercased(), let at = motions.firstIndex(where: { !$0.own && $0.part.name?.lowercased() == n }) else { continue }
-                motions[at] = (p, true)
-                own.remove(at: i)
-            }
-        }
-        motions += own.map { ($0, true) }
-        // Nothing animated by the model or the assembly: give working parts their natural motion (MotionInference).
+        var motions: [(part: StagePartMotion, own: Bool)] = own.map { ($0, true) }
+        // Nothing animated by the model: give working parts their natural motion (MotionInference).
         for (index, loops) in MotionInference.loops(for: motions.map(\.part)) { motions[index].part.loop = loops }
         var parts: [StagePart] = []
         var keys: [String] = []

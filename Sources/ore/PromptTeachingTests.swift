@@ -18,13 +18,6 @@ func promptTeachingTests() {
           && prompt.contains("\"pose\":[{\"time\":1") && prompt.contains("Worked excerpt for a lever"))
     check("the instructions stay under 16 KB", prompt.utf8.count < 16_000)
 
-    let entries = [AssemblyPromptEntry(name: "turbofan", summary: "A jet engine cutaway.", parameters: ["blades", "cutaway"], partNames: ["fanBlades", "combustor"]),
-                   AssemblyPromptEntry(name: "gearbox", summary: "Two meshing gears.", parameters: ["ratio"], partNames: ["driver", "driven"])]
-    let withAssemblies = AgentPrompt.instructions(canvas: canvas, assemblies: entries)
-    check("with entries the prompt says to USE a matching assembly", withAssemblies.contains("USE IT") && withAssemblies.contains("\"assembly\":\"<name>\"") && withAssemblies.contains("\"params\""))
-    check("the assembly section lists names, parameters and part names", ["turbofan", "gearbox", "blades", "cutaway", "ratio", "fanBlades", "combustor", "driver", "driven"].allSatisfy { withAssemblies.contains($0) })
-    check("the assemblies section is only an addition", withAssemblies.hasPrefix(prompt) && withAssemblies.utf8.count < 15_500)
-    check("an empty list adds nothing", AgentPrompt.instructions(canvas: canvas, assemblies: []) == prompt)
 
     // The worked 3D example must parse: every JSON line, the stage mark, the labels and the suggestions.
     let lines = prompt.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
