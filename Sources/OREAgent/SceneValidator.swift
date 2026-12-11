@@ -39,8 +39,8 @@ struct SceneValidator {
         let rect = wire.rect.flatMap(clampedRect)
         var hintsLeft = SoundScore.maxHintsPerStage
         // Compact lines are solved into positioned parts (relations, not coordinates), then checked like any other part.
-        let lines = wire.parts?.compactMap { if case let .line(text) = $0 { return text } else { return nil } } ?? []
-        var entries = wire.parts?.compactMap { if case let .object(part) = $0 { return part } else { return nil } }
+        let lines: [String] = wire.parts?.compactMap { entry -> String? in if case let .line(text) = entry { return text }; return nil } ?? []
+        var entries: [StagePartMotion]? = wire.parts?.compactMap { entry -> StagePartMotion? in if case let .object(part) = entry { return part }; return nil }
         if !lines.isEmpty {
             let compact = CompactScene.parts(from: lines)
             for warning in compact.warnings { FileHandle.standardError.write(Data("compact scene: \(warning)\n".utf8)) }

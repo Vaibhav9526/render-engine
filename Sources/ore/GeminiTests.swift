@@ -284,30 +284,27 @@ func geminiTests() {
     let failedResearch: ReferenceStructure?? = runBlocking { await provider(GeminiStub.session(.init(status: 429, chunks: [Data("{}".utf8)]))).research(question: "3D x", images: [], budget: 2) }
     check("research: an error response skips quietly", (failedResearch ?? nil) == nil)
 
-    // Two-step flow: speak first, research feeds the scene beats appended to the same stream.
-    let talk = "{\"say\":\"A stapler clamps paper with a staple.\",\"marks\":[]}\n{\"say\":\"Let me build it for you.\",\"marks\":[]}"
+    // Two-step flow: research first, then one scene call (no talk-first beats: speech plays with its drawing).
     let scene = "{\"say\":\"Here is the stapler.\",\"marks\":[{\"do\":\"label3d\",\"stageID\":\"s1\",\"partID\":\"base\",\"text\":\"Base\"}]}\n"
-    let scripted = ScriptedProvider(answers: [talk, scene], structure: structure)
+    let scripted = ScriptedProvider(answers: [scene], structure: structure)
     let agent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: scripted)
     var done: [Int] = []
     let ran: Bool? = runBlocking {
         do { try await agent.answer("show me a 3D model of a stapler", canvas: CGSize(width: 800, height: 600)) { if case let .beatDone(id, _) = $0 { done.append(id) } }; return true }
         catch { return false }
     }
-    check("two-step: talk beats first, then research-fed scene beats continue the same beat numbering",
-          ran == true && scripted.prompts.count == 2 && scripted.researched == 1 && done == [0, 1, 2]
-          && scripted.prompts[0].contains("step 1 of 2") && !scripted.prompts[0].contains("REFERENCE (verified by search)")
-          && scripted.prompts[1].contains("step 2 of 2") && scripted.prompts[1].contains("REFERENCE (verified by search) for Widget")
-          && scripted.prompts[1].contains("A stapler clamps paper with a staple."))
+    check("two-step: research first, then a single scene call that carries the reference and starts with a drawn beat",
+          ran == true && scripted.prompts.count == 1 && scripted.researched == 1 && done == [0]
+          && scripted.prompts[0].contains("SCENE ANSWER") && scripted.prompts[0].contains("REFERENCE (verified by search) for Widget"))
     let plain = ScriptedProvider(answers: ["{\"say\":\"Because of scattering.\",\"marks\":[]}\n"])
     let plainAgent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: plain)
     let plainRan: Bool? = runBlocking { (try? await plainAgent.answer("why is the sky blue", canvas: CGSize(width: 800, height: 600)) { _ in }) != nil }
     check("two-step: a plain question stays a single call with no research", plainRan == true && plain.prompts.count == 1 && plain.researched == 0)
-    let skipped = ScriptedProvider(answers: [talk, scene], structure: nil)
+    let skipped = ScriptedProvider(answers: [scene], structure: nil)
     let skipAgent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: skipped)
     let skipRan: Bool? = runBlocking { (try? await skipAgent.answer("draw a 3D stapler", canvas: CGSize(width: 800, height: 600)) { _ in }) != nil }
     check("two-step: when research fails the scene is still written, without a REFERENCE block",
-          skipRan == true && skipped.prompts.count == 2 && !skipped.prompts[1].contains("REFERENCE (verified"))
+          skipRan == true && skipped.prompts.count == 1 && !skipped.prompts[0].contains("REFERENCE (verified"))
 
     // Prompt size and CLI flag.
     let promptBytes = AgentPrompt.instructionsWithCatalog(canvas: CGSize(width: 1440, height: 900)).utf8.count
