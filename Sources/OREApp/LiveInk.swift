@@ -20,6 +20,13 @@ final class LiveInk {
     private var lines: [DrawingLine] = []
     private var drawingID: Int?
     private var releasePen = false
+    /// The guide stays at the work until the whole answer is drawn: the last place it worked, the parts already visited and when
+    /// the last part appeared. It retracts once, after the final reveal has settled.
+    private var guideAt: CGPoint?
+    private var guideBeat = -1
+    private var seenParts: Set<Int> = []
+    private var partAppearedAt: Double?
+    private var retracted = false
     private var flightRequestedAt: Double?
     private var finishedID = -1
     private var landedAt: Double?
@@ -245,8 +252,14 @@ final class LiveInk {
         let hasUnfinishedCue = ordered.contains { id, beat in
             id > finishedID && (starts[id] != nil || beat.say.isEmpty)
         }
+        followRevealedParts(now: now)
         if spokenDone, !hasUnfinishedCue {
             if finalFrameAt == nil { finalFrameAt = now }
+            // Retract once, after the last beat, the last part and its grow-in (1.2 s) are all done.
+            if !retracted, now - (finalFrameAt ?? now) > 1.2, now - (partAppearedAt ?? 0) > 1.2 {
+                retracted = true
+                companion.setTarget(nil)
+            }
             return renderedTime + max(0, now - (finalFrameAt ?? now))
         }
         return renderedTime
@@ -255,7 +268,7 @@ final class LiveInk {
     private func advanceDrawing(now: Double) -> Bool {
         if releasePen {
             releasePen = false
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
         let nextSpoken = starts.keys.filter { $0 > finishedID }.min()
@@ -263,7 +276,7 @@ final class LiveInk {
             id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
         }?.id
         guard let id = nextSilentCue ?? nextSpoken, let beat = beats[id], lines.indices.contains(id) else {
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
         let line = lines[id]
@@ -281,7 +294,7 @@ final class LiveInk {
             let elapsed = min(line.duration, max(0, now - startedAt))
             renderedTime = max(renderedTime, line.start + min(elapsed, max(0, line.duration - 0.001)))
             if let tip = labelTip(texts: labelTexts, progress: min(1, elapsed / 1.1)) {
-                companion.setTarget(.init(beat: id, entry: tip, tip: tip))
+                guide(.init(beat: id, entry: tip, tip: tip))
             }
             if elapsed >= min(line.duration, 2.6) {
                 finishedID = id
@@ -295,12 +308,12 @@ final class LiveInk {
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             finishedID = id
             drawingID = nil
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
         let point = screenPoint(entry)
         if landedAt == nil {
-            companion.setTarget(.init(beat: id, entry: point, tip: point))
+            guide(.init(beat: id, entry: point, tip: point))
             guard !companion.isTracking || companion.hasLanded(on: id) else {
                 renderedTime = max(renderedTime, line.start - 0.001)
                 return false
@@ -315,7 +328,7 @@ final class LiveInk {
         renderedTime = max(renderedTime, line.start + localTime)
         if let tip = line.path.position(at: localTime) {
             let pill = line.path.stationaryMarkIndex(at: localTime).flatMap { line.namePills[$0] }
-            companion.setTarget(.init(beat: id, entry: point, tip: screenPoint(tip)), namePill: pill)
+            guide(.init(beat: id, entry: point, tip: screenPoint(tip)), namePill: pill)
         }
         if elapsed >= line.endOfInk {
             finishedID = id
@@ -341,12 +354,46 @@ final class LiveInk {
     }
 
 
-    /// The point where the pen is writing the first of these labels: along the text box, at its baseline, in screen points.
+    /// Where the pen is placing the first of these labels: first along its leader, from the dot on the part to the label, then
+    /// along the text at its baseline. Screen points.
     private func labelTip(texts: [String], progress: Double) -> CGPoint? {
         guard let labels = window?.labelDebug(at: renderedTime + 0.4),
               let label = labels.first(where: { texts.contains($0.text) && $0.alpha > 0.05 }) else { return nil }
-        let x = label.rect.minX + label.rect.width * CGFloat(progress)
+        if progress < 0.4 {
+            let t = CGFloat(progress / 0.4)
+            return screenPoint(CGPoint(x: label.anchor.x + (label.attach.x - label.anchor.x) * t,
+                                       y: label.anchor.y + (label.attach.y - label.anchor.y) * t))
+        }
+        let along = CGFloat((progress - 0.4) / 0.6)
+        let x = label.isLeft ? label.rect.maxX - label.rect.width * along : label.rect.minX + label.rect.width * along
         return screenPoint(CGPoint(x: x, y: label.rect.maxY - label.rect.height * 0.15))
+    }
+
+    /// Every guide target goes through here, so the guide remembers where it is working.
+    private func guide(_ target: CompanionMotion.Target, namePill: NamePillCue? = nil) {
+        guideAt = target.tip
+        guideBeat = target.beat
+        retracted = false
+        companion.setTarget(target, namePill: namePill)
+    }
+
+    /// Between beats and while the next one is still coming: stay where the work is (same beat, so no new flight).
+    private func holdGuide() {
+        guard let at = guideAt, !retracted else { return }
+        companion.setTarget(.init(beat: guideBeat, entry: at, tip: at))
+    }
+
+    /// A 3D part that has just grown in: the guide goes to it and stays with it while it is new.
+    private func followRevealedParts(now: Double) {
+        guard let points = window?.partPoints(at: renderedTime), !points.isEmpty else { return }
+        let fresh = points.keys.filter { !seenParts.contains($0) }.sorted()
+        if let newest = fresh.last {
+            seenParts.formUnion(fresh)
+            partAppearedAt = now
+            if let point = points[newest] { guide(.init(beat: 1_000_000 + newest, entry: screenPoint(point), tip: screenPoint(point))) }
+        } else if let at = partAppearedAt, now - at < 0.9, guideBeat >= 1_000_000, let point = points[guideBeat - 1_000_000] {
+            guide(.init(beat: guideBeat, entry: screenPoint(point), tip: screenPoint(point)))   // ride along while it grows and turns
+        }
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {

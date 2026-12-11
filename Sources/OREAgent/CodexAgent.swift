@@ -160,10 +160,13 @@ public final class CodexAgent {
                 let reference = simple ? nil : await research?.value
                 try Task.checkCancellation()
                 try await server.ask(instructions: instructions,
-                                     prompt: basePrompt + AgentPrompt.stepTwo(said: [], reference: reference),
+                                     prompt: basePrompt + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
                                      attachments: [], effort: simple ? "low" : "medium", onText: onDelta)
             } else {
-                try await server.ask(instructions: instructions, prompt: basePrompt,
+                // A what-is question the model answers with a 3D model is explained like the reference does it (see AgentPrompt.explain);
+                // the model still picks the medium, so "what is love" stays talk.
+                let explain = AgentPrompt.isExplain(question) ? "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + AgentPrompt.explain + AgentPrompt.modelling : ""
+                try await server.ask(instructions: instructions, prompt: basePrompt + explain,
                                      attachments: screenshots.map(\.url) + extraImages,
                                      effort: effort, onText: onDelta)
             }

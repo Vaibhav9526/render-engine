@@ -86,6 +86,11 @@ func providerTests() {
           && LocalKeys.read("nope", file: keyFile) == nil)
     try? LocalKeys.remove("sarvam", file: keyFile)
     check("removing one key leaves the others", LocalKeys.read("sarvam", file: keyFile) == nil && LocalKeys.read("gemini", file: keyFile) == "test-key-2")
+    check("a what-is question is explained (no parts tour) and gets the photo lookup for its subject",
+          ReferenceLookup.subject(of: "Can you tell me what is a gyratory crusher?") == "gyratory crusher"
+          && AgentPrompt.isExplain("Can you tell me what is a gyratory crusher?") && !AgentPrompt.isExplain("Render a chair")
+          && AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("EXPLAIN IT")
+          && !AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("ONE BEAT PER BUILD STEP"))
     // Sarvam Prism routes a drawing: simple subjects skip thinking and the lookup.
     let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}}}}"#.utf8)
     let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}}}}"#.utf8)

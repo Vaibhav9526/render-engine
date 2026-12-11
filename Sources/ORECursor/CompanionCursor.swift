@@ -86,10 +86,19 @@ public final class CompanionCursor: NSObject {
     public func hasLanded(on beat: Int) -> Bool { motion.beat == beat && motion.phase == .drawing }
     public var isTracking: Bool { link != nil }
 
+    /// Where the guide thinks the person's pointer is. Tests set ORE_SYNTHETIC_POINTER=circle to feed a moving point that only the
+    /// guide sees; the real system pointer is never moved.
+    static func pointer(now: TimeInterval = CACurrentMediaTime()) -> CGPoint {
+        guard ProcessInfo.processInfo.environment["ORE_SYNTHETIC_POINTER"] == "circle", let screen = NSScreen.main?.frame else {
+            return NSEvent.mouseLocation
+        }
+        return CGPoint(x: screen.minX + screen.width * 0.2 + 160 * cos(now * 1.3), y: screen.minY + screen.height * 0.25 + 100 * sin(now * 1.3))
+    }
+
     @objc private func tick() {
         guard link != nil else { return }
         let now = CACurrentMediaTime()
-        let mouse = NSEvent.mouseLocation
+        let mouse = Self.pointer()
         let screens = NSScreen.screens
         let mouseScreen = screens.first(where: { $0.frame.contains(mouse) })
         guard let frame = motion.step(now: now, mouse: mouse, activity: activity, microphone: microphone,

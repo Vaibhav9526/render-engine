@@ -500,6 +500,12 @@ public final class InkRenderer {
         return StageEntry.labelStart(requested: start, stageOrigin: origin, partID: part)
     }
 
+    /// Where each revealed 3D part is on the canvas at `time` (parts not yet grown in are left out): the guide flies to each new one.
+    public func partPoints(at time: Double) -> [Int: CGPoint] {
+        guard let stageRenderer, let rect = stageRect, time >= stageStart else { return [:] }
+        return stageRenderer.projectedParts(at: time - stageStart, canvas: rect.size).mapValues { CGPoint(x: rect.minX + $0.x, y: rect.minY + $0.y) }
+    }
+
     /// What the default labels would look like at `time`, without drawing: used by the spin-stability test.
     public func labelDebug(at time: Double) -> [LabelDebug] {
         guard time.isFinite else { return [] }

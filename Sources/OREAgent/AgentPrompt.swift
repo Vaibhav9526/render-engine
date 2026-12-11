@@ -263,8 +263,32 @@ public enum AgentPrompt {
         8. 6 to 18 parts. Fewer correct parts beat many wrong ones.
         """
 
-    public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
+    /// "What is X", "how does X work", "explain X", "help me understand X": teach how it works, not a tour of its parts.
+    public static func isExplain(_ question: String) -> Bool {
+        let q = question.lowercased()
+        return ["what is", "what's", "what are", "how does", "how do ", "how is", "explain", "understand", "tell me about", "what does"].contains { q.contains($0) }
+    }
+
+    /// Explain mode, modelled on the structure of the reference product's "what is a gyratory crusher" answer (five lines, three labels,
+    /// a cutaway that moves, a photo, an analogy). The examples use another subject on purpose, so a test question is not answered from them.
+    public static let explain = """
+
+        EXPLAIN IT, DON'T TOUR IT. The person wants to understand what it is and how it works. Exactly 5 beats, each one sentence of 8 to 14 words, then the closing beat with the suggest marks:
+        1. What it is and what it does, plainly ("A blender chops food with blades spinning at the bottom of a jar."). This beat holds the WHOLE stage3d at once: only the 5 to 9 parts that do the job, real shapes (lathe profiles for round bodies), and "cut":180,"cutAt":90 on the outer shells when the action happens inside, so the working parts show. The working part already moves (its loop).
+        2. Where the input goes in or what starts it ("Food drops down the jar onto the blades, just above the motor."), with label3d on the 2 parts that sentence names.
+        3. The motion that does the work and why it matters ("The blades spin so fast they pull everything into a whirlpool.").
+        4. An everyday analogy ("Think of a bath drain: the swirl drags everything to the centre.") while a small moving piece shows the process: a part with a "flow" loop along the path the material really takes.
+        5. What comes out or the result ("Pieces keep circling past the blades until the mix is smooth."), with one label3d on where it happens.
+        At most 3 labels in all, on parts at clearly different heights, short real names (2 words). Leave out frames, bolts, housings, pulleys, motors and other support parts unless they are the point. No build steps: the model is whole from the first beat.
+        """
+
+    public static func stepTwo(said: [String], reference: ReferenceStructure?, explain: Bool = false) -> String {
         var text = "\n\nSCENE ANSWER." + (said.isEmpty ? "" : " You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n"))
+        if explain {
+            text += Self.explain + modelling
+            if let reference { text += "\n\n" + reference.promptBlock }
+            return text
+        }
         text += "\nWrite the first beat with its sentence and a stage3d holding ONLY the base (step 0, 2 to 4 parts) so it shows at once. Then ONE BEAT PER BUILD STEP (5 to 8 steps): each beat has its own stage3d mark with the same stageID and only the 1 to 3 parts it adds, and the label3d for the part it names. Then the closing beat with the suggest marks. No talk-only beats."
         text += modelling
         if let reference { text += "\n\n" + reference.promptBlock }
