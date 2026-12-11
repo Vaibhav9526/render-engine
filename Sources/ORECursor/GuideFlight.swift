@@ -8,16 +8,16 @@ public struct GuideFlight {
     public let control2: CGPoint
     public let duration: TimeInterval
 
-    public init(from: CGPoint, to: CGPoint) {
+    public init(from: CGPoint, to: CGPoint, quick: Bool = false) {
         self.from = from
         self.to = to
         let distance = hypot(to.x - from.x, to.y - from.y)
         let apex = CGPoint(x: (from.x + to.x) / 2,
                            y: (from.y + to.y) / 2 + min(distance * 0.2, 80))
-        // Elevate the MIT quadratic to a cubic while preserving the same arc and landing tangent.
+        // A raised quadratic arc expressed as cubic control points.
         control1 = CGPoint(x: from.x + (apex.x - from.x) * 2 / 3, y: from.y + (apex.y - from.y) * 2 / 3)
         control2 = CGPoint(x: to.x + (apex.x - to.x) * 2 / 3, y: to.y + (apex.y - to.y) * 2 / 3)
-        duration = min(max(distance / 800, 0.6), 1.4)
+        duration = quick ? min(max(distance / 960, 0.14), 0.60) : min(max(distance / 800, 0.6), 1.4)
     }
 
     public struct Pose {

@@ -14,7 +14,7 @@ enum CompanionArtwork {
             context.fillPath()
         }
         context.saveGState()
-        context.setAlpha(frame.opacity * (1 - frame.listening))
+        context.setAlpha(frame.opacity * (1 - frame.listening) * (1 - frame.thinking))
         let grey = PenCursorStyle.ghostColor
         triangle(ghost, size: PenCursorStyle.size * PenCursorStyle.ghostScale,
                  fill: CGColor(red: grey.r, green: grey.g, blue: grey.b, alpha: frame.ghostOpacity))
@@ -24,8 +24,19 @@ enum CompanionArtwork {
             context.addPath(GooeyBody.path(GooeyBody.outline(center: tip, angle: flight.angle, speed: flight.speed,
                                                              merge: flight.merge)))
             context.fillPath()
+        } else if frame.anchored {
+            // A small tapered pen with its nose on the authored point and its body below the ink.
+            let nib = CGMutablePath()
+            nib.move(to: tip)
+            nib.addQuadCurve(to: CGPoint(x: tip.x - 8, y: tip.y + 4), control: CGPoint(x: tip.x - 5, y: tip.y + 1))
+            nib.addQuadCurve(to: CGPoint(x: tip.x - 4, y: tip.y + 11), control: CGPoint(x: tip.x - 11, y: tip.y + 10))
+            nib.addQuadCurve(to: tip, control: CGPoint(x: tip.x - 1, y: tip.y + 7))
+            nib.closeSubpath()
+            context.setFillColor(accent)
+            context.addPath(nib)
+            context.fillPath()
         } else {
-            triangle(tip, size: PenCursorStyle.size * frame.scale, fill: accent)
+            triangle(tip, size: PenCursorStyle.size * 0.8 * frame.scale, fill: accent)
         }
 
         context.setFillColor(accent)
@@ -39,11 +50,12 @@ enum CompanionArtwork {
             context.fillPath()
         }
         for index in 0..<3 {
-            let shift = frame.time * 1.35 - Double(index) * 0.20
-            let phase = shift - floor(shift)
-            let pulse = 0.32 + 0.68 * max(0, 1 - abs(phase - 0.25) / 0.25)
-            context.setAlpha(frame.opacity * frame.thinking * pulse)
-            context.fillEllipse(in: CGRect(x: tip.x + 14 + CGFloat(index) * 5, y: tip.y - 1.5, width: 3, height: 3))
+            let phase = frame.time * 7 - Double(index) * 2 * .pi / 3
+            let radius = 4.5 + 1.9 * sin(frame.time * 5)
+            let dot = 3.1 + 0.8 * (1 + cos(phase)) / 2
+            context.setAlpha(frame.opacity * frame.thinking * (0.7 + 0.3 * cos(phase)))
+            context.fillEllipse(in: CGRect(x: tip.x + radius * cos(phase) - dot / 2,
+                                           y: tip.y + radius * sin(phase) - dot / 2, width: dot, height: dot))
         }
         context.restoreGState()
     }
