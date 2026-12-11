@@ -56,6 +56,18 @@ enum MeshValidation {
 
     static func check(_ mesh: MeshData) -> MeshReport { topology(mesh).report }
 
+    static func removeCoincidentTriangles(_ mesh: inout MeshData) {
+        var faces: [UInt32] = []
+        faces.reserveCapacity(mesh.indices.count)
+        for i in stride(from: 0, to: mesh.indices.count, by: 3) {
+            let a = mesh.position(Int(mesh.indices[i]))
+            let b = mesh.position(Int(mesh.indices[i + 1]))
+            let c = mesh.position(Int(mesh.indices[i + 2]))
+            if a != b && b != c && c != a { faces.append(contentsOf: mesh.indices[i..<(i + 3)]) }
+        }
+        mesh.indices = faces
+    }
+
     // Weld positions for topology only. Render vertices may have different normals at a hard edge.
     static func topology(_ mesh: MeshData) -> Topology {
         var report = MeshReport()

@@ -196,6 +196,11 @@ public final class InkRenderer {
                                         nearestDepth: nearestDepth, canvas: canvas, scale: scale)
         var prepared: [(InkDrawing, InkTiming.Placement, Int?)] = []
         var chipIndex = 0
+        // The sketch's boxes: a word written across one of their edges is moved clear of it (below).
+        let boxes: [CGRect] = timeline.compactMap { item in
+            guard item.0.kind == "rect", let (o, w, h) = Geometry.rectangle(item.0) else { return nil }
+            return CGRect(x: Double(o.x), y: Double(o.y), width: Double(w), height: Double(h))
+        }
         let cardEntries = layout.windows.map { ($0.card, InkTiming.Placement(index: $0.index, start: $0.start, duration: 0.45)) }
         for (source, timing) in timeline.filter({ layout.cards[$0.1.index] == nil }) + cardEntries {
             if let a = source.alpha, !(0...1).contains(a) { throw InkError("Ink alpha must be within 0...1") }
@@ -234,8 +239,11 @@ public final class InkRenderer {
                 let font = mark.font == "barlow" ? InkFonts.label : InkFonts.handwriting
                 let size = min(max(mark.size ?? 26, 8), 90)
                 let right = window.flatMap { layout.cards[$0] }.map { Float($0.body.maxX) - 6 } ?? canvas.x
-                if let map = try builder.text(String(text.prefix(256)), at: point, font: font, size: size,
+                if var map = try builder.text(String(text.prefix(256)), at: point, font: font, size: size,
                                               maxWidth: right - point.x) {
+                    let shift = Self.clearOfEdges(CGRect(x: Double(map.rect.x), y: Double(map.rect.y), width: Double(map.rect.z), height: Double(map.rect.w)), boxes: boxes)
+                    if shift != .zero, let moved = try builder.text(String(text.prefix(256)), at: point + shift, font: font, size: size,
+                                                                    maxWidth: right - point.x - shift.x) { map = moved }
                     prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing, window))
                 }
             } else if isLabel, let title = mark.text, !title.isEmpty {
@@ -498,6 +506,27 @@ public final class InkRenderer {
         guard stageRenderer != nil else { return start }
         let origin = max(stageStart, windows.first { $0.index == stageWindow }?.start ?? stageStart)
         return StageEntry.labelStart(requested: start, stageOrigin: origin, partID: part)
+    }
+
+    /// Where each revealed 3D part is on the canvas at `time` (parts not yet grown in are left out): the guide flies to each new one.
+    public func partPoints(at time: Double) -> [Int: CGPoint] {
+        guard let stageRenderer, let rect = stageRect, time >= stageStart else { return [:] }
+        return stageRenderer.projectedParts(at: time - stageStart, canvas: rect.size).mapValues { CGPoint(x: rect.minX + $0.x, y: rect.minY + $0.y) }
+    }
+
+    /// How far to move a word so it sits cleanly: a word that starts or is centred inside a box (the model writes a box's word at
+    /// its middle, so it runs off to the right) goes to the middle of the smallest such box, when it fits with 8 points to spare;
+    /// a word crossing the edge of a box it is not in moves just above or below that box. Zero otherwise.
+    static func clearOfEdges(_ text: CGRect, boxes: [CGRect]) -> InkPoint {
+        let pad: CGFloat = 8
+        let start = CGPoint(x: text.minX + 1, y: text.midY), mid = CGPoint(x: text.midX, y: text.midY)
+        if let box = boxes.filter({ ($0.contains(start) || $0.contains(mid)) && text.width <= $0.width - 2 * pad && text.height <= $0.height - 2 * pad })
+            .min(by: { $0.width * $0.height < $1.width * $1.height }) {
+            return InkPoint(Float(box.midX - text.midX), Float(box.midY - text.midY))
+        }
+        guard let box = boxes.first(where: { $0.intersects(text) && !$0.insetBy(dx: 3, dy: 3).contains(text) && !text.contains($0) }) else { return .zero }
+        let dy = mid.y < box.midY ? box.minY - 6 - text.maxY : box.maxY + 6 - text.minY
+        return InkPoint(0, Float(dy))
     }
 
     /// What the default labels would look like at `time`, without drawing: used by the spin-stability test.

@@ -21,11 +21,14 @@ public struct CompanionMotion {
         public let beat: Int
         public let entry: CGPoint
         public let tip: CGPoint
+        /// For authored ink and model cues, the tip is in screen coordinates and never follows the mouse.
+        public let precise: Bool
 
-        public init(beat: Int, entry: CGPoint, tip: CGPoint) {
+        public init(beat: Int, entry: CGPoint, tip: CGPoint, precise: Bool = false) {
             self.beat = beat
             self.entry = entry
             self.tip = tip
+            self.precise = precise
         }
     }
 
@@ -43,6 +46,7 @@ public struct CompanionMotion {
         public let time: TimeInterval
         /// Set only while flying: the gooey body's state. nil at rest, where the body is the triangle.
         public let flight: Flight?
+        public let anchored: Bool
     }
 
     /// The gooey body's inputs during a flight. `angle` is in the flipped drawing space (positive y down).
@@ -72,6 +76,7 @@ public struct CompanionMotion {
     private var flight: GuideFlight?
     private var departure: TimeInterval = 0
     private var mouseAnchor = CGPoint.zero
+    private var workDock: CGPoint?
 
     public init() {}
 
@@ -87,7 +92,7 @@ public struct CompanionMotion {
     public mutating func step(now: TimeInterval, mouse: CGPoint, activity: CompanionActivity,
                               microphone: Float, target: Target?, display: CGRect? = nil) -> Frame? {
         if persistent { wasActive = true; idleSince = nil }
-        if activity != .idle {
+        if activity != .idle || target?.precise == true || workDock != nil {
             wasActive = true
             idleSince = nil
         } else if wasActive, idleSince == nil {
@@ -105,9 +110,11 @@ public struct CompanionMotion {
         if spring == nil { resetFollow(at: besideMouse) }
 
         if let target, target.beat != beat {
+            if target.precise, workDock == nil { workDock = position }
             beat = target.beat
-            if hypot(target.entry.x - position.x, target.entry.y - position.y) >= Self.flightThreshold {
-                beginFlight(to: target.entry, at: now, phase: .outbound)
+            let threshold = target.precise ? 16 : Self.flightThreshold
+            if hypot(target.entry.x - position.x, target.entry.y - position.y) >= threshold {
+                beginFlight(to: target.entry, at: now, phase: .outbound, quick: target.precise)
             } else {
                 flight = nil
                 phase = .drawing
@@ -115,10 +122,10 @@ public struct CompanionMotion {
         } else if target == nil, beat != nil {
             beat = nil
             mouseAnchor = mouse
-            beginFlight(to: besideMouse, at: now, phase: .returning)
+            beginFlight(to: workDock ?? besideMouse, at: now, phase: .returning, quick: workDock != nil)
         }
 
-        if phase == .returning, GuideFlight.shouldCancelReturn(from: mouseAnchor, to: mouse) {
+        if phase == .returning, workDock == nil, GuideFlight.shouldCancelReturn(from: mouseAnchor, to: mouse) {
             resetFollow(at: position)
         }
 
@@ -129,7 +136,7 @@ public struct CompanionMotion {
             let pose = flight.pose(at: elapsed)
             position = pose.position
             // A return flight lands on where the pointer is NOW, not where it was when the flight began (no chasing or circling).
-            if phase == .returning {
+            if phase == .returning, workDock == nil {
                 let t = CGFloat(min(max(elapsed / flight.duration, 0), 1))
                 position.x += (besideMouse.x - flight.to.x) * t
                 position.y += (besideMouse.y - flight.to.y) * t
@@ -138,12 +145,18 @@ public struct CompanionMotion {
             body = Flight(angle: -pose.travelAngle, speed: flight.speed(at: elapsed),
                           merge: GooeyBody.merge(elapsed: elapsed, duration: flight.duration))
             if elapsed >= flight.duration {
-                if phase == .outbound { phase = .drawing; self.flight = nil }
-                else { resetFollow(at: phase == .returning ? besideMouse : flight.to) }
+                if phase == .outbound {
+                    phase = .drawing
+                    self.flight = nil
+                    if let target, target.precise { position = target.tip }
+                } else {
+                    resetFollow(at: workDock ?? besideMouse)
+                    workDock = nil
+                }
             }
         } else if phase == .drawing, let target {
             // The guide rides just below and beside the pen tip, like a hand writing, so it never covers what is being drawn.
-            position = CGPoint(x: target.tip.x + 5, y: target.tip.y - 13 + 0.65 * sin(now * 24))
+            position = target.precise ? target.tip : CGPoint(x: target.tip.x + 5, y: target.tip.y - 13 + 0.65 * sin(now * 24))
         } else if persistent, phase == .following {
             // Rigid: the guide is glued beside the real pointer and moves with it, not swinging behind it on a rope.
             position = besideMouse
@@ -160,7 +173,8 @@ public struct CompanionMotion {
         trail.record(position, at: now)
         return Frame(position: position, ghost: trail.ghost(at: position), ghostOpacity: persistent && phase == .following ? 0 : trail.opacity,
                      scale: scale, opacity: persistent ? 1 : min(1, max(0, (Self.linger - quiet) / 0.24)),
-                     listening: listening.position.x, thinking: thinking.position.x, level: level, time: now, flight: body)
+                     listening: listening.position.x, thinking: thinking.position.x, level: level, time: now, flight: body,
+                     anchored: phase == .drawing && target?.precise == true)
     }
 
     private mutating func resetFollow(at point: CGPoint) {
@@ -170,8 +184,8 @@ public struct CompanionMotion {
         spring = GuideSpring(position: point, rate: 26)
     }
 
-    private mutating func beginFlight(to target: CGPoint, at now: TimeInterval, phase: Phase) {
-        flight = GuideFlight(from: position, to: target)
+    private mutating func beginFlight(to target: CGPoint, at now: TimeInterval, phase: Phase, quick: Bool = false) {
+        flight = GuideFlight(from: position, to: target, quick: quick)
         departure = now
         self.phase = phase
     }

@@ -72,6 +72,9 @@ public struct BackdropTiles {
         return Double(list.filter { edge[$0] > Self.busyEdge }.count) / Double(list.count)
     }
 
+    /// The brightness of every tile under `rect`.
+    public func lumas(in rect: CGRect, canvas: CGSize) -> [Double] { tiles(in: rect, canvas: canvas).map { luma[$0] } }
+
     public func luminance(in rect: CGRect, canvas: CGSize) -> Double? {
         let list = tiles(in: rect, canvas: canvas)
         return list.isEmpty ? nil : list.map { luma[$0] }.reduce(0, +) / Double(list.count)

@@ -24,12 +24,6 @@ func pillTests() {
     check("suggest: split keeps ink marks and passes suggestions out", split.drawn.marks.map(\.kind) == ["line"] && split.suggestions == ["Show more"])
     check("suggest: merged caps at four and drops duplicates",
           NextSteps.merged(["A b"], ["a B", "C d", "E f", "G h", "I j"]) == ["A b", "C d", "E f", "G h"])
-    let flat = (0..<8).map { i in StagePartMotion(kind: "box", name: "p\(i)") }
-    var moving = flat; moving[7].spin = [0, 1, 0]
-    let ordered = BuildOrderRepair.apply(moving, beatsAfterStage: 4)
-    check("build order: parts with no steps get big-to-small steps and the moving part comes last",
-          ordered.first?.step == nil && (ordered[7].step ?? 0) == 3 && ordered.compactMap(\.step).max() == 3
-          && ordered.compactMap(\.step).contains(1) && BuildOrderRepair.apply(flat, beatsAfterStage: 0) == flat)
     func stageBeat(_ names: [String]) -> Beat {
         var m = Mark(kind: "stage3d", text: nil, duration: 0, advance: 0)
         m.parts = names.map { StagePartMotion(kind: "box", name: $0) }

@@ -96,10 +96,19 @@ final class LabelLayout {
         for item in live where states[item.request.key] == nil && item.present {
             let offset = inputs?.restOffset(item.request.part, item.request.start) ?? (item.anchor.x - centre)
             let dead: Float = 14
-            let side: LabelSide
+            var side: LabelSide
             if offset < -dead { side = .left } else if offset > dead { side = .right } else {
                 side = (order[.left]?.count ?? 0) < (order[.right]?.count ?? 0) ? .left : .right
             }
+            // A label sits level with its part, on a short horizontal leader (as in the reference). When labels already on its side
+            // would push it up or down, and the other side has room at that height, it goes there instead of taking a slanted leader.
+            func push(_ s: LabelSide) -> Float {
+                (order[s] ?? []).compactMap { states[$0] }.map { other in
+                    max(0, (other.size.y + item.request.size.y) / 2 + Self.gap - abs((other.home ?? other.anchor.y) - item.anchor.y))
+                }.max() ?? 0
+            }
+            let otherSide: LabelSide = side == .left ? .right : .left
+            if push(side) > push(otherSide) + 6 { side = otherSide }
             counter += 1
             states[item.request.key] = State(side: side, seq: counter, y: item.anchor.y, anchor: item.anchor, alpha: 0,
                                              size: item.request.size)

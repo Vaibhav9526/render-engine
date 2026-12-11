@@ -124,6 +124,7 @@ public final class CodexAgent {
         let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                           cropImages: extraImages.count, history: history)
             + SubjectGuard.directive(for: SubjectGuard.subject(of: question))
+            + (ProcessInfo.processInfo.environment["ORE_COMPACT_SCENE"] == "1" ? AgentPrompt.compactParts : "")
         let effort = AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
                                         explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"] ?? profile.effort)
         // Reference research (Gemini only): a 3D or drawing ask for an object that is not an authored assembly is answered in two
@@ -131,7 +132,7 @@ public final class CodexAgent {
         // 3D scene with the verified REFERENCE and its beats are appended to the same parser, so the scene builds in after
         // the first sentences. If research fails or times out, step 2 still runs without a REFERENCE block.
         let researcher = server as? ReferenceResearching
-        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question, assemblyNames: AssemblyCatalog.all.map(\.name))
+        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question)
         var research: Task<ReferenceStructure?, Never>?
         if twoStep, let researcher {
             let images = Array(referenceImages.prefix(ReferenceResearch.maxImages))
@@ -151,17 +152,32 @@ public final class CodexAgent {
         }
         do {
             clock?.mark(.modelStart)
-            try await server.ask(instructions: instructions,
-                                 prompt: basePrompt + (twoStep ? AgentPrompt.stepOne : ""),
-                                 attachments: screenshots.map(\.url) + extraImages,
-                                 effort: effort, onText: onDelta)
+            // Prism decides first (tens of milliseconds): the medium, and whether a subject to model is simple (no lookup, no thinking).
+            let decision = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) : PrismRouter.Decision()
+            let medium = decision.medium.map(PrismRouter.directive) ?? ""
             if twoStep {
-                onDelta("\n")   // end the last line of step 1 before step 2's beats continue in the same parser
-                let reference = await research?.value
+                // No talk first: speech plays with its drawing, so the scene is written once the reference is in.
+                let simple = decision.detail == .simple
+                if simple { research?.cancel() }
+                let reference = simple ? nil : await research?.value
                 try Task.checkCancellation()
+                // The screen goes along (when screen sharing is on in Settings), as the reference product does: the model sees
+                // what the person is working on and what the drawing will sit over.
                 try await server.ask(instructions: instructions,
-                                     prompt: basePrompt + AgentPrompt.stepTwo(said: finished.map(\.say), reference: reference),
-                                     attachments: [], effort: "medium", onText: onDelta)
+                                     prompt: basePrompt + medium + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
+                                     attachments: screenshots.map(\.url) + extraImages, effort: simple ? "low" : "medium", onText: onDelta)
+            } else {
+                // A what-is question answered with a 3D model is explained like the reference does it (see AgentPrompt.explain). When
+                // Prism is sure it is a 3D question the rule applies outright; unsure, the model still picks the medium ("what is love" talks).
+                let explainRules = AgentPrompt.explain + AgentPrompt.modelling
+                let explain = !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
+                    : decision.medium == .model3d ? explainRules : "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + explainRules
+                // A detailed subject to model gets thinking: without it a "what is" engine came out as eight plain cylinders.
+                let modelling = decision.medium == .model3d || (decision.medium == nil && AgentPrompt.isExplain(question))
+                let modelEffort = modelling && decision.detail != .simple ? "medium" : effort
+                try await server.ask(instructions: instructions, prompt: basePrompt + medium + explain,
+                                     attachments: screenshots.map(\.url) + extraImages,
+                                     effort: modelEffort, onText: onDelta)
             }
         } catch {
             // Close already-started narration even when the server stopped partway through its marks.

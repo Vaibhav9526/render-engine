@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 368" width="2400" height="736" role="img" aria-labelledby="pipeline-title pipeline-description">
+<title id="pipeline-title">From push to talk to a spoken drawing</title>
+<desc id="pipeline-description">Speech to text feeds the Sarvam Prism router, then DeepSeek V4.1 Flash on Sarvam. The model streams sentences and marks to the Metal renderer and guide cursor. ElevenLabs speaks each sentence when its drawing lands.</desc>
+<rect x=".25" y=".25" width="1199.5" height="367.5" rx="20" fill="#16181d" stroke="#3d4047" stroke-width=".5"/>
+<g font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif">
+<text x="36" y="57" fill="#f6f7fa" font-size="30" font-weight="650">From push to talk to a spoken drawing</text>
+<text x="36" y="88" fill="#aeb5c1" font-size="15">Voice input, model routing, local rendering and timed playback</text>
+
+<rect x="36" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="47" y="143" fill="#82a9ff" font-size="13" font-weight="650">01</text>
+<text x="47" y="173" fill="#f6f7fa" font-size="14" font-weight="650">Voice</text>
+<text x="47" y="197" fill="#c6cdd8" font-size="12">Push to talk</text>
+<path d="M187 199 H197 M193 196 L197 199 L193 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="199" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="210" y="143" fill="#82a9ff" font-size="13" font-weight="650">02</text>
+<text x="210" y="173" fill="#f6f7fa" font-size="14" font-weight="650">Speech to text</text>
+<text x="210" y="197" fill="#c6cdd8" font-size="12">Transcribe the question</text>
+<path d="M350 199 H360 M356 196 L360 199 L356 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="362" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="373" y="143" fill="#82a9ff" font-size="13" font-weight="650">03</text>
+<text x="373" y="173" fill="#f6f7fa" font-size="14" font-weight="650">Sarvam Prism</text>
+<text x="373" y="197" fill="#c6cdd8" font-size="12">Route in ~70 ms</text>
+<text x="373" y="215" fill="#c6cdd8" font-size="12">Medium: talk, point, 3D</text>
+<text x="373" y="233" fill="#c6cdd8" font-size="12">Sketch or card</text>
+<text x="373" y="251" fill="#c6cdd8" font-size="12">Detail · simple / detailed</text>
+<path d="M513 199 H523 M519 196 L523 199 L519 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="525" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="536" y="143" fill="#82a9ff" font-size="13" font-weight="650">04</text>
+<text x="536" y="173" fill="#f6f7fa" font-size="12.7" font-weight="650">DeepSeek V4.1 Flash</text>
+<text x="536" y="197" fill="#c6cdd8" font-size="12">On Sarvam</text>
+<text x="536" y="215" fill="#c6cdd8" font-size="12">Screen + question</text>
+<text x="536" y="233" fill="#c6cdd8" font-size="12">Thinking only</text>
+<text x="536" y="251" fill="#c6cdd8" font-size="12">when needed</text>
+<path d="M676 199 H686 M682 196 L686 199 L682 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="688" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="699" y="143" fill="#82a9ff" font-size="13" font-weight="650">05</text>
+<text x="699" y="173" fill="#f6f7fa" font-size="14" font-weight="650">Streamed beats</text>
+<text x="699" y="197" fill="#c6cdd8" font-size="12">Sentence + marks</text>
+<path d="M839 199 H849 M845 196 L849 199 L845 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="851" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="862" y="143" fill="#82a9ff" font-size="13" font-weight="650">06</text>
+<text x="862" y="173" fill="#f6f7fa" font-size="14" font-weight="650">Metal renderer</text>
+<text x="862" y="197" fill="#c6cdd8" font-size="12">3D stage, ink sketches,</text>
+<text x="862" y="215" fill="#c6cdd8" font-size="12">labels + guide cursor</text>
+<path d="M1002 199 H1012 M1008 196 L1012 199 L1008 202" fill="none" stroke="#3d7cff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1014" y="116" width="150" height="166" rx="10" fill="#20232a" stroke="#3e434d" stroke-width=".5"/>
+<text x="1025" y="143" fill="#82a9ff" font-size="13" font-weight="650">07</text>
+<text x="1025" y="173" fill="#f6f7fa" font-size="14" font-weight="650">ElevenLabs voice</text>
+<text x="1025" y="197" fill="#c6cdd8" font-size="12">Synthesise speech</text>
+<rect x="36" y="305" width="1128" height="34" rx="8" fill="#202a3e" />
+<circle cx="53" cy="322" r="3" fill="#3d7cff"/>
+<text x="66" y="327" fill="#edf2ff" font-size="14" font-weight="600">Each sentence is released when its drawing lands.</text>
+</g>
+</svg>

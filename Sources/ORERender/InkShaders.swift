@@ -101,7 +101,21 @@ enum InkShaders {
         cov = saturate(cov + fresh * 0.55 * smoothstep(0.02, 0.5, cov));
         float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
         float alpha = cov * shown * u.color.a;
-        return float4(u.color.rgb * alpha, alpha);
+        // A thin white border round the written letters, so a label reads on any screen: the letters' coverage a little way off,
+        // counted only for letters the pen has already written.
+        // A hair-thin keyline in the opposite tone (dark round white letters, white round dark ones), as in the reference.
+        float2 texel = 1.0 / float2(map.get_width(), map.get_height());
+        float border = 0;
+        for (int i = 0; i < 8; i++) {
+            float a = float(i) * 0.785398;
+            float2 at = in.uv + float2(cos(a), sin(a)) * texel * 1.1;
+            float near = 1.0 - map.sample(linear, at).g;
+            float written = 1.0 - smoothstep(u.progress, u.progress + u.soft, map.sample(nearest, at).r);
+            border = max(border, saturate(near) * written);
+        }
+        border *= 0.55 * u.color.a;
+        float3 tone = dot(u.color.rgb, float3(0.299, 0.587, 0.114)) > 0.5 ? float3(0.06) : float3(1.0);
+        return float4(u.color.rgb * alpha + tone * border * (1.0 - alpha), alpha + border * (1.0 - alpha));
     }
 
     struct InkLeader { float2 start; float2 end; float4 color; };
@@ -111,11 +125,13 @@ enum InkShaders {
         float2 p = quad.rect.xy + in.uv * quad.rect.zw - runner.start;
         float2 d = runner.end - runner.start;
         float t = saturate(dot(p, d) / max(dot(d, d), 1e-5));
-        float edge = min(length(p - d * t) - 0.5, length(p) - 2.4);
+        float edge = min(length(p - d * t) - 0.5, abs(length(p) - 3.2) - 0.8);   // the line, and a small hollow ring on the part
         float aa = max(length(fwidth(p)), 0.001);
         float alpha = saturate(0.5 - edge / aa) * runner.color.a;
-        float halo = saturate(0.5 - (edge - 0.9) / aa) * 0.58 * runner.color.a;
-        return float4(alpha * runner.color.rgb + (1 - alpha) * halo, alpha + halo * (1 - alpha));
+        // A thin keyline in the opposite tone round the leader and its dot (dark round a white line, as in the reference).
+        float halo = saturate(0.5 - (edge - 0.9) / aa) * 0.6 * runner.color.a;
+        float3 tone = dot(runner.color.rgb, float3(0.299, 0.587, 0.114)) > 0.5 ? float3(0.06) : float3(1.0);
+        return float4(alpha * runner.color.rgb + tone * (1 - alpha) * halo, alpha + halo * (1 - alpha));
     }
 
     fragment float4 ink_backdrop(CompOut in [[stage_in]], constant CompU& u [[buffer(0)]],

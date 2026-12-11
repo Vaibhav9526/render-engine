@@ -60,17 +60,6 @@ func providerTests() {
     let authored = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"flywheel","r":0.5,"h":0.2,"loop":[{"type":"pulse"}]},{"kind":"cyl","name":"piston","r":0.2,"h":0.6}]}]}"#)
     check("a stage the model already animated is left alone",
           StageBuilder.parts(from: authored.marks.first { $0.kind == "stage3d" }!).last?.loops == nil)
-    // Mechanism motion: a running engine from loops and parents.
-    let engineParts = AssemblyCatalog.parts(name: "piston_engine", params: [:]) ?? []
-    func part(_ name: String) -> StagePartMotion? { engineParts.first { $0.name == name } }
-    check("the piston engine runs: crankshaft spins, piston slides, gudgeon pin slides and rocks, cams turn",
-          part("crankshaft")?.loop?.first?.type == "spin" && part("piston")?.loop?.first?.type == "bob"
-          && part("gudgeon_pin")?.loop?.map(\.type) == ["bob", "swing"] && part("camshaft")?.loop?.first?.period == 6)
-    check("the crank parts ride the crankshaft and the rod rides the gudgeon pin",
-          part("crank_pin")?.parentName == "crankshaft" && part("flywheel")?.parentName == "crankshaft"
-          && part("rod")?.parentName == "gudgeon_pin" && part("rod_big_end")?.parentName == "crank_pin")
-    check("every engine loop is valid", engineParts.flatMap { $0.loop ?? [] }.allSatisfy { $0.problem == nil })
-    check("animate 0 keeps the old still pose", (AssemblyCatalog.parts(name: "piston_engine", params: ["animate": 0]) ?? []).allSatisfy { $0.loop == nil })
     let named = beat(#"{"say":"x","marks":[{"do":"stage3d","rect":[10,10,400,300],"parts":[{"kind":"cyl","name":"shaft","loop":[{"type":"spin","axis":"z","period":2}]},{"kind":"box","name":"arm","parent":"shaft","size":[1,0.1,0.1],"pos":[0.5,0,0]}]}]}"#)
     let namedStage = named.marks.first { $0.kind == "stage3d" }
     check("a parent given by name is read", namedStage?.parts?.last?.parentName == "shaft")
@@ -86,6 +75,24 @@ func providerTests() {
           && LocalKeys.read("nope", file: keyFile) == nil)
     try? LocalKeys.remove("sarvam", file: keyFile)
     check("removing one key leaves the others", LocalKeys.read("sarvam", file: keyFile) == nil && LocalKeys.read("gemini", file: keyFile) == "test-key-2")
+    check("a what-is question is explained (no parts tour) and gets the photo lookup for its subject",
+          ReferenceLookup.subject(of: "Can you tell me what is a gyratory crusher?") == "gyratory crusher"
+          && AgentPrompt.isExplain("Can you tell me what is a gyratory crusher?") && !AgentPrompt.isExplain("Render a chair")
+          && AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("EXPLAIN IT")
+          && !AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("ONE BEAT PER BUILD STEP"))
+    // Sarvam Prism routes a drawing: simple subjects skip thinking and the lookup.
+    let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}},"medium":{"type":"choice","choice":"model3d","probabilities":{"model3d":0.88,"talk":0.12}}}}"#.utf8)
+    let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}},"medium":{"type":"choice","choice":"talk","probabilities":{"talk":0.5,"model3d":0.5}}}}"#.utf8)
+    let prismRequest = try? PrismRouter.request(question: "draw a cup", key: "k")
+    let prismBody = prismRequest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    let prismQuestions = prismBody?["questions"] as? [String: Any]
+    check("Prism: sure answers route (medium and detail), unsure or broken ones keep the defaults; one call to sarvam-prism on /v2/systemone",
+          PrismRouter.parse(prismSure) == PrismRouter.Decision(detail: .simple, medium: .model3d)
+          && PrismRouter.parse(prismUnsure) == PrismRouter.Decision() && PrismRouter.parse(Data("x".utf8)) == PrismRouter.Decision()
+          && prismRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/systemone" && prismBody?["model"] as? String == "sarvam-prism"
+          && prismQuestions?["medium"] != nil && prismQuestions?["detail"] != nil
+          && prismRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
+          && PrismRouter.directive(.talk).contains("TALK") && PrismRouter.directive(.model3d).contains("3D MODEL"))
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)
@@ -131,14 +138,12 @@ func providerTests() {
         return Beat(say: "", marks: [])
     }
     let plain = [beat(#"{"say":"A cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"cube"},{"do":"stage3d","stageID":"s1","parts":[{"kind":"box","name":"box","size":[1,1,1]}]}]}"#)]
-    let rubik = [beat(#"{"say":"A Rubik's cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"Rubik's cube"},{"do":"stage3d","stageID":"s1","assembly":"rubiks_cube"}]}"#)]
+    let rubik = [beat(#"{"say":"A Rubik's cube.","marks":[{"do":"card","rect":[300,90,840,620],"text":"Rubik's cube"}]}"#)]
     check("a plain cube fails the 'rubics cube' check", SubjectGuard.check(question: "draw a rubics cube", beats: plain)?.missing == ["rubik"])
-    check("the Rubik's cube assembly passes", SubjectGuard.check(question: "draw a rubics cube", beats: rubik)?.ok == true)
+    check("an answer that names the Rubik's cube passes", SubjectGuard.check(question: "draw a rubics cube", beats: rubik)?.ok == true)
     check("a talk-only answer is not checked", SubjectGuard.check(question: "draw a rubics cube", beats: [beat(#"{"say":"ok","marks":[]}"#)]) == nil)
     check("the directive names the subject and is empty for ordinary questions",
           SubjectGuard.directive(for: "rubics cube").contains("rubics cube") && SubjectGuard.directive(for: nil).isEmpty)
-    check("the library has an authored Rubik's cube with 3x3 sticker rows",
-          (AssemblyCatalog.parts(name: "rubiks_cube", params: [:])?.count ?? 0) == 19)
     check("the prompt carries the draw-exactly and needed-pictures rules",
           AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("DRAW WHAT WAS ASKED, EXACTLY")
           && AgentPrompt.instructions(canvas: CGSize(width: 1440, height: 900)).contains("MEDIUM POLICY"))

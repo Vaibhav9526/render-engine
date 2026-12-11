@@ -9,10 +9,28 @@ public struct SpatialTurnInput {
     private let crop: CropFile?
 
     public init(spoken: String, spatial: SpatialQuestion?) {
-        guard let spatial, !spatial.prompt.isEmpty else { text = spoken; attachments = []; crop = nil; return }
+        guard let spatial, !spatial.prompt.isEmpty, Self.usesSpatialContext(spoken, gesture: spatial.gesture) else {
+            text = spoken
+            attachments = []
+            crop = nil
+            return
+        }
         text = spoken + "\n\n[Screen context] " + spatial.prompt
         let file = spatial.makeCropFile()
         crop = file
         attachments = file.map { [$0.url] } ?? []
+    }
+
+    private static func usesSpatialContext(_ spoken: String, gesture: Gesture) -> Bool {
+        // Holding push-to-talk with a stationary mouse is also classified as a hover.
+        // A named sketch or a drawing follow-up shouldn't inherit that incidental location.
+        guard case .hover = gesture else { return true }
+        let text = spoken.lowercased()
+        let words = text.split { !$0.isLetter && !$0.isNumber }
+        let drawing = words.contains { ["draw", "sketch", "illustrate", "render", "paint", "3d"].contains($0) }
+        guard drawing else { return true }
+
+        let referring: Set<Substring> = ["this", "that", "these", "those", "here", "cursor", "pointer", "highlighted", "selected"]
+        return words.contains { referring.contains($0) } || text.contains("pointing at")
     }
 }

@@ -15,12 +15,14 @@ public enum ReferenceLookup {
     static let visualIntent = try! NSRegularExpression(pattern: "\\b(show|draw|3d|model|render|build|built|look|looks|sketch|diagram|work|works|structure|inside|dissect)\\b", options: .caseInsensitive)
     static let filler: Set<String> = ["show", "me", "the", "a", "an", "in", "3d", "draw", "how", "does", "do", "is", "was", "it", "work", "works",
                                       "explain", "and", "of", "to", "step", "by", "model", "render", "build", "built", "can", "you", "please",
-                                      "what", "looks", "like", "for", "this", "that", "inside", "structure", "diagram", "sketch", "make", "some", "actually"]
+                                      "what", "looks", "like", "for", "this", "that", "inside", "structure", "diagram", "sketch", "make", "some", "actually",
+                                      "tell", "help", "understand", "about", "are", "what's", "whats", "i", "want", "know", "could", "would"]
 
     /// The subject words of a question, or nil when it is not a visual question.
     public static func subject(of question: String) -> String? {
         let range = NSRange(question.startIndex..., in: question)
-        guard visualIntent.firstMatch(in: question, range: range) != nil else { return nil }
+        // "What is a gyratory crusher?" is visual too: it is answered with a model, so it gets the photo and the reference.
+        guard visualIntent.firstMatch(in: question, range: range) != nil || AgentPrompt.isExplain(question) else { return nil }
         let words = question.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
         let kept = words.filter { !filler.contains($0) }
         return kept.isEmpty ? nil : kept.prefix(5).joined(separator: " ")

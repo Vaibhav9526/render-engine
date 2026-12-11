@@ -42,6 +42,8 @@ public enum AskRunner {
             ink.lineStarted(index, at: at)
         }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
+        reply.holdForDrawing()
+        ink.onBeatVisible = { [weak reply] in reply?.drawingVisible(beat: $0) }
         reply.onFailure = { failure = "\($0)" }
 
         let finished: Void = await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in

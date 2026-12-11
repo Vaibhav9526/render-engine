@@ -20,6 +20,32 @@ final class LiveInk {
     private var lines: [DrawingLine] = []
     private var drawingID: Int?
     private var releasePen = false
+    /// The guide stays at the work until the whole answer is drawn: the last place it worked, the parts already visited and when
+    /// the last part appeared. It retracts once, after the final reveal has settled.
+    private var guideAt: CGPoint?
+    private var guideBeat = -1
+    private var seenParts: Set<Int> = []
+    private var queuedParts: [Int] = []
+    private var visitingPart: Int?
+    private var partVisitStarted: Double?
+    private var guideStageOrigin: Double?
+    private var guideLastGrowth = 0.0
+    private var guideLabelCues: [GuideLabelCue] = []
+    private var guideWriting = false
+    private enum GuideCue {
+        static let label = 100_000
+        static let part = 1_000_000
+    }
+
+    private struct GuideLabelCue {
+        let index: Int
+        let requested: Double
+        let part: Int?
+        let text: String
+        let glyphEdges: [Float]?
+    }
+    private var partAppearedAt: Double?
+    private var retracted = false
     private var flightRequestedAt: Double?
     private var finishedID = -1
     private var landedAt: Double?
@@ -40,6 +66,14 @@ final class LiveInk {
     /// Called with every rebuilt scene (for the sound plan) and with the audio-driven scene clock on every frame.
     var onScene: ((InkScene) -> Void)?
     var onClock: ((Double) -> Void)?
+    /// A beat's drawing has landed on screen (or it has nothing to draw): its sentence may be spoken now. Picture first, then voice.
+    var onBeatVisible: ((Int) -> Void)?
+    private var announced: Set<Int> = []
+    private func announce(_ id: Int) {
+        guard announced.insert(id).inserted else { return }
+        FileHandle.standardError.write(Data(String(format: "ink: beat %d drawing visible %.2f\n", id, CACurrentMediaTime()).utf8))
+        onBeatVisible?(id)
+    }
     var isVisible: Bool { shown && !stopped && window != nil }
     private var stopped = false
     private(set) var lastError: String?
@@ -70,6 +104,7 @@ final class LiveInk {
         guard !stopped else { return }
         beats[id] = beat
         lastAdded = id
+        if beat.marks.isEmpty { announce(id) }   // talk only: nothing to wait for
         scheduleRebuild()
     }
 
@@ -146,8 +181,11 @@ final class LiveInk {
                 target.stageClock = { [weak self] raw in self?.wallStageElapsed(raw) ?? raw }
                 target.backdropLuminance = StageBuilder.backdropLuminance.map { Float($0) }
                 target.backdropImage = StageBuilder.backdropTiles?.image
+                let built = CACurrentMediaTime()
                 try target.setScene(scene)
+                FileHandle.standardError.write(Data(String(format: "ink: scene rebuilt in %.0f ms (%d beats)\n", (CACurrentMediaTime() - built) * 1000, scene.beats.count).utf8))
                 lines = makeDrawingLines(scene)
+                makeGuideLabelCues(scene)
                 sketch = SketchActivity(scene: scene)
                 onScene?(scene)
                 lastError = nil
@@ -192,6 +230,7 @@ final class LiveInk {
         let endOfInk: Double
         let path: PenPath
         let namePills: [Int: NamePillCue]
+        let startsStage: Bool
     }
 
     private func makeDrawingLines(_ scene: InkScene) -> [DrawingLine] {
@@ -208,10 +247,6 @@ final class LiveInk {
                     beat.marks[index].at = CGPoint(x: (point.x - screen.frame.minX) * canvas.width / screen.frame.width,
                                                    y: (screen.frame.maxY - point.y) * canvas.height / screen.frame.height)
                 }
-                if beat.marks[index].kind == "stage3d", scene.stageStart == start, let sheet = scene.stageRect {
-                    beat.marks[index].kind = "card"
-                    beat.marks[index].rect = sheet
-                }
             }
             let local = InkScene(width: scene.width, height: scene.height, beats: [beat], lineDurations: [length])
             let plan = LinePlanner.plan(beat.marks, lineDuration: length)
@@ -224,7 +259,22 @@ final class LiveInk {
                                                    displays: displays, busy: scene.busyRects ?? [], otherMarks: previousMarks)
             previousMarks.append(contentsOf: beat.marks.compactMap(LiveInkNamePills.bounds))
             return DrawingLine(start: start, duration: length, endOfInk: min(length, end),
-                               path: PenPath(scene: local), namePills: namePills)
+                               path: PenPath(scene: local), namePills: namePills, startsStage: scene.stage != nil && scene.stageStart == start)
+        }
+    }
+
+    private func makeGuideLabelCues(_ scene: InkScene) {
+        guideStageOrigin = scene.stage == nil ? nil : scene.stageStart
+        guideLastGrowth = scene.stage.map { stage in
+            stage.parts.indices.filter { (stage.parts[$0].appearAt ?? 0) < 1e6 }.map(StageEntry.partGrown).max() ?? 0
+        } ?? 0
+        guideLabelCues = ((try? InkTimeline.plan(scene)) ?? []).compactMap { entry in
+            let mark = entry.mark
+            guard mark.kind == "label3d", mark.style != "chip", let title = mark.text, !title.isEmpty else { return nil }
+            let text = String(title.prefix(60))
+            let size = min(max(mark.size ?? 20, 8), 48)
+            return GuideLabelCue(index: entry.placement.index, requested: entry.placement.start, part: mark.partID, text: text,
+                                 glyphEdges: LabelWriteOn.glyphEdges(text: text, fontName: LabelWriteOn.labelFontName, size: size))
         }
     }
 
@@ -239,31 +289,39 @@ final class LiveInk {
     private func clock() -> Double {
         guard !stopped else { return renderedTime }
         let now = CACurrentMediaTime()
+        guideWriting = false
         let kind = advanceDrawing(now: now) && !spokenDone ? sketch.kind(at: renderedTime) : nil
         if kind != currentKind { currentKind = kind; onActivity?(kind) }
-        // A completed 3D stage keeps moving while the answer card remains on screen.
         let hasUnfinishedCue = ordered.contains { id, beat in
             id > finishedID && (starts[id] != nil || beat.say.isEmpty)
         }
-        if spokenDone, !hasUnfinishedCue {
-            if finalFrameAt == nil { finalFrameAt = now }
-            return renderedTime + max(0, now - (finalFrameAt ?? now))
+        if spokenDone, !hasUnfinishedCue, finalFrameAt == nil { finalFrameAt = now }
+        let time = renderedTime + max(0, now - (finalFrameAt ?? now))
+        followRevealedParts(now: now, time: time)
+        if !retracted, guideAt != nil, let finalFrameAt, now - finalFrameAt > 0.45,
+           !guideWriting, queuedParts.isEmpty, visitingPart == nil,
+           now - (partAppearedAt ?? 0) > 0.72, time >= guideRevealEnd {
+            retracted = true
+            companion.setTarget(nil)
         }
-        return renderedTime
+        return time
     }
 
     private func advanceDrawing(now: Double) -> Bool {
         if releasePen {
             releasePen = false
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
-        let nextSpoken = starts.keys.filter { $0 > finishedID }.min()
+        // The next spoken beat is drawn once its audio is ready (its length is known or it already plays); its voice then waits for
+        // the drawing to land (`announce`), so the picture comes first.
+        let nextSpoken = ordered.first { $0.id > finishedID && !$0.beat.say.isEmpty }
+            .flatMap { starts[$0.id] != nil || durations[$0.id] != nil ? $0.id : nil }
         let nextSilentCue = ordered.first { id, beat in
             id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
         }?.id
         guard let id = nextSilentCue ?? nextSpoken, let beat = beats[id], lines.indices.contains(id) else {
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
         let line = lines[id]
@@ -272,40 +330,35 @@ final class LiveInk {
             flightRequestedAt = now
             landedAt = nil
         }
-        // A beat that only labels parts of the 3D model has no stroke to follow. It is paced like a drawn beat, over its sentence, so
-        // each label writes in while it is spoken (it used to flash up at once), and the guide follows the pen along the label.
-        let labelTexts = beat.marks.filter { $0.kind == "label3d" }.compactMap(\.text)
-        if line.path.entry == nil, !labelTexts.isEmpty, !blanked.contains(id) {
-            if landedAt == nil { landedAt = now }
-            let startedAt = starts[id] ?? landedAt ?? now
-            let elapsed = min(line.duration, max(0, now - startedAt))
+        // Labels are driven by the same timeline as their rendered leader and glyphs.
+        if line.path.entry == nil, (line.startsStage || beat.marks.contains(where: { $0.kind == "label3d" })), !blanked.contains(id) {
+            if landedAt == nil { landedAt = now; announce(id) }
+            let elapsed = min(line.duration, max(0, now - (starts[id] ?? landedAt ?? now)))
             renderedTime = max(renderedTime, line.start + min(elapsed, max(0, line.duration - 0.001)))
-            if let tip = labelTip(texts: labelTexts, progress: min(1, elapsed / 1.1)) {
-                companion.setTarget(.init(beat: id, entry: tip, tip: tip))
-            }
-            if elapsed >= min(line.duration, 2.6) {
+            if elapsed >= line.duration {
                 finishedID = id
                 drawingID = nil
-                releasePen = true
-                renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             }
             return true
         }
         guard let entry = line.path.entry, !blanked.contains(id), !beat.marks.isEmpty else {
+            announce(id)
             renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
             finishedID = id
             drawingID = nil
-            companion.setTarget(nil)
+            holdGuide()
             return false
         }
         let point = screenPoint(entry)
+        guideWriting = true
         if landedAt == nil {
-            companion.setTarget(.init(beat: id, entry: point, tip: point))
+            guide(.init(beat: id, entry: point, tip: point, precise: true))
             guard !companion.isTracking || companion.hasLanded(on: id) else {
                 renderedTime = max(renderedTime, line.start - 0.001)
                 return false
             }
             landedAt = now
+            announce(id)
         }
         guard let landedAt else { return false }
         let lineStartedAt = starts[id] ?? flightRequestedAt ?? landedAt
@@ -315,7 +368,7 @@ final class LiveInk {
         renderedTime = max(renderedTime, line.start + localTime)
         if let tip = line.path.position(at: localTime) {
             let pill = line.path.stationaryMarkIndex(at: localTime).flatMap { line.namePills[$0] }
-            companion.setTarget(.init(beat: id, entry: point, tip: screenPoint(tip)), namePill: pill)
+            guide(.init(beat: id, entry: point, tip: screenPoint(tip), precise: true), namePill: pill)
         }
         if elapsed >= line.endOfInk {
             finishedID = id
@@ -341,12 +394,101 @@ final class LiveInk {
     }
 
 
-    /// The point where the pen is writing the first of these labels: along the text box, at its baseline, in screen points.
-    private func labelTip(texts: [String], progress: Double) -> CGPoint? {
-        guard let labels = window?.labelDebug(at: renderedTime + 0.4),
-              let label = labels.first(where: { texts.contains($0.text) && $0.alpha > 0.05 }) else { return nil }
-        let x = label.rect.minX + label.rect.width * CGFloat(progress)
-        return screenPoint(CGPoint(x: x, y: label.rect.maxY - label.rect.height * 0.15))
+    private func labelStart(_ cue: GuideLabelCue) -> Double {
+        guard let start = guideStageOrigin else { return cue.requested }
+        return StageEntry.labelStart(requested: cue.requested, stageOrigin: start, partID: cue.part)
+    }
+
+    private var guideRevealEnd: Double {
+        let labels = guideLabelCues.map { labelStart($0) + LabelWriteOn.duration(characters: $0.text.count) }
+        let lastPart = guideStageOrigin.map { $0 + guideLastGrowth } ?? 0
+        return max(lastPart, labels.max() ?? 0)
+    }
+
+    /// Use the renderer's plan and current layout, so moving anchors and proportional glyph widths stay in sync.
+    private func labelTip(at time: Double) -> CompanionMotion.Target? {
+        let active = guideLabelCues.filter { cue in
+            let elapsed = time - labelStart(cue)
+            return elapsed >= 0 && elapsed <= max(LabelWriteOn.leaderDuration, LabelWriteOn.duration(characters: cue.text.count))
+        }
+        guard !active.isEmpty, let labels = window?.labelDebug(at: time) else { return nil }
+        for cue in active.reversed() {
+            guard let label = labels.first(where: { $0.text == cue.text && $0.part == (cue.part ?? -1) && $0.alpha > 0 }) else { continue }
+            let write = LabelWriteOn.state(elapsed: time - labelStart(cue), characters: cue.text.count)
+            let tip = GuideInkTip.position(anchor: label.anchor, attach: label.attach, rect: label.rect,
+                                           leaderProgress: Double(write.leaderProgress), visibleCharacters: write.visibleCharacters,
+                                           characterCount: cue.text.count, glyphEdges: cue.glyphEdges)
+            let point = screenPoint(tip)
+            return .init(beat: GuideCue.label + cue.index, entry: point, tip: point, precise: true)
+        }
+        return nil
+    }
+
+    private func guide(_ target: CompanionMotion.Target, namePill: NamePillCue? = nil) {
+        guard !retracted else { return }
+        guideAt = target.tip
+        guideBeat = target.beat
+        companion.setTarget(target, namePill: namePill)
+    }
+
+    private func holdGuide() {
+        guard let at = guideAt, !retracted else { return }
+        companion.setTarget(.init(beat: guideBeat, entry: at, tip: at, precise: true))
+    }
+
+    /// Queue simultaneous reveals individually. Ink takes precedence over a visit, and a visit resumes afterwards.
+    private func followRevealedParts(now: Double, time: Double) {
+        guard !retracted else { return }
+        let points: [Int: CGPoint]
+        if let origin = guideStageOrigin, time > origin {
+            points = window?.partPoints(at: origin + wallStageElapsed(time - origin)) ?? [:]
+        } else {
+            points = [:]
+        }
+        let fresh = points.keys.filter { !seenParts.contains($0) }.sorted()
+        if !fresh.isEmpty {
+            seenParts.formUnion(fresh)
+            queuedParts += fresh
+            partAppearedAt = now
+        }
+        if let label = labelTip(at: time) {
+            guideWriting = true
+            guide(label)
+            partVisitStarted = nil
+            return
+        }
+        if guideWriting {
+            partVisitStarted = nil
+            return
+        }
+        if let cue = guideLabelCues.first(where: { cue in
+            let wait = labelStart(cue) - time
+            return wait > 0 && wait <= 0.32 && cue.part.flatMap { points[$0] } != nil
+        }), let anchor = cue.part.flatMap({ points[$0] }) {
+            let point = screenPoint(anchor)
+            guide(.init(beat: GuideCue.label + cue.index, entry: point, tip: point, precise: true))
+            partVisitStarted = nil
+            return
+        }
+        if let part = visitingPart, companion.hasLanded(on: GuideCue.part + part) || !companion.isTracking {
+            if partVisitStarted == nil { partVisitStarted = now }
+            if now - (partVisitStarted ?? now) >= 0.14 {
+                visitingPart = nil
+                partVisitStarted = nil
+            }
+        }
+        while visitingPart == nil, !queuedParts.isEmpty {
+            let part = queuedParts.removeFirst()
+            if points[part] != nil { visitingPart = part }
+        }
+        guard let part = visitingPart else { return }
+        guard let anchor = points[part] else {
+            visitingPart = nil
+            partVisitStarted = nil
+            return
+        }
+        let point = screenPoint(anchor)
+        guide(.init(beat: GuideCue.part + part, entry: point, tip: point, precise: true))
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {

@@ -1,10 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// Decides when a model that floats on the screen needs a backing, by the rule measured in the real product (docs/clicky-standard.md):
-/// on a dark screen a 3D model always floats frameless (crusher, gear train, amoeba, Arduino, fountain, volcano: never a card); on a
-/// light or busy screen it always sits on a light-grey card (planet, camera, turbofan, lever), whatever the model's own colour, a
-/// black planet included. A dark backing was never seen, and a light one on a dark screen washes the screen out.
+/// Decides when a model that floats on the screen needs a backing. The owner's rule (2026-12-12): the model is always transparent on
+/// the screen, except when it would melt into what is behind it, a grey, white or black model over a backdrop of about its own
+/// brightness (a dark engine on a dark page, a white cup on a white page, a grey machine over a black-and-white page): then it sits on
+/// a white card. Coloured models stand out on any screen and never get one.
 public enum ModelTone {
     private static let neutralLight: Set<String> = ["steel", "alu", "chrome", "titanium", "glass", "paper", "ceramic", "white", "gloss",
                                                     "cream", "plastic", "grey", "gray", "silver"]
@@ -35,19 +35,23 @@ public enum ModelTone {
         return count > 0 ? total / count : 0.5
     }
 
-    /// Screens at least this bright (light pages, busy bright wallpapers) get the light card.
-    public static let lightScreen = 0.35
+    /// A backdrop tile "matches" the model when their brightness differs by less than this.
+    public static let mergeGap = 0.22
+    /// The share of matching tiles under the model at which it would melt in.
+    public static let mergeShare = 0.35
 
-    /// "light" when the space under the model is busy (at least `BackdropTiles.busyShare` of its tiles hold words, controls or photo
-    /// detail), nil on calm space of any brightness: a light page with nothing under the model keeps the model floating. Without a
-    /// screenshot (offline evaluation) the older whole-screen rule applies: a light screen counts as a busy page.
+    /// "light" (a white card) when a mostly plain model would melt into the backdrop under it, nil (transparent) otherwise.
     public static func backing(parts: [StagePart], backdrop: Double?, tiles: BackdropTiles? = nil, under rect: CGRect? = nil,
                                canvas: CGSize? = nil) -> String? {
-        guard !parts.isEmpty else { return nil }
+        guard !parts.isEmpty, neutralShare(parts: parts) >= 0.6 else { return nil }
+        let model = luminance(parts: parts)
         if let tiles, let rect, let canvas {
-            return tiles.busyShare(in: rect, canvas: canvas) >= BackdropTiles.busyShare ? "light" : nil
+            let lumas = tiles.lumas(in: rect, canvas: canvas)
+            guard !lumas.isEmpty else { return nil }
+            let matching = Double(lumas.filter { abs($0 - model) < mergeGap }.count) / Double(lumas.count)
+            return matching >= mergeShare ? "light" : nil
         }
         guard let backdrop, backdrop.isFinite else { return nil }
-        return backdrop >= lightScreen ? "light" : nil
+        return abs(backdrop - model) < mergeGap ? "light" : nil
     }
 }

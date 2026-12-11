@@ -37,9 +37,21 @@ final class ReplyPlayback: VoiceEvents {
         sentences.onSay = { [weak self] id, text in self?.synthesize(id: id, text: text) }
     }
 
+    /// Picture first: each sentence waits until `drawingVisible(beat:)` says its drawing has landed (at most
+    /// `GaplessPlayer.gateTimeout` seconds).
+    func holdForDrawing() { player.gated = true }
+    private var visibleBeats: Set<Int> = []
+
+    /// The drawing of this beat is on screen (or it has nothing to draw): its sentence may play.
+    func drawingVisible(beat: Int) {
+        visibleBeats.insert(beat)
+        if let index = lines.audio(forBeat: beat) { player.release(index) }
+    }
+
     private func synthesize(id: Int, text: String) {
         guard !stopped else { return }
         let audioIndex = lines.assign(beat: id)
+        if visibleBeats.contains(id) { player.release(audioIndex) }
         playing.insert(audioIndex)
         spoken[audioIndex] = text
         player.beginLine(audioIndex)
@@ -78,6 +90,7 @@ final class ReplyPlayback: VoiceEvents {
         let index = lines.audio(forBeat: id) ?? id
         player.setWords(index, offsets: audio.line.wordOffsets)
         player.endLine(index)
+        FileHandle.standardError.write(Data(String(format: "voice: line %d synthesized %.2fs at %.2f: %@\n", index, audio.line.duration, ProcessInfo.processInfo.systemUptime, String(audio.line.text.prefix(50))).utf8))
         onLineDuration?(id, audio.line.duration)
         finishIfReady()
     }
@@ -93,6 +106,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func finishStream() {
+        sentences.flush()
         streamEnded = true
         finishIfReady()
     }
@@ -120,6 +134,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func lineStarted(_ index: Int, at: Double) {
+        FileHandle.standardError.write(Data(String(format: "voice: line %d started %.2f\n", index, at).utf8))
         anySpeech = true
         if !stopped { onLineStarted?(lines.beat(forAudio: index) ?? index, at) }
         if !stopped, let text = spoken[index] { onCaption?(text, nil) }
@@ -130,6 +145,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func lineFinished(_ index: Int, at: Double) {
+        FileHandle.standardError.write(Data(String(format: "voice: line %d finished %.2f\n", index, at).utf8))
         spoken[index] = nil
         playing.remove(index)
         finishIfReady()

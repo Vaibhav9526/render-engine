@@ -7,22 +7,23 @@ private enum PromptCache {
     static var built: [String: String] = [:]
 }
 
-/// One authored assembly as the prompt describes it. The integrator maps the scene library's catalogue into these.
 public extension AgentPrompt {
-    /// The instructions the live app and the bake-off use: the base prompt plus the library of authored real-world objects.
-    /// Built once per canvas size: the text is about 19 KB, identical every turn, and the same bytes in front of the model every turn
-    /// are what lets a provider reuse its prompt cache.
+    /// The instructions the live app and the bake-off use. Every model is generated live: there is no library of pre-built models.
+    /// Built once per canvas size: identical every turn, so a provider can reuse its prompt cache.
     static func instructionsWithCatalog(canvas: CGSize) -> String {
         let key = "\(Int(canvas.width))x\(Int(canvas.height))"
         PromptCache.lock.lock()
         if let hit = PromptCache.built[key] { PromptCache.lock.unlock(); return hit }
         PromptCache.lock.unlock()
-        let text = instructions(canvas: canvas, assemblies: AssemblyCatalog.all.map {
-            AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
-        })
+        let text = instructions(canvas: canvas)
         PromptCache.lock.lock(); PromptCache.built[key] = text; PromptCache.lock.unlock()
         return text
     }
+}
+
+public extension AgentPrompt {
+    /// The instructions for a question (kept for the callers; there is no catalogue to pick from any more).
+    static func relevantCatalog(canvas: CGSize, question: String) -> String { instructions(canvas: canvas) }
 }
 
 public extension AgentPrompt {
@@ -36,7 +37,7 @@ public extension AgentPrompt {
     static func instructionsWithCatalog(canvas: CGSize, profile: ProviderProfile?, question: String?,
                                         exemplars store: [Exemplar]? = nil, excluding: Set<String> = [],
                                         cap: Int = AgentPrompt.promptByteCap) -> String {
-        let base = instructionsWithCatalog(canvas: canvas)
+        let base = question.map { relevantCatalog(canvas: canvas, question: $0) } ?? instructionsWithCatalog(canvas: canvas)
         guard let profile else { return base }
         let library = store ?? (profile.exemplarCount > 0 ? ExemplarStore.load(directory: ProviderProfile.evalDirectory()) : [])
         let picked = question.map { ExemplarStore.select(question: $0, from: library, limit: profile.exemplarCount, excluding: excluding) } ?? []
@@ -62,18 +63,8 @@ public extension AgentPrompt {
     }
 }
 
-public struct AssemblyPromptEntry: Equatable {
-    public var name: String
-    public var summary: String
-    public var parameters: [String]
-    public var partNames: [String]
-    public init(name: String, summary: String, parameters: [String] = [], partNames: [String] = []) {
-        self.name = name; self.summary = summary; self.parameters = parameters; self.partNames = partNames
-    }
-}
-
 public enum AgentPrompt {
-    public static func instructions(canvas: CGSize, assemblies: [AssemblyPromptEntry] = []) -> String {
+    public static func instructions(canvas: CGSize) -> String {
         let base = """
         You are a cheerful voice buddy that talks, points and draws on the person's screen. Pick the MEDIUM first, then write.
         MEDIUM POLICY. Draw only when a picture teaches more than words. The first rule that fits wins:
@@ -83,10 +74,13 @@ public enum AgentPrompt {
           at the real spot and draw nothing else (no text, no extra arrows). "How do I bold this?" -> [POINT] + ring + tag on the Bold button.
         3 3D RENDER: anything physical with parts: devices, boards and circuits, machines, tools, vehicles, organs, organisms, cells,
           buildings, instruments. One stage3d, no card. "What is a jellyfish?" -> a 3D jellyfish. "How do I wire a sensor to a
-          Pi?" -> 3D boards, chips and wires, never flat boxes. "Show me a violin" -> a 3D violin.
+          Pi?" -> 3D boards, chips and wires, never flat boxes. "Show me a violin" -> a 3D violin. This holds when they say "draw" or
+          "sketch": "draw an Arduino Uno", "draw a microscope", "draw a house" -> 3D models. Only a portrait of a person is drawn flat.
         4 PAPER SKETCH (2D pen marks, never 3D): abstract things with no physical shape: software, networks and servers, logins, ledgers, ML
           models, maths, money, timelines, comparisons, flows. At most 6 rounded rects with their words INSIDE them,
           arrows between, left to right. "How does a neural net learn?" -> a box flow. "SQL vs NoSQL?" -> two columns.
+          Words never sit on a line: a word inside a box keeps 10 points clear of every edge; a word beside a shape keeps 10 points
+          clear of it; a word never crosses a stroke.
         5 INFO CARD: specs, lists, pinouts, pros and cons, a wiring key or a quiz: {"do":"card","style":"info","rect":[x,y,w,h],
           "text":"title"} plus 3–5 short "text" lines inside its rect. Alone for spec or list questions ("specs of the Pixel 9?"),
           or as the LAST picture after a 3D model or sketch (a wiring key after a circuit, "one cell or many?" after a cell).
@@ -95,7 +89,7 @@ public enum AgentPrompt {
           then 3–5 "step" values from big structure to small working parts, moving and flowing things last. Exactly one beat per step,
           each introducing its step's parts and labelling at most 2 of them; the working parts move (spin, bob, swing) and the flow of
           material or force shows (a flow loop or an emitter); a last beat sums up the whole cycle.
-        BACKING: never put a card, frame or page behind a 3D model or a sketch (the app adds a light card itself on light screens).
+        BACKING: never put a card, frame or page behind a 3D model or a sketch: it floats on the screen (the app adds a white card itself only when a grey, white or black model would blend into the screen behind it).
           On a dark screen use bright metals and colours (steel, alu, chrome, copper, paint:blue).
         POINT details: put [POINT:x,y:label:screenN] in that beat's "say" (the cursor flies there first) and in the same beat ONE mark
         that highlights it: {"do":"ring","at":[x,y],"r":34} around a button or object,
@@ -191,25 +185,26 @@ public enum AgentPrompt {
         {"say":"The rod turns the piston's push into rotation.","marks":[{"do":"label3d","stageID":"s1","partID":"rod","text":"Connecting rod"},{"do":"label3d","stageID":"s1","partID":"crankshaft","text":"Crankshaft"}]}
         {"say":"Want to see more of the engine?","marks":[{"do":"suggest","text":"Show the valves"},{"do":"suggest","text":"Why a flywheel?"},{"do":"suggest","text":"Compare with a jet"}]}
         """
-        return assemblies.isEmpty ? base : base + "\n\n" + assemblySection(assemblies)
-    }
-
-    /// The ASSEMBLIES section: authored real-world models the model should use instead of building parts.
-    public static func assemblySection(_ entries: [AssemblyPromptEntry]) -> String {
-        var lines = [
-            "ASSEMBLIES (authored real-world models). When the object matches one below, USE IT instead of building parts:",
-            "{\"do\":\"stage3d\",\"stageID\":\"s1\",\"assembly\":\"<name>\",\"params\":{...}} (add \"camera\":{\"orbit\":0} for a cutaway; optional extra \"parts\" add to it),",
-            "then label its parts with label3d, using the part names listed. If nothing matches, build from the generators above."]
-        for e in entries {
-            var line = "- \(e.name): \(e.summary)"
-            if !e.parameters.isEmpty { line += " Params: \(e.parameters.joined(separator: ", "))." }
-            if !e.partNames.isEmpty { line += " Parts: \(e.partNames.joined(separator: ", "))." }
-            lines.append(line)
-        }
-        return lines.joined(separator: "\n")
+        return base
     }
 
     /// Two-step answer, step 1: only the talk beats, so speech starts at once while the reference research finishes.
+    /// The compact part language (docs/compact-scene.md): one short line per part with a relation instead of coordinates. A
+    /// solver places every part, so parts always touch and stack, and the scene costs a fraction of the JSON tokens.
+    public static let compactParts = """
+
+        COMPACT PARTS (use these instead of part objects): in a stage3d mark write "parts" as an array of STRINGS, one part each:
+        "<kind> <name> key=value ... <relation>=<target>[:side] @<step>"
+        Sizes: r h w d top inner n storeys len taper thick (one scale for the whole model). Strings: mat=stone color=#aabbcc shape=bean.
+        Lists: profile=0,0;2,0;2,1 (lathe) points=... (extrude) balls=x,y,z,r;... sticks=x1,y1,z1,x2,y2,z2,r1,r2;... (blob).
+        Relations (one per part, the first part has none): on=T (rests on top of T), under=T, inside=T, around=T (a ring around T),
+        attach=T:left|right|front|back|top|bottom (touches that face), offset=x,z (fraction of T, -1..1). Never write positions.
+        High-level kinds: arcade (r h n storeys: rings of arched bays, stacked), tower (r h storeys taper), bowl (r inner h steps:
+        stepped seating or terraces), limb (len r taper: an arm, leg, tentacle or tail), body (r len shape=bean|egg|cone: an organic body).
+        Motion as before: spin=y:2 bob=0.3. Example (a stone well):
+        "parts":["cyl ground r=3 h=0.2 mat=stone","tube wall r=1.2 inner=1 h=1 mat=stone on=ground","box post w=0.15 h=1.6 d=0.15 on=wall offset=-0.9,0 @1","box post_2 w=0.15 h=1.6 d=0.15 on=wall offset=0.9,0 @1","cone roof r=1.6 h=0.8 mat=wood on=post @2","cyl bucket r=0.25 h=0.35 mat=wood inside=wall @3"]
+        """
+
     public static let stepOne = """
 
         TWO-STEP ANSWER, step 1 of 2: write ONLY 4 or 5 talk beats ("marks":[]) that answer and introduce what you are about to build (the drawing is being planned while they play, so give real background: what it is, why it matters, what to watch for). \
@@ -217,9 +212,49 @@ public enum AgentPrompt {
         """
 
     /// Step 2: the 3D scene, with the searched reference when there is one.
-    public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
-        var text = "\n\nTWO-STEP ANSWER, step 2 of 2. You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n")
-        text += "\nNow write ONLY the card + stage3d beat, then ONE BEAT PER BUILD STEP (5 to 8 steps; each beat adds 1 to 3 parts and labels the one it names), then the closing beat with the suggest marks. No more talk beats before the stage; do not repeat what you said."
+    /// How to model so the render reads as the real object: written against what went wrong in the live captures (floating and
+    /// loose parts, rails missing their posts, specks, decorative rings, stacked boxes standing in for curved bodies).
+    public static let modelling = """
+
+        MODELLING RULES (the renderer draws exactly what you write; it does not fix the shape):
+        1. Real size first: decide the object's real overall width, height and depth, then size every part as its real share of those, keeping the real proportions (a chair seat is at about half its height; a wine glass bowl is about a third of its height).
+        2. Silhouette first: the first parts are the 2 to 4 big masses that make it recognisable from across a room; details come after. No part smaller than 4% of the overall size (it renders as a speck).
+        3. Everything connects: work out each "pos" from the part it belongs to so the two touch. Legs reach the floor AND the seat; a rail between two posts is exactly as long as the gap between them and meets both; a handle or spout meets its body at both ends. Nothing floats; nothing pokes through another part unless it really does.
+        4. Use the form that matches the real shape: lathe with 6 to 10 profile points of the real outline for anything round in section whose width changes (bottle, glass, teapot body, vase, pot, lamp base, knob; the renderer curves it smoothly through your points); sphere, capsule or a domed cyl for rounded ends; frustum or cone for tapers; torus only for a real ring (a handle loop, a tyre), never as trim; box only for genuinely boxy things, with "bevel" for softened edges.
+        5. Curved things are curved, sharp things stay sharp: padded, turned and organic parts are lathes, spheres, capsules or bevelled boxes, never stacks of plain boxes; blades, book edges and crisp boards keep "bevel":0.
+        6. Symmetry: paired parts have the same size and mirrored positions.
+        7. Colour: the real colour of each part, 2 to 4 colours in all, never near-black (the screen behind may be dark).
+        8. 6 to 18 parts. Fewer correct parts beat many wrong ones.
+        """
+
+    /// "What is X", "how does X work", "explain X", "help me understand X": teach how it works, not a tour of its parts.
+    public static func isExplain(_ question: String) -> Bool {
+        let q = question.lowercased()
+        return ["what is", "what's", "what are", "how does", "how do ", "how is", "explain", "understand", "tell me about", "what does"].contains { q.contains($0) }
+    }
+
+    /// Explain mode, modelled on the structure of the reference product's "what is a gyratory crusher" answer (five lines, three labels,
+    /// a cutaway that moves, a photo, an analogy). The examples use another subject on purpose, so a test question is not answered from them.
+    public static let explain = """
+
+        EXPLAIN IT, DON'T TOUR IT. The person wants to understand what it is and how it works. Exactly 5 beats, each one sentence of 8 to 14 words, then the closing beat with the suggest marks:
+        1. What it is and what it does, plainly ("A blender chops food with blades spinning at the bottom of a jar."). This beat holds the WHOLE stage3d at once: 8 to 16 parts that make it recognisable and do the job, each in its real shape (lathe profiles with 6 to 10 points for round bodies, extrude outlines for flat ones, nothing left as a plain cylinder when the real part is not one), and "cut":180,"cutAt":90 on the outer shells when the action happens inside, so the working parts show. The working part already moves (its loop).
+        2. Where the input goes in or what starts it ("Food drops down the jar onto the blades, just above the motor."), with label3d on the 2 parts that sentence names.
+        3. The motion that does the work and why it matters ("The blades spin so fast they pull everything into a whirlpool.").
+        4. An everyday analogy ("Think of a bath drain: the swirl drags everything to the centre.") while a small moving piece shows the process: a part with a "flow" loop along the path the material really takes.
+        5. What comes out or the result ("Pieces keep circling past the blades until the mix is smooth."), with one label3d on where it happens.
+        At most 3 labels in all, on parts at clearly different heights, short real names (2 words). Leave out frames, bolts, housings, pulleys, motors and other support parts unless they are the point. No build steps: the model is whole from the first beat.
+        """
+
+    public static func stepTwo(said: [String], reference: ReferenceStructure?, explain: Bool = false) -> String {
+        var text = "\n\nSCENE ANSWER." + (said.isEmpty ? "" : " You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n"))
+        if explain {
+            text += Self.explain + modelling
+            if let reference { text += "\n\n" + reference.promptBlock }
+            return text
+        }
+        text += "\nWrite the first beat with its sentence and a stage3d holding ONLY the base (step 0, 2 to 4 parts) so it shows at once. Then ONE BEAT PER BUILD STEP (5 to 8 steps): each beat has its own stage3d mark with the same stageID and only the 1 to 3 parts it adds, and the label3d for the part it names. Then the closing beat with the suggest marks. No talk-only beats."
+        text += modelling
         if let reference { text += "\n\n" + reference.promptBlock }
         return text
     }

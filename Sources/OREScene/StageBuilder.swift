@@ -70,21 +70,11 @@ public enum StageBuilder {
     public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
         var own = openCutBoxes(Array((mark.parts ?? []).prefix(40)))
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
-        // more likely to be integers, so a small, fractional set of angles is read as radians. Assembly parts are always degrees.
+        // more likely to be integers, so a small, fractional set of angles is read as radians.
         let angles = own.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
         let radians = !angles.isEmpty && angles.allSatisfy({ abs($0) <= 6.4 }) && angles.contains { abs($0 - $0.rounded()) >= 0.05 }
-        // A named assembly expands first; the mark's own parts then add to it, and a part with the same name replaces it.
-        var motions: [(part: StagePartMotion, own: Bool)] = []
-        if let name = mark.assembly, let built = AssemblyCatalog.parts(name: name, params: mark.assemblyParams ?? [:]) {
-            motions = built.map { ($0, false) }
-            for (i, p) in own.enumerated().reversed() {
-                guard let n = p.name?.lowercased(), let at = motions.firstIndex(where: { !$0.own && $0.part.name?.lowercased() == n }) else { continue }
-                motions[at] = (p, true)
-                own.remove(at: i)
-            }
-        }
-        motions += own.map { ($0, true) }
-        // Nothing animated by the model or the assembly: give working parts their natural motion (MotionInference).
+        var motions: [(part: StagePartMotion, own: Bool)] = own.map { ($0, true) }
+        // Nothing animated by the model: give working parts their natural motion (MotionInference).
         for (index, loops) in MotionInference.loops(for: motions.map(\.part)) { motions[index].part.loop = loops }
         var parts: [StagePart] = []
         var keys: [String] = []
@@ -276,6 +266,24 @@ public enum StageBuilder {
         return CGRect(x: x, y: y, width: width, height: height).integral
     }
 
+    /// A frameless model goes where the screen is calmest: the sheet slides across the screen (and a little up or down) to the
+    /// spot with the fewest busy tiles under it (text, controls, photo detail). Ties keep the usual place, so a calm screen changes
+    /// nothing.
+    public static func calmest(_ sheet: CGRect, tiles: BackdropTiles, canvas: CGSize) -> CGRect {
+        var best = sheet, bestShare = tiles.busyShare(in: sheet, canvas: canvas)
+        for fx in stride(from: 0.2, through: 0.8, by: 0.05) {
+            for dy in [0.0, -0.08, 0.08] {
+                var x = canvas.width * fx - sheet.width / 2, y = sheet.minY + canvas.height * dy
+                x = min(max(x, margin), canvas.width - sheet.width - margin)
+                y = min(max(y, margin), canvas.height - sheet.height - margin)
+                let candidate = CGRect(x: x, y: y, width: sheet.width, height: sheet.height).integral
+                let share = tiles.busyShare(in: candidate, canvas: canvas)
+                if share < bestShare - 0.03 { best = candidate; bestShare = share }
+            }
+        }
+        return best
+    }
+
     /// The scene for a reply: if one beat carries a `stage3d` mark, the stage, its sheet and its start time (the start of that
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
@@ -286,15 +294,10 @@ public enum StageBuilder {
         var start = 0.0
         for (index, beat) in beats.enumerated() {
             if var mark = beat.marks.first(where: { $0.kind == "stage3d" }) {
-                var labelSteps: [String: Int] = [:]
-                for later in beats.indices where later > index {
-                    for m in beats[later].marks where m.kind == "label3d" { if let n = m.partName?.lowercased(), labelSteps[n] == nil { labelSteps[n] = later - index - 1 } }
-                }
                 mark.parts = RingRepair.apply(mark.parts ?? [])
                 let storeys = RingStackRepair.apply(mark.parts ?? [])
                 if !storeys.stacked.isEmpty { FileHandle.standardError.write(Data("ore: stacked ring storeys: \(storeys.stacked.joined(separator: ", "))\n".utf8)) }
                 mark.parts = storeys.parts
-                mark.parts = BuildOrderRepair.apply(mark.parts ?? [], beatsAfterStage: beats.count - index - 1, labelSteps: labelSteps)   // big to small, moving last
                 beats = LabelStepRepair.apply(beats, stageBeat: index, parts: mark.parts ?? [])   // labels wait for their part's step
                 let (rawParts, keys, identities) = resolvedFull(from: mark)
                 let parts = CasingRepair.apply(rawParts)   // closed casings become glass so inner parts and their labels show
@@ -307,6 +310,8 @@ public enum StageBuilder {
                 // Frameless: the model sits in the middle of the screen, large, wherever the model said it wanted a card.
                 var sheet = sheetRect(parts: parts, requested: Self.frameless ? nil : mark.rect, canvas: canvas,
                                       heightFraction: Self.frameless ? 0.95 : 0.5, frameless: Self.frameless)
+                // (Not when a reference photo sits beside the model: the model has already moved over for it.)
+                if Self.frameless, Self.centerX == 0.5, let tiles = Self.backdropTiles { sheet = calmest(sheet, tiles: tiles, canvas: canvas) }
                 beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
                 var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin

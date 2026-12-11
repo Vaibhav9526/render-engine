@@ -38,10 +38,6 @@ public struct Mark: Codable, Equatable {
     /// Optional sound hint for this mark: a general cue name, or "none" to silence (on a stage3d mark: its whole stage).
     public var sfx: String?
     public var parts: [StagePartMotion]?
-    /// A ready-made real-world assembly picked by name ("turbofan", "piston_engine" ...), expanded into parts by `StageBuilder`.
-    public var assembly: String?
-    /// Tuning numbers for `assembly` (JSON key "params"), for example {"blades": 24}.
-    public var assemblyParams: [String: Double]?
     public var camera: StageCamera?
     public var motion: StageMotion?
     /// Particle emitters of a stage3d mark.
@@ -167,5 +163,18 @@ public enum NextSteps {
             if !trimmed.isEmpty, !result.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) { result.append(trimmed) }
         }
         return result
+    }
+}
+
+extension StagePartMotion {
+    /// A part written in code (the decoder-based init is for the model's JSON).
+    public init(kind: String, name: String?, pos: [Double]? = nil, rot: [Double]? = nil, mat: String? = nil, color: String? = nil, shape: StageShape? = nil) {
+        self.kind = kind
+        self.name = name
+        self.pos = pos
+        self.rot = rot
+        self.mat = mat
+        self.color = color
+        self.shape = shape
     }
 }

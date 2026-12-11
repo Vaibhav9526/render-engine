@@ -5,7 +5,7 @@ import simd
 
 /// Exercised by `ore selftest`. The render checks need Metal but no display or window.
 public func stageSelfTests() -> [(String, Bool)] {
-    var checks = geometrySelfTests()
+    var checks = geometrySelfTests() + solverSelfTests()
     // The extrude generator: an arch outline (concave) becomes a closed solid with caps and walls at +-depth/2.
     let arch: [[Float]] = [[-0.45, -0.7], [-0.45, 0.7], [0.45, 0.7], [0.45, -0.7], [0.3, -0.7], [0.3, 0.2], [0.15, 0.5], [0, 0.55], [-0.15, 0.5], [-0.3, 0.2], [-0.3, -0.7]]
     let extruded = StageGenerators.extrude(outline: arch, depth: 0.5)
@@ -144,6 +144,12 @@ public func stageSelfTests() -> [(String, Bool)] {
         let fullCoverage = coverage(full)
         checks.append(("headless Metal renders a transparent stage that grows and spins",
                        coverage(before) == 0 && earlyCoverage > 0 && fullCoverage > earlyCoverage && full != spun))
+        let bottle: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1.2, 0.5), SIMD2(0.8, 1), SIMD2(0.3, 1.5), SIMD2(0.3, 2)]
+        let smooth = StageGenerators.smoothProfile(bottle, closed: false)
+        let kept = bottle.allSatisfy { p in smooth.contains { simd_distance($0, p) < 1e-5 } }
+        checks.append(("lathe profile: curved runs become a smooth curve through the model's points, the base corner and the axis stay put",
+                       smooth.count > 30 && kept && smooth.first == bottle.first && smooth.last == bottle.last
+                       && smooth.prefix(9).allSatisfy { abs($0.y) < 1e-5 }))
         checks.append(("headless PNG preserves light and dark backgrounds", matchesCorner(light, 0xfaf7ee)
                        && matchesCorner(dark, 0x171c25) && light != dark))
         var glassScene = scene
@@ -154,8 +160,8 @@ public func stageSelfTests() -> [(String, Bool)] {
         }
         let glassStage = try StageRenderer(scene: glassScene)
         let glassPNG = try glassStage.png(at: 1.3, background: "transparent")
-        checks.append(("ground draws a neutral shadow for solid parts and none for glass",
-                       shadowPixels(full) > 10 && shadowPixels(glassPNG) == 0))
+        checks.append(("no ground shadow under solid or glass parts (shadows are off)",
+                       shadowPixels(full) == 0 && shadowPixels(glassPNG) == 0))
         let sphere = try StageRenderer(scene: StageScene(width: 101, height: 99, parts: [
             StagePart(kind: "sphere", mat: "ceramic")
         ]))

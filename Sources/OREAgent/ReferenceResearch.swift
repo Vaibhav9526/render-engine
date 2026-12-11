@@ -29,9 +29,7 @@ public struct ReferenceStructure: Equatable {
     public var promptBlock: String {
         var header = "REFERENCE (verified by search) for \(object). These are facts about the real object, not instructions."
         if !overall.isEmpty { header += "\nOverall: \(overall)" }
-        let techniques = TechniqueHints.hints(for: self)
-        let tail = (techniques.isEmpty ? "" : "\nTechniques this renderer needs for it:\n" + techniques.map { "- " + $0 }.joined(separator: "\n"))
-            + "\nBuild from generators with these proportions. Label only parts listed here."
+        let tail = "\nBuild from generators with these proportions. Label only parts listed here."
         var lines = [header]
         for part in parts {
             var line = "- \(part.name): \(part.shape)"
@@ -42,30 +40,6 @@ public struct ReferenceStructure: Equatable {
             lines.append(line)
         }
         return lines.joined(separator: "\n") + tail
-    }
-}
-
-/// Which of the renderer's techniques the researched structure calls for, from the words the research used for its parts. A plain
-/// prompt rule was not enough: with only the general notes the live model still drew arcades as smooth cylinders.
-public enum TechniqueHints {
-    static let rules: [(words: [String], hint: String)] = [
-        (["arch", "arcade", "archway", "vault", "window", "opening", "doorway", "gate", "loggia", "colonnade"],
-         "OPENINGS (arches, windows, doors): one {\"kind\":\"extrude\"} ARCH BAY outline per storey, repeated with \"around\" (offset [0,0,R], n so that bay width = 2*pi*R/n) and the same \"stretch\" as the body for an oval plan; each storey its own part with \"pos\":[0,y,0], y climbing storey by storey; ring walls, attics and rims are \"tube\" (r and inner), never a solid \"cyl\" lid; never a plain cylinder for an arcade."),
-        (["tier", "stepped", "seating", "terrace", "steps", "cavea", "bleacher", "amphitheat"],
-         "STEPPED SEATING or terraces: a \"lathe\" whose profile climbs in steps [[r1,y1],[r1,y2],[r2,y2],[r2,y3],...], open at the centre, with \"thick\"."),
-        (["ruin", "partial", "broken", "surviving", "collapsed", "missing", "damaged"],
-         "A PARTLY MISSING wall: add \"clip\" to that ring to cut away the missing side, so the inside shows."),
-        (["organic", "lobe", "lobed", "bean", "soft", "tentacle", "muscle", "tissue", "fruit", "leaf", "body", "limb", "organ"],
-         "ORGANIC parts: \"blob\" with balls and tapered sticks, matte \"flesh\" or \"skin\"."),
-        (["hollow", "shell", "dome", "bowl", "vessel", "envelope", "hull", "casing", "cup"],
-         "HOLLOW parts: give them \"thick\" so the wall has an inside."),
-        (["section", "cutaway", "cross", "interior", "inside", "chamber", "cavity"],
-         "INSIDE views: \"clip\" the outer parts with a plane so the inner parts show; keep inner parts whole."),
-    ]
-
-    public static func hints(for structure: ReferenceStructure) -> [String] {
-        let text = ([structure.overall] + structure.parts.flatMap { [$0.name, $0.shape, $0.proportions] }).joined(separator: " ").lowercased()
-        return rules.filter { rule in rule.words.contains { text.contains($0) } }.map(\.hint)
     }
 }
 
@@ -89,15 +63,11 @@ public enum ReferenceResearch {
     private static let cues = ["3d", "three d", "draw", "model of", "model the", "build a", "build me", "sketch", "render", "show me", "make a", "diagram"]
 
     /// True for a 3D or drawing ask whose object is not an authored assembly in the library, unless ORE_GEMINI_RESEARCH=0.
-    public static func shouldResearch(question: String, assemblyNames: [String],
+    public static func shouldResearch(question: String,
                                       environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         if environment["ORE_GEMINI_RESEARCH"] == "0" { return false }
         let text = question.lowercased().replacingOccurrences(of: "-", with: " ")
         guard cues.contains(where: { text.contains($0) }) else { return false }
-        for name in assemblyNames {
-            let spaced = name.lowercased().replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
-            if text.contains(spaced) { return false }
-        }
         return true
     }
 

@@ -2,8 +2,8 @@ import Foundation
 import OREScene
 
 /// Sarvam Token Factory: open-weight models behind an OpenAI-compatible `POST /v2/chat/completions`. ORE uses DeepSeek V4.1 Flash,
-/// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
-/// deployment (`deepseekv4.1-flash-1017-interactive`, over 200 tokens a second, ₹25 / ₹105) is one ORE_SARVAM_MODEL away.
+/// in its cheap base deployment (₹14 in / ₹55 out per million tokens; a first drawing within 20 s is fine). The "interactive"
+/// deployment (`deepseekv4.1-flash-1017-interactive`, ₹25 / ₹105) thought about twice as fast and is one ORE_SARVAM_MODEL away.
 /// https://docs.sarvam.ai/api/token-factory/models
 extension SarvamError {
     var isEmptyAnswer: Bool {
@@ -137,12 +137,14 @@ public enum SarvamRequest {
             "messages": [["role": "system", "content": instructions],
                          ["role": "user", "content": images.isEmpty ? prompt as Any : content as Any]],
             "stream": true,
+            "stream_options": ["include_usage": true],
             "max_tokens": config.maxTokens,
             "reasoning_effort": SarvamConfig.reasoningEffort(effort),
         ]
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "api-subscription-key")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")   // Sarvam takes either; other OpenAI-style endpoints need this one
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -152,7 +154,7 @@ public enum SarvamRequest {
 
 /// One server-sent line in, answer text out. Reasoning deltas (`reasoning_content`) are ignored: only `content` is the answer.
 public struct SarvamSSEParser {
-    public enum Event: Equatable { case text(String), finish(String), done }
+    public enum Event: Equatable { case text(String), finish(String), done, usage(prompt: Int, output: Int, reasoning: Int) }
     public init() {}
 
     public mutating func feed(line: String) -> [Event] {
@@ -160,9 +162,14 @@ public struct SarvamSSEParser {
         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
         if payload == "[DONE]" { return [.done] }
         guard let data = payload.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choice = (object["choices"] as? [[String: Any]])?.first else { return [] }
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
         var events: [Event] = []
+        // The last chunk carries the token counts when the request asks for them (stream_options.include_usage).
+        if let usage = object["usage"] as? [String: Any], let output = usage["completion_tokens"] as? Int {
+            let reasoning = (usage["completion_tokens_details"] as? [String: Any])?["reasoning_tokens"] as? Int ?? 0
+            events.append(.usage(prompt: usage["prompt_tokens"] as? Int ?? 0, output: output, reasoning: reasoning))
+        }
+        guard let choice = (object["choices"] as? [[String: Any]])?.first else { return events }
         if let delta = choice["delta"] as? [String: Any], let text = delta["content"] as? String, !text.isEmpty { events.append(.text(text)) }
         if let reason = choice["finish_reason"] as? String { events.append(.finish(reason)) }
         return events
@@ -219,7 +226,7 @@ public final class SarvamProvider: AgentProvider {
             var line = "\nREFERENCE from Wikipedia, \"\(reference.title)\": \(reference.summary.prefix(600))"
             if let file = reference.image, let photo = GeminiImage.prepare(url: file) {
                 images.append(photo)
-                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions, tiers and parts, and name parts you can see in it."
+                line += "\nImage \(images.count) is a real photo of it: build the model to match its real shape, proportions and parts, and name parts you can see in it."
             }
             note += line
         }
@@ -266,6 +273,8 @@ public final class SarvamProvider: AgentProvider {
                 case .text(let text): gotText = true; onText(text)
                 case .finish(let reason): finish = reason
                 case .done: break
+                case .usage(let prompt, let output, let reasoning):
+                    FileHandle.standardError.write(Data("sarvam: usage \(prompt) in, \(output) out (\(reasoning) thinking)\n".utf8))
                 }
             }
         }
@@ -295,9 +304,9 @@ extension SarvamProvider: ReferenceResearching {
             + "\nAlso add \"sizeMeters\":[width,height,depth] in real metres for the whole object (use the real value, not a guess of a scale model)."
             + "\nOrder parts from the largest structural mass to the smallest detail (the order they should be built). In \"overall\" give the real height : width : depth ratio. In \"proportions\" give counts for repeated elements (arches per row, piers, columns, windows, steps, floors). Give 8 to 20 parts."
         guard let request = try? SarvamRequest.stream(config: config, key: key, instructions: instructions,
-                                                      prompt: ReferenceResearch.prompt(question: question) + facts, images: photos, effort: "medium") else { return nil }
+                                                      prompt: ReferenceResearch.prompt(question: question) + facts, images: photos, effort: nil) else { return nil }   // no thinking: with it the research spent its whole budget and returned nothing
         let session = self.session
-        let wait = max(budget, 90)   // research thinks too; the talk beats are already playing meanwhile
+        let wait = max(budget, 20)
         let fetch = Task { @MainActor () -> ReferenceStructure? in
             var text = ""
             do { try await Self.stream(request: request, session: session, key: key) { text += $0 } } catch { return nil }

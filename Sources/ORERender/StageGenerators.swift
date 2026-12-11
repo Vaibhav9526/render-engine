@@ -167,7 +167,7 @@ enum StageGenerators {
                 FileHandle.standardError.write(Data("geometry: \(kind): \(warning)\n".utf8))
             }
         }
-        let seg = min(max(s.seg ?? (kind == "lathe" ? 64 : 48), 3), 128)
+        let seg = min(max(s.seg ?? 96, 3), 160)   // 96 around: round parts read as round at full-screen size, no facets on the silhouette
         var mesh: MeshData
         let cut = s.cut.flatMap { $0 > 0 ? min($0, 340) : nil }
         let revolveStart: Float = cut.map { ((s.cutAt ?? 0) + $0 / 2) * .pi / 180 } ?? ((s.cutAt ?? 0) * .pi / 180)
@@ -189,6 +189,10 @@ enum StageGenerators {
             let hollow = kind == "tube"
             mesh = cylinder(r: r, top: max(top, 0), h: max(s.h ?? 1, 1e-4), inner: hollow ? min(s.inner ?? r * 0.8, r * 0.98) : nil,
                             bevel: s.bevel ?? 0, seg: seg, start: revolveStart, sweep: sweep, open: s.open == true)
+            if !hollow && s.open != true {
+                // The pole's coincident vertices can pass the area test through rounding.
+                MeshValidation.removeCoincidentTriangles(&mesh)
+            }
         case "blob":
             let built = GeometryBlob.build(s)
             mesh = built.0
@@ -557,6 +561,7 @@ enum StageGenerators {
         guard pts.count >= 2 else { return cylinder(r: 0.5, top: 0.5, h: 1, inner: nil, bevel: 0.03, seg: seg, start: start, sweep: sweep, open: false) }
         var closed = simd_distance(pts[0], pts[pts.count - 1]) < 1e-6 && pts.count > 2
         if closed { pts.removeLast() }
+        pts = smoothProfile(pts, closed: closed)
         if let t = s.thick, t > 1e-5, !closed {
             // Offset every point along its averaged normal toward the axis, then close the loop.
             var inward = SIMD2<Float>(0, 0)
@@ -592,6 +597,40 @@ enum StageGenerators {
             closed = true
         }
         return revolve(Array(pts), closed: closed, seg: seg, start: start, sweep: sweep, capped: cut)
+    }
+
+    /// A model writes a curved profile as a handful of points; joined straight, a bottle or teapot shows kinks. Runs between sharp
+    /// corners (a turn of more than 50 degrees, such as a rim or the edge of a base) become a Catmull-Rom curve through the same
+    /// points; the corners themselves stay sharp. Points on the axis stay on it.
+    static func smoothProfile(_ pts: [SIMD2<Float>], closed: Bool, steps: Int = 8) -> [SIMD2<Float>] {
+        let n = pts.count
+        guard n >= 3 else { return pts }
+        func at(_ i: Int) -> SIMD2<Float> { closed ? pts[(i % n + n) % n] : pts[min(max(i, 0), n - 1)] }
+        func sharp(_ i: Int) -> Bool {
+            guard closed || (i > 0 && i < n - 1) else { return true }
+            let a = simd_normalize(at(i) - at(i - 1)), b = simd_normalize(at(i + 1) - at(i))
+            return !(a.x.isFinite && b.x.isFinite) || simd_dot(a, b) < cos(50 * Float.pi / 180)
+        }
+        var out: [SIMD2<Float>] = []
+        for i in 0..<(closed ? n : n - 1) {
+            let p1 = at(i), p2 = at(i + 1)
+            // At a sharp corner the curve does not look past it: the neighbour is mirrored, so the side stays straight into the corner.
+            let p0 = sharp(i) ? 2 * p1 - p2 : at(i - 1)
+            let p3 = sharp(i + 1) ? 2 * p2 - p1 : at(i + 2)
+            out.append(p1)
+            for k in 1..<steps {
+                let t = Float(k) / Float(steps), t2 = t * t, t3 = t2 * t
+                let c1: SIMD2<Float> = p2 - p0
+                let c2: SIMD2<Float> = 2 * p0 - 5 * p1 + 4 * p2 - p3
+                let c3: SIMD2<Float> = 3 * p1 - p0 - 3 * p2 + p3
+                var q: SIMD2<Float> = 0.5 * (2 * p1 + c1 * t + c2 * t2 + c3 * t3)
+                q.x = max(q.x, 0)
+                if p1.x == 0 && p2.x == 0 { q.x = 0 }
+                out.append(q)
+            }
+        }
+        if !closed { out.append(pts[n - 1]) }
+        return out
     }
 
     /// Core of every revolved part: revolves `pts` (radius, y) about y over `sweep` radians starting at angle `start`. Hard corners

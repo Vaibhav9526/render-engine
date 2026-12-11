@@ -125,7 +125,7 @@ enum PolicyEval {
             for mark in beat["marks"] as? [[String: Any]] ?? [] {
                 let kind = (mark["do"] as? String ?? mark["kind"] as? String ?? "").lowercased()
                 switch kind {
-                case "stage3d" where (mark["parts"] as? [Any] ?? []).isEmpty && mark["assembly"] == nil:
+                case "stage3d" where (mark["parts"] as? [Any] ?? []).isEmpty:
                     r.emptyStages += 1   // draws nothing; the repair pass drops it
                 case "stage3d":
                     found.insert("render3d")
@@ -141,7 +141,6 @@ enum PolicyEval {
                         if part["cut"] != nil { r.hasCut = true }
                         if part["loop"] != nil || part["pose"] != nil || part["spin"] != nil { r.moving = true }
                     }
-                    if mark["assembly"] != nil { partNames.append("*assembly*") }
                 case "label3d":
                     r.labels += 1
                     let key = (mark["partID"] as? String ?? mark["part"] as? String ?? "").lowercased()

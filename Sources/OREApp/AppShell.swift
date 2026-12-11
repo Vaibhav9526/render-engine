@@ -407,6 +407,9 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         reply.onLineStarted = { [weak self] index, at in clock.mark(.firstAudio); self?.filler.stop(); ink.lineStarted(index, at: at) }
         ink.onFirstInk = { clock.mark(.firstInk) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
+        // Picture first, then voice: each sentence waits for its drawing to land.
+        reply.holdForDrawing()
+        ink.onBeatVisible = { [weak reply] in reply?.drawingVisible(beat: $0) }
         let canvas = ink.canvas
         if let textBoxes {
             Task { @MainActor in ink.setScreenText(await textBoxes.value) }
@@ -592,7 +595,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         stream.cancel()
     }
 
-    private func cancelTurn() {
+    private func cancelTurn(_ caller: Int = #line) {
+        if answer != nil || playback != nil { FileHandle.standardError.write(Data("turn: cancelled (AppShell.swift:\(caller))\n".utf8)) }
         if geminiLiveReply != nil {
             geminiLiveReply = nil
             liveMic.stop()

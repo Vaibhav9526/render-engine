@@ -36,6 +36,7 @@ public final class InkLiveCompositor {
     }
 
     public func labelDebug(at time: Double) -> [LabelDebug] { ink.labelDebug(at: time) }
+    public func partPoints(at time: Double) -> [Int: CGPoint] { ink.partPoints(at: time) }
     public func setStageClock(_ map: ((Double) -> Double)?) { ink.stageClockOverride = map }
     public func setStageView(_ view: StageUserView) { ink.setStageView(view) }
     public func stageInteractionRect(at time: Double) -> CGRect? { ink.stageInteractionRect(at: time) }
@@ -121,10 +122,13 @@ public final class InkOverlayWindow {
         }
         guard pendingDismissal == nil, let compositor, let drawable = layer.nextDrawable() else { return }
         do {
+            let began = CACurrentMediaTime()
             let time = clock()
             updateInteraction(compositor, time: time)
             compositor.setStageClock(stageClock)
             try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
+            let spent = CACurrentMediaTime() - began
+            if spent > 0.02 { FileHandle.standardError.write(Data(String(format: "ink: slow frame %.0f ms at %.1f\n", spent * 1000, time).utf8)) }
             presentedTime = time
             frameCount += 1
         } catch { lastError = "\(error)" }
@@ -166,6 +170,7 @@ public final class InkOverlayWindow {
 
     /// Where the scene's labels are at `time` (text box, leader), for the guide cursor to follow while one is written.
     public func labelDebug(at time: Double) -> [LabelDebug] { compositor?.labelDebug(at: time) ?? [] }
+    public func partPoints(at time: Double) -> [Int: CGPoint] { compositor?.partPoints(at: time) ?? [:] }
 
     public func setScene(_ scene: InkScene) throws {
         let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
