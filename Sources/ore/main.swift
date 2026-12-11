@@ -10,7 +10,7 @@ import OREApp
 import OREScene
 import OREVoice
 import ORESpatial
-import ORECursor
+@_spi(Testing) import ORECursor
 import ORERender
 
 var failures = 0
@@ -679,6 +679,7 @@ case "selftest":
     dictationSessionTests()
     hotKeyTests()
     stageBuilderTests(); generatorTests(); promptTeachingTests()
+    for (name, ok) in MainActor.assumeIsolated({ GuideCursorSelfTests.run() }) { check(name, ok) }
     orbitLiveTests()
     orbitMotionPolishTests()
     sketchSoundTests()
