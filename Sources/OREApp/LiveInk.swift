@@ -153,7 +153,9 @@ final class LiveInk {
                 target.stageClock = { [weak self] raw in self?.wallStageElapsed(raw) ?? raw }
                 target.backdropLuminance = StageBuilder.backdropLuminance.map { Float($0) }
                 target.backdropImage = StageBuilder.backdropTiles?.image
+                let built = CACurrentMediaTime()
                 try target.setScene(scene)
+                FileHandle.standardError.write(Data(String(format: "ink: scene rebuilt in %.0f ms (%d beats)\n", (CACurrentMediaTime() - built) * 1000, scene.beats.count).utf8))
                 lines = makeDrawingLines(scene)
                 sketch = SketchActivity(scene: scene)
                 onScene?(scene)

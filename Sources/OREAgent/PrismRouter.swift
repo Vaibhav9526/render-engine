@@ -1,24 +1,55 @@
 import Foundation
 
 /// Sarvam Prism (`sarvam-prism`, `POST /v2/systemone`): a decision model that scores fixed choices in tens of milliseconds and
-/// generates no text (₹4 per million input tokens). ORE asks it one thing before drawing: is the subject simple enough to draw
-/// well without thinking and without the reference lookup? A simple subject then draws in a few seconds; a detailed one gets the
-/// lookup and thinking. https://docs.sarvam.ai/api-reference/decisions/systemone
+/// generates no text (₹4 per million input tokens). Before the answer it decides two things in one call: which medium answers the
+/// question best (talk, point at the screen, a 3D model, a 2D sketch or an info card), and whether a subject to model is simple
+/// (drawn well without thinking or the reference lookup) or detailed. Only sure answers (probability 0.75 or more) are used; an
+/// unsure one leaves the choice to the drawing model. https://docs.sarvam.ai/api-reference/decisions/systemone
 public enum PrismRouter {
     public enum Detail: String { case simple, detailed }
+    public enum Medium: String, CaseIterable { case talk, point, model3d, sketch, card }
 
-    public static let choices = [
+    public struct Decision: Equatable {
+        public var detail: Detail?
+        public var medium: Medium?
+        public init(detail: Detail? = nil, medium: Medium? = nil) { self.detail = detail; self.medium = medium }
+    }
+
+    public static let detailChoices = [
         "simple": "A few basic shapes in obvious proportions draw it well: a ball, cup, box, book, plain table, cone, ring, pencil.",
         "detailed": "Getting it right needs planning: many parts that must connect, curved or organic outlines, exact proportions, or a specific real design (a guitar, carved chair, animal, engine, building, machine)."
     ]
+
+    public static let mediumChoices = [
+        "talk": "Words alone: greetings, chit-chat, opinions, advice, yes or no, a date, a single fact, a word's meaning, an abstract feeling.",
+        "point": "It is about something on the person's own screen right now: where is a button, how do I do this here, what does this error mean.",
+        "model3d": "A physical thing with a shape or parts, or how one works: a machine, device, tool, vehicle, building, instrument, organ, animal, plant, cell.",
+        "sketch": "An abstract process, system or comparison drawn as boxes and arrows (software, networks, money, maths, timelines), or a drawing or portrait of a person or scene.",
+        "card": "A list of facts: specifications, pros and cons, steps to follow, a quiz."
+    ]
+
+    /// What the prompt says once Prism is sure of the medium.
+    public static func directive(_ medium: Medium) -> String {
+        switch medium {
+        case .talk: return "\n\nMEDIUM (decided): TALK. Answer in words only; every beat has \"marks\":[] (suggest marks in the last beat are fine)."
+        case .point: return "\n\nMEDIUM (decided): POINT at the real thing on the screenshot ([POINT] tag plus one ring, capsule or underline and a short tag)."
+        case .model3d: return "\n\nMEDIUM (decided): 3D MODEL. One stage3d with real parts."
+        case .sketch: return "\n\nMEDIUM (decided): 2D SKETCH with pen marks, no stage3d."
+        case .card: return "\n\nMEDIUM (decided): INFO CARD."
+        }
+    }
 
     public static func request(question: String, key: String, baseURL: String = SarvamConfig.defaultBaseURL) throws -> URLRequest {
         guard let url = URL(string: baseURL + "/systemone") else { throw SarvamError.badRequest("bad base URL") }
         let body: [String: Any] = [
             "model": "sarvam-prism",
             "state": question,
-            "questions": ["detail": ["type": "choice", "criteria": choices,
-                                     "instructions": "The person asked an assistant to draw or model this as a labelled 3D figure. How much planning does an accurate model of the subject need?"]]
+            "questions": [
+                "medium": ["type": "choice", "criteria": mediumChoices,
+                           "instructions": "A voice assistant that can talk, point at the screen and draw on it was asked this. Which medium answers it best?"],
+                "detail": ["type": "choice", "criteria": detailChoices,
+                           "instructions": "If this is drawn as a labelled 3D figure, how much planning does an accurate model of the subject need?"]
+            ]
         ]
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "POST"
@@ -28,25 +59,29 @@ public enum PrismRouter {
         return request
     }
 
-    /// The chosen level, only when Prism is sure (probability 0.75 or more): an unsure answer keeps the default (detailed).
-    public static func parse(_ data: Data) -> (detail: Detail, probability: Double)? {
+    /// Each answer only when Prism is sure (probability 0.75 or more).
+    public static func parse(_ data: Data) -> Decision {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let answer = (object["answers"] as? [String: Any])?["detail"] as? [String: Any],
-              let choice = answer["choice"] as? String, let detail = Detail(rawValue: choice),
-              let probability = (answer["probabilities"] as? [String: Any])?[choice] as? Double, probability >= 0.75 else { return nil }
-        return (detail, probability)
+              let answers = object["answers"] as? [String: Any] else { return Decision() }
+        func sure(_ id: String) -> String? {
+            guard let answer = answers[id] as? [String: Any], let choice = answer["choice"] as? String,
+                  let p = (answer["probabilities"] as? [String: Any])?[choice] as? Double, p >= 0.75 else { return nil }
+            return choice
+        }
+        return Decision(detail: sure("detail").flatMap(Detail.init), medium: sure("medium").flatMap(Medium.init))
     }
 
-    /// nil on any failure, after 3 seconds at most: the caller keeps its default.
-    public static func decide(question: String, key: String?, session: URLSession = .shared) async -> Detail? {
-        guard ProcessInfo.processInfo.environment["ORE_PRISM"] != "0", let key, let request = try? request(question: question, key: key) else { return nil }
+    /// An empty decision on any failure, after 3 seconds at most: the caller keeps its defaults.
+    public static func decide(question: String, key: String?, session: URLSession = .shared) async -> Decision {
+        guard ProcessInfo.processInfo.environment["ORE_PRISM"] != "0", let key, let request = try? request(question: question, key: key) else { return Decision() }
         let start = ProcessInfo.processInfo.systemUptime
         guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else {
             FileHandle.standardError.write(Data("prism: no decision (request failed); using the default\n".utf8))
-            return nil
+            return Decision()
         }
-        let result = parse(data)
-        FileHandle.standardError.write(Data(String(format: "prism: %@ in %.0f ms\n", result.map { "\($0.detail.rawValue) (\(String(format: "%.2f", $0.probability)))" } ?? "unsure", (ProcessInfo.processInfo.systemUptime - start) * 1000).utf8))
-        return result?.detail
+        let decision = parse(data)
+        FileHandle.standardError.write(Data(String(format: "prism: medium %@, detail %@ in %.0f ms\n", decision.medium?.rawValue ?? "unsure",
+                                                    decision.detail?.rawValue ?? "unsure", (ProcessInfo.processInfo.systemUptime - start) * 1000).utf8))
+        return decision
     }
 }

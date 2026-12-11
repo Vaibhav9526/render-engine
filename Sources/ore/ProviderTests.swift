@@ -81,14 +81,18 @@ func providerTests() {
           && AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("EXPLAIN IT")
           && !AgentPrompt.stepTwo(said: [], reference: nil, explain: true).contains("ONE BEAT PER BUILD STEP"))
     // Sarvam Prism routes a drawing: simple subjects skip thinking and the lookup.
-    let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}}}}"#.utf8)
-    let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}}}}"#.utf8)
+    let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}},"medium":{"type":"choice","choice":"model3d","probabilities":{"model3d":0.88,"talk":0.12}}}}"#.utf8)
+    let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}},"medium":{"type":"choice","choice":"talk","probabilities":{"talk":0.5,"model3d":0.5}}}}"#.utf8)
     let prismRequest = try? PrismRouter.request(question: "draw a cup", key: "k")
     let prismBody = prismRequest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-    check("Prism: a sure answer routes, an unsure or broken one keeps the default; the request names sarvam-prism on /v2/systemone",
-          PrismRouter.parse(prismSure)?.detail == .simple && PrismRouter.parse(prismUnsure) == nil && PrismRouter.parse(Data("x".utf8)) == nil
+    let prismQuestions = prismBody?["questions"] as? [String: Any]
+    check("Prism: sure answers route (medium and detail), unsure or broken ones keep the defaults; one call to sarvam-prism on /v2/systemone",
+          PrismRouter.parse(prismSure) == PrismRouter.Decision(detail: .simple, medium: .model3d)
+          && PrismRouter.parse(prismUnsure) == PrismRouter.Decision() && PrismRouter.parse(Data("x".utf8)) == PrismRouter.Decision()
           && prismRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/systemone" && prismBody?["model"] as? String == "sarvam-prism"
-          && prismRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k")
+          && prismQuestions?["medium"] != nil && prismQuestions?["detail"] != nil
+          && prismRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
+          && PrismRouter.directive(.talk).contains("TALK") && PrismRouter.directive(.model3d).contains("3D MODEL"))
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)

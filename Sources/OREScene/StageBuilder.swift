@@ -266,6 +266,24 @@ public enum StageBuilder {
         return CGRect(x: x, y: y, width: width, height: height).integral
     }
 
+    /// A frameless model goes where the screen is calmest: the sheet slides across the screen (and a little up or down) to the
+    /// spot with the fewest busy tiles under it (text, controls, photo detail). Ties keep the usual place, so a calm screen changes
+    /// nothing.
+    public static func calmest(_ sheet: CGRect, tiles: BackdropTiles, canvas: CGSize) -> CGRect {
+        var best = sheet, bestShare = tiles.busyShare(in: sheet, canvas: canvas)
+        for fx in stride(from: 0.2, through: 0.8, by: 0.05) {
+            for dy in [0.0, -0.08, 0.08] {
+                var x = canvas.width * fx - sheet.width / 2, y = sheet.minY + canvas.height * dy
+                x = min(max(x, margin), canvas.width - sheet.width - margin)
+                y = min(max(y, margin), canvas.height - sheet.height - margin)
+                let candidate = CGRect(x: x, y: y, width: sheet.width, height: sheet.height).integral
+                let share = tiles.busyShare(in: candidate, canvas: canvas)
+                if share < bestShare - 0.03 { best = candidate; bestShare = share }
+            }
+        }
+        return best
+    }
+
     /// The scene for a reply: if one beat carries a `stage3d` mark, the stage, its sheet and its start time (the start of that
     /// beat) are set. Further stage marks are ignored.
     public static func inkScene(width: Int, height: Int, beats: [Beat], lineDurations: [Double]) -> InkScene {
@@ -297,6 +315,8 @@ public enum StageBuilder {
                 // Frameless: the model sits in the middle of the screen, large, wherever the model said it wanted a card.
                 var sheet = sheetRect(parts: parts, requested: Self.frameless ? nil : mark.rect, canvas: canvas,
                                       heightFraction: Self.frameless ? 0.95 : 0.5, frameless: Self.frameless)
+                // (Not when a reference photo sits beside the model: the model has already moved over for it.)
+                if Self.frameless, Self.centerX == 0.5, let tiles = Self.backdropTiles { sheet = calmest(sheet, tiles: tiles, canvas: canvas) }
                 beats = SceneRepair.dropEmptyCards(beats, stageRect: mark.rect ?? sheet)
                 var hostID: String?
                 // If the model drew a card around the model, the card wraps the sheet (title bar above, a small margin

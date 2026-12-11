@@ -86,7 +86,7 @@ public enum AgentPrompt {
           then 3–5 "step" values from big structure to small working parts, moving and flowing things last. Exactly one beat per step,
           each introducing its step's parts and labelling at most 2 of them; the working parts move (spin, bob, swing) and the flow of
           material or force shows (a flow loop or an emitter); a last beat sums up the whole cycle.
-        BACKING: never put a card, frame or page behind a 3D model or a sketch (the app adds a light card itself on light screens).
+        BACKING: never put a card, frame or page behind a 3D model or a sketch: it floats on the screen (the app adds a white card itself only when a grey, white or black model would blend into the screen behind it).
           On a dark screen use bright metals and colours (steel, alu, chrome, copper, paint:blue).
         POINT details: put [POINT:x,y:label:screenN] in that beat's "say" (the cursor flies there first) and in the same beat ONE mark
         that highlights it: {"do":"ring","at":[x,y],"r":34} around a button or object,

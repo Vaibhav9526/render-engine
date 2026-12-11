@@ -101,7 +101,19 @@ enum InkShaders {
         cov = saturate(cov + fresh * 0.55 * smoothstep(0.02, 0.5, cov));
         float shown = 1.0 - smoothstep(u.progress, u.progress + u.soft, onset);
         float alpha = cov * shown * u.color.a;
-        return float4(u.color.rgb * alpha, alpha);
+        // A thin white border round the written letters, so a label reads on any screen: the letters' coverage a little way off,
+        // counted only for letters the pen has already written.
+        float2 texel = 1.0 / float2(map.get_width(), map.get_height());
+        float border = 0;
+        for (int i = 0; i < 8; i++) {
+            float a = float(i) * 0.785398;
+            float2 at = in.uv + float2(cos(a), sin(a)) * texel * 2.6;
+            float near = 1.0 - map.sample(linear, at).g;
+            float written = 1.0 - smoothstep(u.progress, u.progress + u.soft, map.sample(nearest, at).r);
+            border = max(border, saturate(near * 1.8) * written);
+        }
+        border *= 0.95 * u.color.a;
+        return float4(u.color.rgb * alpha + (1.0 - alpha) * border, alpha + border * (1.0 - alpha));
     }
 
     struct InkLeader { float2 start; float2 end; float4 color; };
@@ -114,7 +126,7 @@ enum InkShaders {
         float edge = min(length(p - d * t) - 0.5, length(p) - 2.4);
         float aa = max(length(fwidth(p)), 0.001);
         float alpha = saturate(0.5 - edge / aa) * runner.color.a;
-        float halo = saturate(0.5 - (edge - 0.9) / aa) * 0.58 * runner.color.a;
+        float halo = saturate(0.5 - (edge - 1.6) / aa) * 0.95 * runner.color.a;   // a white border on the leader and its dot
         return float4(alpha * runner.color.rgb + (1 - alpha) * halo, alpha + halo * (1 - alpha));
     }
 

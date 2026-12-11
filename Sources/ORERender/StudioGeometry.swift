@@ -158,6 +158,14 @@ final class StudioStage {
                                     pose: pose, parent: parent, animation: animation, loops: loops, units: 1, material: material, id: UInt32(index + 1)))
         }
         let meshPointCount = points.count
+        // The room left for motion assumed every moving part sweeps its whole reach (a spinning crankshaft, a flow path), which pushed
+        // the camera back until a live model filled about a third of its space. Fitted models cap that room at a tenth of the model's
+        // size: the model gets its real size, and a big swing may brush the edge.
+        if modelFit, meshPointCount > 0 {
+            let mid = (low + high) / 2
+            let reach = points.map { simd_length($0.position - mid) }.max() ?? 0
+            points = points.map { ($0.position, min($0.margin, 0.1 * reach)) }
+        }
         for emitter in scene.emitters?.filter({ $0.problem == nil }).prefix(StageEmitter.maxPerStage) ?? [] {
             for (position, margin) in ParticleField.framing(of: emitter) { points.append((position, margin)) }
         }

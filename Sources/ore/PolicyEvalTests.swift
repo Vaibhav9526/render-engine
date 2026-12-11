@@ -62,13 +62,27 @@ func policyTests() {
     check("policy read: a line with stray closing brackets (which the live parser draws fine) is not counted as invalid",
           stray != gold("gold-point-crop") && PolicyEval.read(stray, screen: "dark").badLines == 0 && PolicyEval.read("not json\n" + stray, screen: "dark").badLines == 1)
 
-    check("policy backing: a 3D model gets no backing on a dark screen and the light card on a light one",
-          PolicyEval.read(gold("gold-pump-dissect"), screen: "dark").backing == nil && PolicyEval.read(gold("gold-pump-dissect"), screen: "light").backing == "light")
     let black = [StagePart(kind: "sphere", mat: "black")], silver = [StagePart(kind: "box", mat: "steel")]
-    check("model tone: measured rule, a light card on light or busy screens whatever the model's colour, never a backing on a dark screen",
-          ModelTone.backing(parts: black, backdrop: 0.9) == "light" && ModelTone.backing(parts: silver, backdrop: 0.9) == "light"
-          && ModelTone.backing(parts: silver, backdrop: 0.45) == "light" && ModelTone.backing(parts: black, backdrop: 0.07) == nil
-          && ModelTone.backing(parts: silver, backdrop: 0.07) == nil && ModelTone.backing(parts: silver, backdrop: nil) == nil)
+    let red = [StagePart(kind: "sphere", mat: "paint:red")]
+    check("model tone: transparent unless a plain model would melt into the screen behind it, then a white card",
+          ModelTone.backing(parts: black, backdrop: 0.07) == "light" && ModelTone.backing(parts: silver, backdrop: 0.9) == "light"
+          && ModelTone.backing(parts: black, backdrop: 0.9) == nil && ModelTone.backing(parts: silver, backdrop: 0.07) == nil
+          && ModelTone.backing(parts: silver, backdrop: 0.45) == nil && ModelTone.backing(parts: red, backdrop: 0.07) == nil
+          && ModelTone.backing(parts: red, backdrop: 0.9) == nil && ModelTone.backing(parts: silver, backdrop: nil) == nil)
+
+    // A frameless model slides off busy screen areas: text-like stripes over the left 60% push it right; a calm screen keeps it put.
+    let busyImage: CGImage? = {
+        guard let ctx = CGContext(data: nil, width: 480, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(gray: 0.95, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 300))
+        ctx.setFillColor(gray: 0.1, alpha: 1)
+        for y in stride(from: 0, to: 300, by: 6) { ctx.fill(CGRect(x: 0, y: y, width: 288, height: 2)) }
+        return ctx.makeImage()
+    }()
+    let middle = CGRect(x: 450, y: 153, width: 540, height: 594), wide = CGSize(width: 1440, height: 900)
+    let calmSpot = busyImage.flatMap(BackdropTiles.init(image:)).map { StageBuilder.calmest(middle, tiles: $0, canvas: wide) }
+    check("placement: a frameless model moves to the calm side of a busy screen and stays put on a calm one",
+          (calmSpot?.midX ?? 0) > middle.midX + 100 && StageBuilder.calmest(middle, tiles: BackdropTiles(uniform: 0.9, busy: false), canvas: wide) == middle)
 
     // Info cards survive the frameless strip (as light window cards) and never host or lose the model.
     let saved = StageBuilder.frameless

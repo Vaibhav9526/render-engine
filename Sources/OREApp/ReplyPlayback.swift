@@ -78,6 +78,7 @@ final class ReplyPlayback: VoiceEvents {
         let index = lines.audio(forBeat: id) ?? id
         player.setWords(index, offsets: audio.line.wordOffsets)
         player.endLine(index)
+        FileHandle.standardError.write(Data(String(format: "voice: line %d synthesized %.2fs at %.2f: %@\n", index, audio.line.duration, ProcessInfo.processInfo.systemUptime, String(audio.line.text.prefix(50))).utf8))
         onLineDuration?(id, audio.line.duration)
         finishIfReady()
     }
@@ -121,6 +122,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func lineStarted(_ index: Int, at: Double) {
+        FileHandle.standardError.write(Data(String(format: "voice: line %d started %.2f\n", index, at).utf8))
         anySpeech = true
         if !stopped { onLineStarted?(lines.beat(forAudio: index) ?? index, at) }
         if !stopped, let text = spoken[index] { onCaption?(text, nil) }
@@ -131,6 +133,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func lineFinished(_ index: Int, at: Double) {
+        FileHandle.standardError.write(Data(String(format: "voice: line %d finished %.2f\n", index, at).utf8))
         spoken[index] = nil
         playing.remove(index)
         finishIfReady()

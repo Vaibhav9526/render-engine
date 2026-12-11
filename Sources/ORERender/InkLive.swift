@@ -122,10 +122,13 @@ public final class InkOverlayWindow {
         }
         guard pendingDismissal == nil, let compositor, let drawable = layer.nextDrawable() else { return }
         do {
+            let began = CACurrentMediaTime()
             let time = clock()
             updateInteraction(compositor, time: time)
             compositor.setStageClock(stageClock)
             try compositor.draw(at: time, into: drawable.texture, presenting: drawable)
+            let spent = CACurrentMediaTime() - began
+            if spent > 0.02 { FileHandle.standardError.write(Data(String(format: "ink: slow frame %.0f ms at %.1f\n", spent * 1000, time).utf8)) }
             presentedTime = time
             frameCount += 1
         } catch { lastError = "\(error)" }

@@ -152,21 +152,27 @@ public final class CodexAgent {
         }
         do {
             clock?.mark(.modelStart)
+            // Prism decides first (tens of milliseconds): the medium, and whether a subject to model is simple (no lookup, no thinking).
+            let decision = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) : PrismRouter.Decision()
+            let medium = decision.medium.map(PrismRouter.directive) ?? ""
             if twoStep {
-                // No talk first: speech plays with its drawing, so the scene is written once the reference is in. Prism decides first
-                // (tens of milliseconds): a simple subject skips the lookup and thinking and draws in a few seconds.
-                let simple = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) == .simple : false
+                // No talk first: speech plays with its drawing, so the scene is written once the reference is in.
+                let simple = decision.detail == .simple
                 if simple { research?.cancel() }
                 let reference = simple ? nil : await research?.value
                 try Task.checkCancellation()
+                // The screen goes along (when screen sharing is on in Settings), as the reference product does: the model sees
+                // what the person is working on and what the drawing will sit over.
                 try await server.ask(instructions: instructions,
-                                     prompt: basePrompt + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
-                                     attachments: [], effort: simple ? "low" : "medium", onText: onDelta)
+                                     prompt: basePrompt + medium + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
+                                     attachments: screenshots.map(\.url) + extraImages, effort: simple ? "low" : "medium", onText: onDelta)
             } else {
-                // A what-is question the model answers with a 3D model is explained like the reference does it (see AgentPrompt.explain);
-                // the model still picks the medium, so "what is love" stays talk.
-                let explain = AgentPrompt.isExplain(question) ? "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + AgentPrompt.explain + AgentPrompt.modelling : ""
-                try await server.ask(instructions: instructions, prompt: basePrompt + explain,
+                // A what-is question answered with a 3D model is explained like the reference does it (see AgentPrompt.explain). When
+                // Prism is sure it is a 3D question the rule applies outright; unsure, the model still picks the medium ("what is love" talks).
+                let explainRules = AgentPrompt.explain + AgentPrompt.modelling
+                let explain = !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
+                    : decision.medium == .model3d ? explainRules : "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + explainRules
+                try await server.ask(instructions: instructions, prompt: basePrompt + medium + explain,
                                      attachments: screenshots.map(\.url) + extraImages,
                                      effort: effort, onText: onDelta)
             }
