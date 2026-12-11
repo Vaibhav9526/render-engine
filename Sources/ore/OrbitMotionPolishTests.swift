@@ -141,5 +141,5 @@ private func groundShadowCheck() throws {
     let above = try blackShadowPixels()
     renderer.userView = StageUserView(pitch: -.pi / 3)
     let below = try blackShadowPixels()
-    check("ground shadow is visible from above and fades away from below", above > 100 && below == 0)
+    check("no ground shadow from above or below (shadows are off)", above == 0 && below == 0)
 }

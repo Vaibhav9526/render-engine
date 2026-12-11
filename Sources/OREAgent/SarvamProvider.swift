@@ -2,8 +2,8 @@ import Foundation
 import OREScene
 
 /// Sarvam Token Factory: open-weight models behind an OpenAI-compatible `POST /v2/chat/completions`. ORE uses DeepSeek V4.1 Flash,
-/// in its cheap base deployment (₹14 in / ₹55 out per million tokens, about 80 output tokens a second). The "interactive"
-/// deployment (`deepseekv4.1-flash-1017-interactive`, over 200 tokens a second, ₹25 / ₹105) is one ORE_SARVAM_MODEL away.
+/// in its cheap base deployment (₹14 in / ₹55 out per million tokens; a first drawing within 20 s is fine). The "interactive"
+/// deployment (`deepseekv4.1-flash-1017-interactive`, ₹25 / ₹105) thought about twice as fast and is one ORE_SARVAM_MODEL away.
 /// https://docs.sarvam.ai/api/token-factory/models
 extension SarvamError {
     var isEmptyAnswer: Bool {

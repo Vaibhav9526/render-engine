@@ -1,0 +1,10 @@
+Render a chair
+Render a teapot
+Render an umbrella
+Render an acoustic guitar
+Render a toaster
+Render a sneaker
+Render a potted house plant
+Render a claw hammer
+Render a wine glass
+Render a backpack

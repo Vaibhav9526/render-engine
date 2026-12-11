@@ -153,12 +153,15 @@ public final class CodexAgent {
         do {
             clock?.mark(.modelStart)
             if twoStep {
-                // No talk first: speech plays with its drawing, so the scene is written once the reference is in.
-                let reference = await research?.value
+                // No talk first: speech plays with its drawing, so the scene is written once the reference is in. Prism decides first
+                // (tens of milliseconds): a simple subject skips the lookup and thinking and draws in a few seconds.
+                let simple = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) == .simple : false
+                if simple { research?.cancel() }
+                let reference = simple ? nil : await research?.value
                 try Task.checkCancellation()
                 try await server.ask(instructions: instructions,
                                      prompt: basePrompt + AgentPrompt.stepTwo(said: [], reference: reference),
-                                     attachments: [], effort: "medium", onText: onDelta)
+                                     attachments: [], effort: simple ? "low" : "medium", onText: onDelta)
             } else {
                 try await server.ask(instructions: instructions, prompt: basePrompt,
                                      attachments: screenshots.map(\.url) + extraImages,

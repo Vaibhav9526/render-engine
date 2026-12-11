@@ -86,6 +86,15 @@ func providerTests() {
           && LocalKeys.read("nope", file: keyFile) == nil)
     try? LocalKeys.remove("sarvam", file: keyFile)
     check("removing one key leaves the others", LocalKeys.read("sarvam", file: keyFile) == nil && LocalKeys.read("gemini", file: keyFile) == "test-key-2")
+    // Sarvam Prism routes a drawing: simple subjects skip thinking and the lookup.
+    let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}}}}"#.utf8)
+    let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}}}}"#.utf8)
+    let prismRequest = try? PrismRouter.request(question: "draw a cup", key: "k")
+    let prismBody = prismRequest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    check("Prism: a sure answer routes, an unsure or broken one keeps the default; the request names sarvam-prism on /v2/systemone",
+          PrismRouter.parse(prismSure)?.detail == .simple && PrismRouter.parse(prismUnsure) == nil && PrismRouter.parse(Data("x".utf8)) == nil
+          && prismRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/systemone" && prismBody?["model"] as? String == "sarvam-prism"
+          && prismRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k")
     // Sarvam (DeepSeek V4.1 Flash).
     check("ORE_PROVIDER=sarvam selects the Sarvam provider", AgentProviders.kind(["ORE_PROVIDER": "sarvam"]) == .sarvam
           && AgentProviders.make(environment: ["ORE_PROVIDER": "sarvam"]) is SarvamProvider)

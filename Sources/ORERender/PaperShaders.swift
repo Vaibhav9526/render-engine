@@ -74,8 +74,8 @@ enum PaperShaders {
             float header = saturate((style.header - p.y) / aa);
             rgb = mix(rgb, style.accent.rgb, header);
             float under = paper_rounded_rect(p - float2(0, 4), style.size, radius);
-            float shadow = 0.24 * (1 - smoothstep(-2.0, 10.0, under));
-            return float4(rgb * inside, inside + shadow * (1 - inside));
+            (void)under;   // no drop shadow under cards (owner's call: no shadows anywhere)
+            return float4(rgb * inside, inside);
         } else if (style.kind == 0u) {
             float inside = saturate(0.5 - distance / aa);
             float header = saturate((style.header - p.y) / aa);
@@ -94,9 +94,7 @@ enum PaperShaders {
             float border = saturate(0.5 + (distance + 0.8) / aa);
             rgb = mix(rgb, style.accent.rgb, 0.18 * border);
             alpha = inside * u.progress;
-            float under = paper_rounded_rect(p - float2(0, 2), style.size, style.radius);
-            float shadow = 0.18 * (1 - smoothstep(-1.5, 5.0, under)) * u.progress;
-            return float4(rgb * alpha, alpha + shadow * (1 - alpha));
+            return float4(rgb * alpha, alpha);   // no drop shadow under cards
         } else if (style.kind == 1u) {
             float fillDistance = distance;
             if (style.wash != 0u) {

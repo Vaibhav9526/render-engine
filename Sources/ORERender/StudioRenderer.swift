@@ -164,12 +164,15 @@ final class StudioRenderer {
         lightEncoder.setRenderPipelineState(shadowPipeline)
         lightEncoder.setDepthStencilState(depthOn)
         Self.setFrame(&uniforms, on: lightEncoder, fragment: false)
-        for object in frame.objects where object.opaque {
+        // No shadows at all (owner's call, 2026-12-12): nothing is drawn into the shadow map, so every surface is lit, there is no
+        // ground shadow and no occlusion haze. The shadow passes stay in place, empty, so they can come back as one switch.
+        let shadowless = true
+        for object in frame.objects where object.opaque && !shadowless {
             Self.draw(object, on: lightEncoder, fragment: false)
         }
         lightEncoder.endEncoding()
 
-        let groundOpacity = frame.shadow.opacity(eye: frame.eye, forward: frame.forward)
+        let groundOpacity = shadowless ? 0 : frame.shadow.opacity(eye: frame.eye, forward: frame.forward)
         if groundOpacity > 0 {
             let contactPass = MTLRenderPassDescriptor()
             contactPass.colorAttachments[0].texture = targets.contact
@@ -186,8 +189,18 @@ final class StudioRenderer {
         }
 
         var ao = StudioAOUniforms(frame: frame, width: viewport.width, height: viewport.height)
-        guard ambientOcclusion.render(targets.ao, frame: frame, frameUniforms: &uniforms, uniforms: &ao,
-                                      depthOn: depthOn, commandBuffer: commandBuffer) else { return nil }
+        if shadowless {
+            // No ambient-occlusion haze either: the occlusion target is cleared to fully open.
+            let open = MTLRenderPassDescriptor()
+            open.colorAttachments[0].texture = targets.ao.blurred
+            open.colorAttachments[0].loadAction = .clear
+            open.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+            open.colorAttachments[0].storeAction = .store
+            commandBuffer.makeRenderCommandEncoder(descriptor: open)?.endEncoding()
+        } else {
+            guard ambientOcclusion.render(targets.ao, frame: frame, frameUniforms: &uniforms, uniforms: &ao,
+                                          depthOn: depthOn, commandBuffer: commandBuffer) else { return nil }
+        }
 
         let live = stage.emitters.isEmpty ? nil : particles.prepare(stage.particles(at: time), frame: frame, viewport: viewport)
         let clearObjects = stage.hasTransparency ? frame.objects.filter { !$0.opaque && $0.material.color.w > 0 } : []

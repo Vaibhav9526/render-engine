@@ -248,9 +248,25 @@ public enum AgentPrompt {
         """
 
     /// Step 2: the 3D scene, with the searched reference when there is one.
+    /// How to model so the render reads as the real object: written against what went wrong in the live captures (floating and
+    /// loose parts, rails missing their posts, specks, decorative rings, stacked boxes standing in for curved bodies).
+    public static let modelling = """
+
+        MODELLING RULES (the renderer draws exactly what you write; it does not fix the shape):
+        1. Real size first: decide the object's real overall width, height and depth, then size every part as its real share of those, keeping the real proportions (a chair seat is at about half its height; a wine glass bowl is about a third of its height).
+        2. Silhouette first: the first parts are the 2 to 4 big masses that make it recognisable from across a room; details come after. No part smaller than 4% of the overall size (it renders as a speck).
+        3. Everything connects: work out each "pos" from the part it belongs to so the two touch. Legs reach the floor AND the seat; a rail between two posts is exactly as long as the gap between them and meets both; a handle or spout meets its body at both ends. Nothing floats; nothing pokes through another part unless it really does.
+        4. Use the form that matches the real shape: lathe with 6 to 10 profile points of the real outline for anything round in section whose width changes (bottle, glass, teapot body, vase, pot, lamp base, knob; the renderer curves it smoothly through your points); sphere, capsule or a domed cyl for rounded ends; frustum or cone for tapers; torus only for a real ring (a handle loop, a tyre), never as trim; box only for genuinely boxy things, with "bevel" for softened edges.
+        5. Curved things are curved, sharp things stay sharp: padded, turned and organic parts are lathes, spheres, capsules or bevelled boxes, never stacks of plain boxes; blades, book edges and crisp boards keep "bevel":0.
+        6. Symmetry: paired parts have the same size and mirrored positions.
+        7. Colour: the real colour of each part, 2 to 4 colours in all, never near-black (the screen behind may be dark).
+        8. 6 to 18 parts. Fewer correct parts beat many wrong ones.
+        """
+
     public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
         var text = "\n\nSCENE ANSWER." + (said.isEmpty ? "" : " You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n"))
         text += "\nWrite the first beat with its sentence and a stage3d holding ONLY the base (step 0, 2 to 4 parts) so it shows at once. Then ONE BEAT PER BUILD STEP (5 to 8 steps): each beat has its own stage3d mark with the same stageID and only the 1 to 3 parts it adds, and the label3d for the part it names. Then the closing beat with the suggest marks. No talk-only beats."
+        text += modelling
         if let reference { text += "\n\n" + reference.promptBlock }
         return text
     }
