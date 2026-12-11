@@ -26,6 +26,21 @@ public extension AgentPrompt {
 }
 
 public extension AgentPrompt {
+    /// The instructions with only the authored assemblies the question names (by any word of four letters or more in the
+    /// assembly's name). The whole catalogue is 11 KB of a 26 KB prompt, about 2,700 input tokens on every call, and almost every
+    /// question matches none of it.
+    static func relevantCatalog(canvas: CGSize, question: String) -> String {
+        let words = Set(question.lowercased().split { !$0.isLetter }.map(String.init))
+        let matching = AssemblyCatalog.all.filter { entry in
+            entry.name.lowercased().split(separator: "_").contains { $0.count >= 4 && (words.contains(String($0)) || words.contains(String($0) + "s")) }
+        }
+        return instructions(canvas: canvas, assemblies: matching.map {
+            AssemblyPromptEntry(name: $0.name, summary: $0.summary, parameters: $0.parameters, partNames: $0.partNames)
+        })
+    }
+}
+
+public extension AgentPrompt {
     /// The most the instructions may weigh once a profile adds notes, lessons and exemplars. Raised from 30000 to 32000 for the
     /// medium policy (about 1 KB more base) so one Clicky-style gold answer (up to 3 KB) still fits next to the provider's notes.
     static let promptByteCap = 32_000
@@ -36,7 +51,7 @@ public extension AgentPrompt {
     static func instructionsWithCatalog(canvas: CGSize, profile: ProviderProfile?, question: String?,
                                         exemplars store: [Exemplar]? = nil, excluding: Set<String> = [],
                                         cap: Int = AgentPrompt.promptByteCap) -> String {
-        let base = instructionsWithCatalog(canvas: canvas)
+        let base = question.map { relevantCatalog(canvas: canvas, question: $0) } ?? instructionsWithCatalog(canvas: canvas)
         guard let profile else { return base }
         let library = store ?? (profile.exemplarCount > 0 ? ExemplarStore.load(directory: ProviderProfile.evalDirectory()) : [])
         let picked = question.map { ExemplarStore.select(question: $0, from: library, limit: profile.exemplarCount, excluding: excluding) } ?? []
@@ -218,8 +233,8 @@ public enum AgentPrompt {
 
     /// Step 2: the 3D scene, with the searched reference when there is one.
     public static func stepTwo(said: [String], reference: ReferenceStructure?) -> String {
-        var text = "\n\nTWO-STEP ANSWER, step 2 of 2. You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n")
-        text += "\nNow write ONLY the card + stage3d beat, then ONE BEAT PER BUILD STEP (5 to 8 steps; each beat adds 1 to 3 parts and labels the one it names), then the closing beat with the suggest marks. No more talk beats before the stage; do not repeat what you said."
+        var text = "\n\nSCENE ANSWER." + (said.isEmpty ? "" : " You already said:\n" + said.map { "- \($0)" }.joined(separator: "\n"))
+        text += "\nWrite the first beat with its sentence and a stage3d holding ONLY the base (step 0, 2 to 4 parts) so it shows at once. Then ONE BEAT PER BUILD STEP (5 to 8 steps): each beat has its own stage3d mark with the same stageID and only the 1 to 3 parts it adds, and the label3d for the part it names. Then the closing beat with the suggest marks. No talk-only beats."
         if let reference { text += "\n\n" + reference.promptBlock }
         return text
     }

@@ -64,8 +64,12 @@ public enum TechniqueHints {
     ]
 
     public static func hints(for structure: ReferenceStructure) -> [String] {
-        let text = ([structure.overall] + structure.parts.flatMap { [$0.name, $0.shape, $0.proportions] }).joined(separator: " ").lowercased()
-        return rules.filter { rule in rule.words.contains { text.contains($0) } }.map(\.hint)
+        hints(text: ([structure.overall] + structure.parts.flatMap { [$0.name, $0.shape, $0.proportions] }).joined(separator: " "))
+    }
+
+    public static func hints(text: String) -> [String] {
+        let lower = text.lowercased()
+        return rules.filter { rule in rule.words.contains { lower.contains($0) } }.map(\.hint)
     }
 }
 

@@ -24,6 +24,10 @@ public final class SayQueue {
     /// the stage), or until the beat ends when it has no marks. Off by default; the app turns it on.
     public var syncSpeechWithMarks = false
     private var waiting: Set<Int> = []
+    /// Talk-only sentences before the first drawing wait for it (or for the end of the answer), so the voice never runs ahead of
+    /// a drawing that is still being planned.
+    private var leading: Set<Int> = []
+    private var sawMarks = false
 
     public init() {}
 
@@ -39,15 +43,16 @@ public final class SayQueue {
                 guard id >= nextSay else { continue }
                 timings[id, default: Timing()].sayReadyAt = now
                 held[id] = say
-                if syncSpeechWithMarks { waiting.insert(id) }
+                if syncSpeechWithMarks { waiting.insert(id); if !sawMarks { leading.insert(id) } }
                 deliverSay()
             case let .markReady(id, index, mark):
                 if timings[id]?.firstMarkAt == nil { timings[id, default: Timing()].firstMarkAt = now }
                 onMark?(id, index, mark)
+                if !sawMarks, mark.kind != NextSteps.kind { sawMarks = true; waiting.subtract(leading.subtracting([id])); leading.removeAll() }
                 if waiting.contains(id), index >= 1 || mark.kind != "card" { waiting.remove(id); deliverSay() }
             case let .beatDone(id, beat):
                 timings[id, default: Timing()].beatDoneAt = now
-                if waiting.remove(id) != nil { deliverSay() }
+                if !(leading.contains(id) && !sawMarks), waiting.remove(id) != nil { deliverSay() }
                 if beat.say.isEmpty {
                     silent.insert(id)
                     deliverSay()
@@ -55,6 +60,12 @@ public final class SayQueue {
                 onBeat?(id, beat)
             }
         }
+    }
+
+    /// The answer has ended: anything still held (a talk-only reply) is spoken now.
+    public func flush() {
+        waiting.removeAll(); leading.removeAll()
+        deliverSay()
     }
 
     private func deliverSay() {

@@ -151,17 +151,17 @@ public final class CodexAgent {
         }
         do {
             clock?.mark(.modelStart)
-            try await server.ask(instructions: instructions,
-                                 prompt: basePrompt + (twoStep ? AgentPrompt.stepOne : ""),
-                                 attachments: screenshots.map(\.url) + extraImages,
-                                 effort: effort, onText: onDelta)
             if twoStep {
-                onDelta("\n")   // end the last line of step 1 before step 2's beats continue in the same parser
+                // No talk first: speech plays with its drawing, so the scene is written once the reference is in.
                 let reference = await research?.value
                 try Task.checkCancellation()
                 try await server.ask(instructions: instructions,
-                                     prompt: basePrompt + AgentPrompt.stepTwo(said: finished.map(\.say), reference: reference),
+                                     prompt: basePrompt + AgentPrompt.stepTwo(said: [], reference: reference),
                                      attachments: [], effort: "medium", onText: onDelta)
+            } else {
+                try await server.ask(instructions: instructions, prompt: basePrompt,
+                                     attachments: screenshots.map(\.url) + extraImages,
+                                     effort: effort, onText: onDelta)
             }
         } catch {
             // Close already-started narration even when the server stopped partway through its marks.

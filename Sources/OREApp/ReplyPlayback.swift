@@ -93,6 +93,7 @@ final class ReplyPlayback: VoiceEvents {
     }
 
     func finishStream() {
+        sentences.flush()
         streamEnded = true
         finishIfReady()
     }
