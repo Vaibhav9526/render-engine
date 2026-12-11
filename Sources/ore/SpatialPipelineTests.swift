@@ -1,6 +1,8 @@
 import CoreGraphics
 import Foundation
 import ORESpatial
+import OREScene
+import OREAgent
 
 private struct FakeNode: AXNode {
     var attributes: [String: String] = [:]
@@ -123,6 +125,45 @@ func spatialPipelineTests() {
         let turn = SpatialTurnInput(spoken: "What is this?", spatial: built)
         check("a turn with a gesture appends the screen context and has no attachment without a crop", turn.text.hasPrefix("What is this?") && turn.text.contains("[Screen context]") && turn.attachments.isEmpty)
         var withCrop = built; withCrop.cropPNG = Data([0x89, 0x50, 0x4E, 0x47])
+        // Replay two captured answer shapes through the real parser and pen route. The offline
+        // responder picks the cursor-only reply if the model input declares the question is about the hover.
+        let sketch = #"{"say":"Sure, a quick pen sketch of Castro's tile instead.","marks":[{"do":"rect","rect":[1075,530,180,235],"color":"ink","size":4},{"do":"circle","at":[1165,600],"r":38,"color":"ink","size":4},{"do":"line","pts":[[1140,585],[1155,585]],"size":4},{"do":"line","pts":[[1175,585],[1190,585]],"size":4},{"do":"curve","pts":[[1145,625],[1165,635],[1185,625]],"size":4},{"do":"line","pts":[[1120,700],[1165,690],[1210,700]],"size":4},{"do":"text","at":[1120,745],"text":"CASTRO","size":24}]}"#
+        func replay(_ turn: SpatialTurnInput, pointer: CGPoint) -> PenPath {
+            let dot = """
+            {"say":"That spot is empty wallpaper, just dots and a little cursor.","marks":[{"do":"dot","at":[\(Int(pointer.x)),\(Int(pointer.y))],"r":6}]}
+            """
+            var parser = BeatStreamParser(canvas: display)
+            let events = parser.feed((turn.text.contains("Their question is about that spot") ? dot : sketch) + "\n")
+            let beats = events.compactMap { event -> Beat? in
+                if case let .beatDone(_, beat) = event { return beat }
+                return nil
+            }
+            return PenPath(scene: InkScene(width: Int(display.width), height: Int(display.height), beats: beats))
+        }
+        let positions = [CGPoint(x: 230, y: 343), CGPoint(x: 88, y: 160),
+                         CGPoint(x: 860, y: 190), CGPoint(x: 1310, y: 790)]
+        var standaloneEntries: [CGPoint?] = [], pointingEntries: [CGPoint?] = []
+        var standaloneHasCrop = false
+        for point in positions {
+            var hover = withCrop
+            hover.gesture = .hover(x: point.x, y: point.y)
+            hover.prompt = SpatialPrompt.describe(hover.gesture, element: nil, display: display, isDesktop: true)
+            let standalone = SpatialTurnInput(spoken: "Can you draw a sketch of Castro?", spatial: hover)
+            standaloneEntries.append(replay(standalone, pointer: point).entry)
+            standaloneHasCrop = standaloneHasCrop || !standalone.attachments.isEmpty
+            let pointing = SpatialTurnInput(spoken: "Can you sketch this?", spatial: hover)
+            pointingEntries.append(replay(pointing, pointer: point).entry)
+        }
+        let entry = CGPoint(x: 1075, y: 530)
+        check("standalone sketch ink starts at its drawing target for four resting pointer positions (got \(standaloneEntries))",
+              standaloneEntries == positions.map { _ in Optional(entry) } && !standaloneHasCrop)
+        check("a sketch of this keeps the hover reference at all four positions", pointingEntries == positions.map(Optional.some))
+        var selection = withCrop
+        selection.gesture = .circle(CGRect(x: 90, y: 90, width: 100, height: 100))
+        check("a deliberate circled region still supplies its crop for a drawing",
+              !SpatialTurnInput(spoken: "Sketch a motor driver", spatial: selection).attachments.isEmpty)
+        check("a sketch follow-up uses conversation without an unrelated hover",
+              SpatialTurnInput(spoken: "Just draw them", spatial: withCrop).text == "Just draw them")
         var path: URL?
         do {
             let t = SpatialTurnInput(spoken: "x", spatial: withCrop)
