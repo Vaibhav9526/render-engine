@@ -4,7 +4,11 @@
 
 ### Ask your Mac a question. It answers out loud and draws the answer on your screen.
 
-<img src="docs/images/readme/hero.png" alt="ORE explaining a gyratory crusher: a cut-away 3D model with handwritten labels, floating on a dark desktop" width="900">
+[<img src="docs/media/ore-launch-poster.png" alt="Play the launch film: ORE labels a working 3D fan over a dark workspace" width="900">](docs/media/ore-launch.mp4)
+
+[Watch the 27-second launch film](docs/media/ore-launch.mp4) · [Silent loop](docs/media/ore-launch-loop.mp4)
+
+<sub>First cut. The demo scenes are written for the film and drawn by ORE's real renderer and guide cursor; a cut made from live answers will replace it.</sub>
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#run-it)
 [![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)](#run-it)
@@ -26,6 +30,8 @@ ORE is a native macOS app in Swift with its own Metal renderer. No web view, no 
 ## What it does
 
 ### Explains things the way a teacher would
+
+<img src="docs/images/readme/hero.png" alt="ORE explaining a gyratory crusher with a labeled 3D cutaway" width="900">
 
 Ask *what is*, *how does* or *explain*, and ORE answers in five short sentences: what it is, where things go in, the motion that
 does the work, an everyday comparison, and what comes out. The whole model appears with the first sentence, cut open when the
