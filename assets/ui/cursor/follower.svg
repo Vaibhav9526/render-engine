@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs><radialGradient id="follower-halo"><stop offset="27%" stop-color="#2d6cdf" stop-opacity=".53"/><stop offset="100%" stop-color="#2d6cdf" stop-opacity="0"/></radialGradient></defs>
+<circle cx="8" cy="8" r="8" fill="url(#follower-halo)"/>
+<circle cx="8" cy="8" r="2.55" fill="#2d6cdf"/>
+</svg>
