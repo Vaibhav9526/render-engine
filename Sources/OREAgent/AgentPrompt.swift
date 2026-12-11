@@ -225,6 +225,22 @@ public enum AgentPrompt {
     }
 
     /// Two-step answer, step 1: only the talk beats, so speech starts at once while the reference research finishes.
+    /// The compact part language (docs/compact-scene.md): one short line per part with a relation instead of coordinates. A
+    /// solver places every part, so parts always touch and stack, and the scene costs a fraction of the JSON tokens.
+    public static let compactParts = """
+
+        COMPACT PARTS (use these instead of part objects): in a stage3d mark write "parts" as an array of STRINGS, one part each:
+        "<kind> <name> key=value ... <relation>=<target>[:side] @<step>"
+        Sizes: r h w d top inner n storeys len taper thick (one scale for the whole model). Strings: mat=stone color=#aabbcc shape=bean.
+        Lists: profile=0,0;2,0;2,1 (lathe) points=... (extrude) balls=x,y,z,r;... sticks=x1,y1,z1,x2,y2,z2,r1,r2;... (blob).
+        Relations (one per part, the first part has none): on=T (rests on top of T), under=T, inside=T, around=T (a ring around T),
+        attach=T:left|right|front|back|top|bottom (touches that face), offset=x,z (fraction of T, -1..1). Never write positions.
+        High-level kinds: arcade (r h n storeys: rings of arched bays, stacked), tower (r h storeys taper), bowl (r inner h steps:
+        stepped seating or terraces), limb (len r taper: an arm, leg, tentacle or tail), body (r len shape=bean|egg|cone: an organic body).
+        Motion as before: spin=y:2 bob=0.3. Example (a stone well):
+        "parts":["cyl ground r=3 h=0.2 mat=stone","tube wall r=1.2 inner=1 h=1 mat=stone on=ground","box post w=0.15 h=1.6 d=0.15 on=wall offset=-0.9,0 @1","box post_2 w=0.15 h=1.6 d=0.15 on=wall offset=0.9,0 @1","cone roof r=1.6 h=0.8 mat=wood on=post @2","cyl bucket r=0.25 h=0.35 mat=wood inside=wall @3"]
+        """
+
     public static let stepOne = """
 
         TWO-STEP ANSWER, step 1 of 2: write ONLY 4 or 5 talk beats ("marks":[]) that answer and introduce what you are about to build (the drawing is being planned while they play, so give real background: what it is, why it matters, what to watch for). \

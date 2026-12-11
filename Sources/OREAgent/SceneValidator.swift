@@ -38,7 +38,15 @@ struct SceneValidator {
         let path = wire.points?.compactMap(clampedPoint)
         let rect = wire.rect.flatMap(clampedRect)
         var hintsLeft = SoundScore.maxHintsPerStage
-        let parts = wire.parts?.filter { Self.partKinds.contains($0.kind) }.map { part in
+        // Compact lines are solved into positioned parts (relations, not coordinates), then checked like any other part.
+        let lines = wire.parts?.compactMap { if case let .line(text) = $0 { return text } else { return nil } } ?? []
+        var entries = wire.parts?.compactMap { if case let .object(part) = $0 { return part } else { return nil } }
+        if !lines.isEmpty {
+            let compact = CompactScene.parts(from: lines)
+            for warning in compact.warnings { FileHandle.standardError.write(Data("compact scene: \(warning)\n".utf8)) }
+            entries = (entries ?? []) + compact.parts
+        }
+        let parts = entries?.filter { Self.partKinds.contains($0.kind) }.map { part in
             var part = part
             // Sound hint: an unknown name is dropped, and a stage keeps at most 8 hints (the first ones).
             part.sfx = SfxCue.canonical(part.sfx)
@@ -295,7 +303,7 @@ private struct WireMark: Decodable {
     let cardID: String?
     let stageID: String?
     let partID: FlexibleID?
-    let parts: [StagePartMotion]?
+    let parts: [PartEntry]?
     let assembly: String?
     let params: LenientNumbers?
     let camera: StageCamera?
@@ -307,6 +315,15 @@ private struct WireMark: Decodable {
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
         case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, assembly, params, camera, motion, emitters, side, sfx
+    }
+}
+
+/// A stage part as a JSON object or as a compact line ("arcade facade r=9.5 h=3 n=80 on=ground").
+private enum PartEntry: Decodable {
+    case object(StagePartMotion), line(String)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let text = try? c.decode(String.self) { self = .line(text) } else { self = .object(try c.decode(StagePartMotion.self)) }
     }
 }
 
