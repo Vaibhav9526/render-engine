@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024" role="img" aria-labelledby="title">
+  <title id="title">zapi macOS app icon</title>
+  <defs>
+    <linearGradient id="tile" x1="94%" y1="0%" x2="14%" y2="100%">
+      <stop stop-color="#3b2c75"/>
+      <stop offset=".43" stop-color="#231a46"/>
+      <stop offset="1" stop-color="#110e20"/>
+    </linearGradient>
+    <radialGradient id="bloom" cx="14%" cy="90%" r="77%">
+      <stop stop-color="#6147cc" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#6147cc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="20%" y1="0%" x2="88%" y2="100%">
+      <stop stop-color="#dfd5ff" stop-opacity=".62"/>
+      <stop offset=".55" stop-color="#b29aff" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#6d59a0" stop-opacity=".38"/>
+    </linearGradient>
+    <linearGradient id="voice" x1="0%" y1="0%" x2="26%" y2="100%">
+      <stop stop-color="#fffdf0"/>
+      <stop offset="1" stop-color="#ece4ff"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="0%" y2="100%">
+      <stop stop-color="#e0ff99"/>
+      <stop offset="1" stop-color="#b9f450"/>
+    </linearGradient>
+  </defs>
+  <path d="M128 12C177 12 206 12 225 31C244 50 244 79 244 128S244 206 225 225C206 244 177 244 128 244S50 244 31 225C12 206 12 177 12 128S12 50 31 31C50 12 79 12 128 12Z" fill="url(#tile)"/>
+  <path d="M128 12C177 12 206 12 225 31C244 50 244 79 244 128S244 206 225 225C206 244 177 244 128 244S50 244 31 225C12 206 12 177 12 128S12 50 31 31C50 12 79 12 128 12Z" fill="url(#bloom)" stroke="url(#rim)" stroke-width="1.4"/>
+  <g transform="translate(0 3)">
+    <path d="M98 54H161C190 54 210 76 210 102V120C210 148 189 169 161 169H115L100 190Q97 194 93 192L83 187Q79 185 82 181L96 162L54 178Q47 180 48 173L52 106C53 77 72 54 98 54Z
+             M91 112a10 10 0 0 1 20 0v10a10 10 0 0 1-20 0Z
+             M121 96a10 10 0 0 1 20 0v33a10 10 0 0 1-20 0Z
+             M151 106a10 10 0 0 1 20 0v13a10 10 0 0 1-20 0Z"
+          fill="url(#voice)" fill-rule="evenodd"/>
+    <path d="M121 96a10 10 0 0 1 20 0v33a10 10 0 0 1-20 0Z" fill="url(#accent)"/>
+  </g>
+</svg>
