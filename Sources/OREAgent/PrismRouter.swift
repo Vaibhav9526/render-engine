@@ -20,11 +20,13 @@ public enum PrismRouter {
         "detailed": "Getting it right needs planning: many parts that must connect, curved or organic outlines, exact proportions, or a specific real design (a guitar, carved chair, animal, engine, building, machine)."
     ]
 
+    /// Checked on 17 questions against the live model (2026-12-12): "what is a four-stroke engine" went to talk while talk listed "a
+    /// word's meaning", and to model3d once model3d named "what it is or how it works".
     public static let mediumChoices = [
-        "talk": "Words alone: greetings, chit-chat, opinions, advice, yes or no, a date, a single fact, a word's meaning, an abstract feeling.",
-        "point": "It is about something on the person's own screen right now: where is a button, how do I do this here, what does this error mean.",
-        "model3d": "A physical thing with a shape or parts, or how one works: a machine, device, tool, vehicle, building, instrument, organ, animal, plant, cell.",
-        "sketch": "An abstract process, system or comparison drawn as boxes and arrows (software, networks, money, maths, timelines), or a drawing or portrait of a person or scene.",
+        "talk": "Nothing to show, only words: greetings, chit-chat, thanks, opinions and advice, yes or no, a date, a number, the meaning of a word.",
+        "point": "About something on the person own screen right now: where is a button, how do I do this here, what does this error on my screen mean.",
+        "model3d": "A physical thing that has a shape or parts, including what it is or how it works: a machine, engine, device, tool, vehicle, building, instrument, organ, body part, animal, plant, cell, planet.",
+        "sketch": "An abstract process, system or comparison drawn as boxes and arrows (software, networks, protocols, money, maths, timelines), or a drawing or portrait of a person or scene.",
         "card": "A list of facts: specifications, pros and cons, steps to follow, a quiz."
     ]
 
@@ -46,7 +48,7 @@ public enum PrismRouter {
             "state": question,
             "questions": [
                 "medium": ["type": "choice", "criteria": mediumChoices,
-                           "instructions": "A voice assistant that can talk, point at the screen and draw on it was asked this. Which medium answers it best?"],
+                           "instructions": "A voice assistant that can talk, point at the screen, show a 3D model or draw a sketch was asked this. Which medium helps the person most? A question about a physical thing is best shown as a 3D model."],
                 "detail": ["type": "choice", "criteria": detailChoices,
                            "instructions": "If this is drawn as a labelled 3D figure, how much planning does an accurate model of the subject need?"]
             ]
