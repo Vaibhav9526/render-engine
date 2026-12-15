@@ -6,7 +6,7 @@ import simd
 /// Measured on the built meshes (blobs, lathes, rings of copies, extrusions), not on the numbers the model wrote: the live held-out
 /// run left a snail's head beside its body, a pineapple above its leaves and a grinder's crank over its body. Moving, parented and
 /// purposely separate parts (anything with a motion, or far from everything) are left where the model put them.
-enum StageSeating {
+public enum StageSeating {
     struct Box { var low: SIMD3<Float>; var high: SIMD3<Float> }
 
     static func bounds(_ part: StagePart) -> Box? {
@@ -25,6 +25,34 @@ enum StageSeating {
 
     /// Gap between two boxes along each axis (0 where they overlap on that axis).
     static func gap(_ a: Box, _ b: Box) -> SIMD3<Float> { simd_max(simd_max(b.low - a.high, a.low - b.high), .zero) }
+
+    /// A visual review may close a gap, never detach a connected part or intersect a neighbour.
+    public static func closeGap(_ joint: StageSolver.Joint, in stage: inout StageScene) -> Bool {
+        let parts = stage.parts
+        guard joint.move > 0, joint.move <= parts.count,
+              joint.onto > 0, joint.onto <= parts.count, joint.move != joint.onto,
+              let normal = StageSolver.face(joint.face) else { return false }
+        let i = joint.move - 1, j = joint.onto - 1
+        let part = parts[i]
+        guard part.parent == nil, part.pose == nil, part.loops == nil, part.actions == nil,
+              !parts.contains(where: { $0.parent == joint.move }),
+              (part.appearAt ?? 0) < 1e6, (parts[j].appearAt ?? 0) < 1e6 else { return false }
+        guard let before = bounds(part), let target = bounds(parts[j]) else { return false }
+        let size = before.high - before.low, support = target.high - target.low
+        let delta = (target.low + target.high - before.low - before.high) / 2 + normal * (size + support) / 2
+        let limit = max(size.max(), support.max())
+        guard simd_dot(delta, normal) < -0.0001, limit.isFinite, simd_length(delta) <= limit else { return false }
+        let after = Box(low: before.low + delta, high: before.high + delta)
+        for k in parts.indices where k != i && k != j {
+            guard let neighbour = bounds(parts[k]) else { return false }
+            func overlap(_ b: Box) -> Float {
+                (simd_min(b.high, neighbour.high) - simd_max(b.low, neighbour.low)).min()
+            }
+            if overlap(before) >= -0.0001 || overlap(after) > 0.0001 { return false }
+        }
+        stage.parts[i].pos = (part.pos ?? .zero) + delta
+        return true
+    }
 
     static func seat(_ parts: [StagePart]) -> (parts: [StagePart], moved: [String]) {
         guard parts.count >= 2 else { return (parts, []) }

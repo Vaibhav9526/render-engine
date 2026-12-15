@@ -6,6 +6,7 @@ import simd
 struct MeshData {
     var vertices: [Float] = []
     var indices: [UInt32] = []
+    var batches = 1
 
     mutating func add(_ p: SIMD3<Float>, _ n: SIMD3<Float>) -> UInt32 {
         vertices.append(contentsOf: [p.x, p.y, p.z, n.x, n.y, n.z])

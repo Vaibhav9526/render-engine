@@ -40,7 +40,7 @@ struct NotchDropdownView: View {
                     else { ScrollView(.vertical, showsIndicators: false) { SettingsView(model: model) } }
                 }
                     .frame(width: Self.width - 20)
-                    .background(Color(white: 0.96))
+                    .background(Color(white: 0.085))
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .padding(.horizontal, 10).padding(.bottom, 10)
             }
@@ -51,7 +51,7 @@ struct NotchDropdownView: View {
         .clipped()
         .animation(.spring(response: 0.5, dampingFraction: 0.74), value: open)
         .frame(width: Self.width, height: Self.height, alignment: .top)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     }
 }
 

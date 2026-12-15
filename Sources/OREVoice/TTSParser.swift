@@ -37,7 +37,8 @@ public struct TTSChunkParser {
     public mutating func ingest(line: String) -> [Int16]? {
         guard let data = line.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var pcm: [Int16] = []
-        if let b64 = obj["audio_base64"] as? String, let raw = Data(base64Encoded: b64), raw.count >= 2 {
+        if let b64 = obj["audio_base64"] as? String {
+            guard let raw = Data(base64Encoded: b64), raw.count.isMultiple(of: 2) else { return nil }
             pcm = raw.withUnsafeBytes { buf in
                 (0..<(raw.count / 2)).map { Int16(littleEndian: buf.loadUnaligned(fromByteOffset: $0 * 2, as: Int16.self)) }
             }

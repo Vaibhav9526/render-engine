@@ -166,7 +166,9 @@ func spatialPipelineTests() {
               SpatialTurnInput(spoken: "Just draw them", spatial: withCrop).text == "Just draw them")
         var path: URL?
         do {
-            let t = SpatialTurnInput(spoken: "x", spatial: withCrop)
+            check("incidental hover leaves named questions alone",
+                  SpatialTurnInput(spoken: "How does a windmill work?", spatial: withCrop).context == nil)
+            let t = SpatialTurnInput(spoken: "What is this?", spatial: withCrop)
             path = t.attachments.first
             check("a crop becomes a temporary file that exists while the turn lives", path != nil && FileManager.default.fileExists(atPath: path!.path))
             withExtendedLifetime(t) {}

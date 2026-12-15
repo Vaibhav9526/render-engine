@@ -39,7 +39,7 @@ struct CursorColorSettings: View {
                             Text(choice.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
                         }
                         .frame(maxWidth: .infinity, minHeight: 27)
-                        .background(selected ? ReferenceStyle.paleBlue.opacity(0.55) : ReferenceStyle.matte,
+                        .background(selected ? ReferenceStyle.blue.opacity(0.18) : Color.primary.opacity(0.05),
                                     in: RoundedRectangle(cornerRadius: 6))
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
                             selected ? ReferenceStyle.blue.opacity(0.5) : ReferenceStyle.divider))
@@ -51,7 +51,7 @@ struct CursorColorSettings: View {
             }
         }
         .padding(12)
-        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 }

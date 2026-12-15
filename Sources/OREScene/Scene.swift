@@ -61,6 +61,7 @@ public struct StagePartMotion: Codable, Equatable {
     /// The model's name for the part when it used a string id.
     public var name: String?
     public var pos: [Double]?
+    public var attach: String?
     public var scale: [Double]?
     public var rot: [Double]?
     public var mat: String?
@@ -81,7 +82,7 @@ public struct StagePartMotion: Codable, Equatable {
     /// Optional sound hint: a general cue name, or "none" to keep this part silent. Overrides the sound heuristics.
     public var sfx: String?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx, step }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, attach, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx, step }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -90,6 +91,7 @@ public struct StagePartMotion: Codable, Equatable {
         if let number = try? c.decodeIfPresent(Int.self, forKey: .id) { id = number }
         else if let text = try? c.decodeIfPresent(String.self, forKey: .id) { id = Int(text); name = Int(text) == nil ? text : nil }
         if name == nil { name = try? c.decodeIfPresent(String.self, forKey: .name) }
+        attach = try? c.decodeIfPresent(String.self, forKey: .attach)
         pos = try? c.decodeIfPresent([Double].self, forKey: .pos)
         scale = try? c.decodeIfPresent([Double].self, forKey: .scale)
         rot = try? c.decodeIfPresent([Double].self, forKey: .rot)

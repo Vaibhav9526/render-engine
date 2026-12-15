@@ -20,6 +20,19 @@ public enum AppShell {
         withExtendedLifetime(delegate) { app.run() }
     }
 
+    public static func testStopSharing() -> Bool {
+        let suite = "ore.review.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SettingsModel(cache: .shared, cursorDefaults: defaults)
+        var stops = 0
+        model.onScreenSharingStopped = { stops += 1 }
+        model.sendScreenshotsSarvam = true
+        guard stops == 0, SarvamPrivacy.sendScreenshots(environment: [:], defaults: defaults) else { return false }
+        model.sendScreenshotsSarvam = false
+        return stops == 1 && !SarvamPrivacy.sendScreenshots(environment: [:], defaults: defaults)
+    }
+
     /// Exercises the real settings Paste action with a private pasteboard and an in-memory store.
     public static func testSettingsPaste() -> Bool {
         _ = NSApplication.shared
@@ -124,9 +137,14 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         MotionInference.enabled = true
         StageBuilder.frameless = true   // the model floats on the screen, no window card
         StageBuilder.maxLabels = 5      // Clicky names 1 to 5 parts per model (decoded recordings)
+        companion.onDeparture = { [weak self] in
+            guard let self, self.settings.soundEffects else { return }
+            self.sounds.play(.whoosh)
+        }
         companion.keepVisible()
         notchDropdown.start(suppressed: { [weak self] in self?.activity != .idle })
         SettingsModel.installMenus()
+        settings.onScreenSharingStopped = { [weak self] in self?.ink?.stopDisplayFeed() }
         settings.onCursorColorChange = { [weak self] choice in
             self?.companion.colorChoice = choice
             self?.ink?.cursorColorChanged()
@@ -277,6 +295,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
             ElevenLabsClient.warmConnection()   // the first sentence's request finds the connection already open
             if shortcut { spatial.begin(); spatialHeld = true }
             if let screen {
+                StageBuilder.backdropLuminance = nil
                 StageBuilder.backdropTiles = nil   // never decide this answer's backing from the last screen
                 let shot = Task { try? await CapturedDisplay.capture(screen) }
                 capture = shot
@@ -369,6 +388,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func runTurn(_ source: QuestionSource<QuestionInput>, config: ElevenLabsConfig, screenshot: Task<CapturedDisplay?, Never>?,
                          spatialTask: Task<SpatialQuestion?, Never>?, textBoxes: Task<[ScreenTextBox], Never>? = nil,
                          clock: TurnClock = TurnClock()) {
+        refreshAgent()
         changeActivity(.thinking)
         let id = turnID
         suggestions = []
@@ -398,6 +418,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         let liveScreen = screen ?? NSScreen.main ?? NSScreen.screens[0]
         let ink = LiveInk(screen: liveScreen, companion: companion)
         self.ink = ink
+        if agent.providerKind == .sarvam { ink.startDisplayFeed() }
         sfx.reset()
         ink.onScene = { [weak self] scene in self?.sfx.setScore(SoundScore(scene: scene)) }
         ink.onClock = { [weak self] time in self?.sfx.tick(time) }
@@ -406,6 +427,8 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
         reply.onLineStarted = { [weak self] index, at in clock.mark(.firstAudio); self?.filler.stop(); ink.lineStarted(index, at: at) }
         ink.onFirstInk = { clock.mark(.firstInk) }
+        reply.onPlayback = { ink.playback($0, position: $1, finished: $2) }
+        reply.onLineSkipped = { ink.lineSkipped($0) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         // Picture first, then voice: each sentence waits for its drawing to land.
         reply.holdForDrawing()
@@ -430,19 +453,36 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
                 defer { withExtendedLifetime(screenshotFile) {} }
                 self.lastQuestion = question
                 FileHandle.standardError.write(Data("turn: question \"\(question.prefix(80))\", screenshot \(screenshotFile == nil ? "NOT captured (check Screen Recording permission)" : "captured")\n".utf8))
-                // Look the subject up first (also used by the provider): a real photo goes beside the model, which moves right for it.
-                let reference = await ReferenceLookup.fetch(for: question)
+                let spatialQuestion = await spatialTask?.value
+                let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
+                defer { withExtendedLifetime(turn) {} }
+                let terms = ScreenSnap.searchTerms(question)
+                var target: CGRect?
+                if let terms, let boxes = await textBoxes?.value {
+                    target = ScreenSnap.uniqueMatch(terms, boxes: boxes)
+                }
+                let plan = target == nil ? await self.agent.plan(question, spatial: turn.context != nil) : PrismRouter.Decision(medium: .point)
+                try Task.checkCancellation()
+                let lookup = turn.context == nil && terms == nil && plan.needsReference
+                let reference = await ReferenceLookup.fetch(for: lookup ? question : "")
+                try Task.checkCancellation()
                 await MainActor.run {
                     self.pendingReference = reference?.image == nil ? nil : reference
                     StageBuilder.centerX = self.pendingReference == nil ? 0.5 : 0.64
                 }
-                let spatialQuestion = await spatialTask?.value
-                let turn = SpatialTurnInput(spoken: question, spatial: spatialQuestion)
-                defer { withExtendedLifetime(turn) {} }
                 try Task.checkCancellation()
-                await MainActor.run { self.refreshAgent() }
-                try await self.agent.answer(turn.text, canvas: canvas, screenshots: screenshotFile.map { [$0.image] } ?? [],
-                                            extraImages: turn.attachments,
+                var input = screenshotFile
+                if self.agent.providerKind == .sarvam, self.turnID == id {
+                    ink.reviewSubject = question
+                    // Pointer crops and OCR matches belong to the original listening frame.
+                    if turn.context == nil, terms == nil, let current = await ink.currentDisplay() {
+                        input = current
+                    }
+                }
+                try Task.checkCancellation()
+                defer { withExtendedLifetime(input) {} }
+                try await self.agent.answer(question, canvas: canvas, screenshots: input.map { [$0.image] } ?? [],
+                                            spatialContext: turn.context, localTarget: target, plan: plan, extraImages: turn.attachments,
                                             queue: reply.sentences, clock: clock) { event in
                     if case let .beatDone(beatID, beat) = event {
                         let (drawn, tips) = NextSteps.split(beat)   // suggestions are pills, not ink
@@ -632,7 +672,7 @@ private final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func changeActivity(_ activity: NotchActivity) {
         guard activity != self.activity else { return }
-        if self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
+        if settings.soundEffects && self.activity == .thinking && activity == .speaking { sounds.play(.notchOpen) }
         self.activity = activity
         switch activity {
         case .listening, .dictating: companion.setActivity(.listening)

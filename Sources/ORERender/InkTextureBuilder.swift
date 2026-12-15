@@ -96,21 +96,39 @@ struct InkTextureBuilder {
         let width = Int(ceil((CTLineGetTypographicBounds(line, &ascent, &descent, nil) + 4) * Double(scale)))
         let height = Int(ceil((ascent + descent + 4) * CGFloat(scale)))
         guard width > 0, height > 0 else { return nil }
-        var coverage = [UInt8](repeating: 0, count: width * height)
-        let didDraw = coverage.withUnsafeMutableBytes { raw -> Bool in
-            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
-            context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        let columns = glyphwise ? Self.glyphColumns(line, text: text, width: width, scale: scale) : nil
+        return try mask(at: point, width: width, height: height, columns: columns) { context in
             context.textPosition = CGPoint(x: 2, y: 2 + descent)
             CTLineDraw(line, context)
-            return true
         }
-        guard didDraw else { throw InkError("Could not rasterize CoreText") }
+    }
+
+    func fill(_ stroke: StrokePath) throws -> InkMap? {
+        let bounds = stroke.bounds
+        let origin = simd_max(bounds.lo, .zero)
+        let size = simd_min(bounds.hi, canvas) - origin
+        guard size.x > 0, size.y > 0, stroke.points.count > 2 else { return nil }
+        let width = Int(ceil(size.x * scale)), height = Int(ceil(size.y * scale))
+        return try mask(at: origin, width: width, height: height, columns: nil) { context in
+            context.translateBy(x: 0, y: CGFloat(height) / CGFloat(scale))
+            context.scaleBy(x: 1, y: -1)
+            context.addLines(between: stroke.points.map { CGPoint(x: CGFloat($0.x - origin.x), y: CGFloat($0.y - origin.y)) })
+            context.fillPath(using: .evenOdd)
+        }
+    }
+
+    private func mask(at point: InkPoint, width: Int, height: Int, columns: [Float]?,
+                      draw: (CGContext) -> Void) throws -> InkMap {
+        var coverage = [UInt8](repeating: 0, count: width * height)
+        try coverage.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { throw InkError("Could not rasterize ink") }
+            context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            draw(context)
+        }
         var pixels = [Float16](repeating: 0, count: coverage.count * 2)
-        // Reveal coordinate per pixel column: plain x, or (glyphwise) the letter index plus the position inside the letter.
-        let column: [Float] = glyphwise ? Self.glyphColumns(line, text: text, width: width, scale: scale)
-                                        : (0..<width).map { Float($0) / Float(width) }
+        let column = columns ?? (0..<width).map { Float($0) / Float(width) }
         for i in coverage.indices {
             pixels[2 * i] = Float16(column[i % width])
             pixels[2 * i + 1] = Float16(1 - Float(coverage[i]) / 255)
@@ -118,7 +136,7 @@ struct InkTextureBuilder {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: width,
                                                                    height: height, mipmapped: false)
         descriptor.usage = .shaderRead
-        guard let texture = device.makeTexture(descriptor: descriptor) else { throw InkError("Could not allocate text map") }
+        guard let texture = device.makeTexture(descriptor: descriptor) else { throw InkError("Could not allocate ink map") }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                         withBytes: pixels, bytesPerRow: width * 4)
         return InkMap(texture: texture, rect: SIMD4(point.x, point.y, Float(width) / scale, Float(height) / scale))

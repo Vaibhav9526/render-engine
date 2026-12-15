@@ -75,6 +75,7 @@ func parserTests() {
     var q = TTSChunkParser()
     check("garbage line is rejected", q.ingest(line: "not json") == nil)
 
+    check("invalid PCM cannot silently drop part of a sentence", q.ingest(line: #"{"audio_base64":"AA=="}"#) == nil)
     var pos = PlayedPosition(sampleRate: 24_000)
     pos.scheduled(frames: 12_000, at: 10.0); pos.scheduled(frames: 12_000, at: 10.0)
     check("position interpolates inside the playing buffer", abs(pos.seconds(at: 10.25) - 0.25) < 1e-9)
@@ -131,6 +132,14 @@ func agentTests() {
 
     let display = ScreenshotDisplay(number: 2, frame: CGRect(x: -1440, y: 100, width: 1440, height: 900),
                                     pixels: CGSize(width: 2880, height: 1800))
+    var titled = BeatStreamParser(canvas: canvas)
+    let voice = titled.feed(#"{"say":"Start on the left.","#)
+    let picture = titled.feed(#""text":"first diagram","marks":[{"do":"rect","rect":[10,20,120,60]}]}"# + "\n")
+    check("an extra title after speech preserves the first drawing without repeating speech",
+          voice.count == 1 && picture.count == 2 && picture.contains {
+              if case .beatDone(0, let beat) = $0 { return beat.marks.first?.kind == "rect" }
+              return false
+          })
     var repairs = BeatStreamParser(canvas: canvas, displays: [display])
     let points = repairs.feed(#"{"say":"Look here [POINT:1600,500:save button:screen2] and there [POINT:-20,9000:corner:screen2]. [POINT:none]","marks":[]}"#)
     let pointMarks = points.compactMap { event -> Mark? in
@@ -161,6 +170,12 @@ func agentTests() {
               if case .beatDone(_, let beat) = $0 { return beat.marks.first?.points?.last == CGPoint(x: 192, y: 100) }
               return false
           })
+    var diagram = BeatStreamParser(canvas: canvas)
+    let nodes = diagram.feed(##"{"say":"Connect the steps.","marks":[{"do":"arrow","pts":[[120,100],[198,100]]},{"do":"rect","rect":[200,60,150,80],"fill":"#6699AA"},{"do":"text","at":[240,90],"text":"Done"},{"do":"circle","at":[40,50],"r":12,"fill":false}]}"##)
+    check("sketch keeps a box fill and stops the arrow before the label", nodes.contains {
+        guard case .beatDone(_, let beat) = $0, beat.marks.count == 4 else { return false }
+        return beat.marks[1].tint == "#6699AA" && beat.marks[0].points?.last?.x == 198
+    })
     var alreadyKnown = BeatStreamParser(canvas: canvas)
     let knownTarget = alreadyKnown.feed(#"{"say":"Follow the arrow toward the visible target.","marks":[{"do":"rect","at":[200,90],"w":60,"h":40},{"do":"arrow","pts":[[20,100],[160,100]]}"#)
     let finished = alreadyKnown.feed("]}")
@@ -184,7 +199,7 @@ func agentTests() {
     let prompt = AgentPrompt.instructions(canvas: canvas)
     check("prompt requests say-first concise beats and omits word pins",
           prompt.contains("8–12 JSON Lines at most") && prompt.contains("6–12 words") && prompt.contains("\"say\" FIRST")
-          && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && !prompt.contains("#"))
+          && !prompt.contains("atWord") && prompt.contains("\"paint:leaf\"") && prompt.contains("\"tint\":\"#D67B59\""))
     check("prompt narrates one part per beat in a warm tone, uses 3D selectively, and grounds screen targets",
           prompt.contains("describes the part being shown in that beat")
           && prompt.contains("cheerful, warm, playful, light") && prompt.contains("MEDIUM POLICY")
@@ -201,8 +216,8 @@ func agentTests() {
     })
     let tooLong = #"{"say":"one two three four five six seven eight nine ten eleven twelve thirteen fourteen","marks":[]}"# + "\n"
     let emitted = bounded.feed(String(repeating: tooLong, count: 14))
-    check("validator caps spoken words and total beats", emitted.count == 22 &&
-          emitted.first == .sayReady(beatID: 1, say: "one two three four five six seven eight nine ten eleven twelve"))
+    check("validator preserves complete sentences within the beat limit", emitted.count == 22 &&
+          emitted.first == .sayReady(beatID: 1, say: "one two three four five six seven eight nine ten eleven twelve thirteen fourteen"))
 
     var materials = BeatStreamParser(canvas: canvas)
     let named = materials.feed(#"{"say":"These materials show the differences in this example.","marks":[{"do":"stage3d","rect":[10,20,200,160],"parts":[{"kind":"cyl","mat":"steel"},{"kind":"tube","mat":"glass","color":"sky"}]}]}"#)
@@ -217,6 +232,18 @@ func agentTests() {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 func sayQueueTests() {
+    let long = String(repeating: "A browser receives the address and opens a connection to the server. ", count: 4) + "Then it displays the complete page."
+    let complete = SayQueue()
+    complete.syncSpeechWithMarks = true
+    var heard = "", caption = ""
+    complete.onSay = { _, text in heard = text }
+    complete.onBeat = { _, beat in caption = beat.say }
+    var full = BeatStreamParser(canvas: CGSize(width: 800, height: 600))
+    complete.ingest(full.feed(#"{"say":"\#(long)","marks":[]}"#), at: 0)
+    complete.ingest(full.finish(), at: 1)
+    complete.flush()
+    check("speech and beat preserve the full ending beyond 12 words and 240 characters", heard == long && caption == long)
+
     var parser = BeatStreamParser(canvas: CGSize(width: 800, height: 600))
     let queue = SayQueue()
     var spoken: [String] = [], drawn = 0, order: [String] = []
@@ -259,9 +286,17 @@ final class AudioProbe: VoiceEvents {
 }
 
 func audioTests() {
+    let emptyProbe = AudioProbe()
+    let emptyPlayer = GaplessPlayer(events: emptyProbe)
+    emptyPlayer.endLine(2)
+    emptyPlayer.endLine(1)
+    emptyPlayer.endLine(0)
+    check("failed speech lines arriving out of order all finish", emptyProbe.log == ["end0", "end1", "end2"])
     let probe = AudioProbe()
     let player = GaplessPlayer(events: probe)
     player.muted = true
+    var progress: [Int: Double] = [:]
+    player.onProgress = { line, seconds, _ in progress[line] = seconds }
     var meteredLevels: [Float] = []
     player.onLevel = { meteredLevels.append($0) }
     // Queue a steady nonzero signal and silence, both muted at the output device.
@@ -272,6 +307,7 @@ func audioTests() {
     let until = Date().addingTimeInterval(4)
     while Date() < until, !probe.log.contains("end1") { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     player.stop()
+    check("the drawing clock tracks each audible line separately", progress[0] == 0.5 && progress[1] == 0.4)
     check("voice meter follows the current PCM and returns to zero when idle",
           meteredLevels.contains(where: { abs($0 - 0.5) < 0.01 }) && meteredLevels.last == 0)
     check("both sentences started and finished", probe.log.contains("start0") && probe.log.contains("end0") && probe.log.contains("start1") && probe.log.contains("end1"))
@@ -330,6 +366,16 @@ func spatialTests() {
     var circle = Trail()
     for i in 0...40 { let a = Double(i) / 40 * 2 * .pi; circle.add(x: 500 + 80 * cos(a), y: 400 + 80 * sin(a), at: Double(i) * 0.02) }
     check("a loop is a circle with its bounding box", { if case let .circle(r) = circle.classify() { return abs(r.width - 160) < 1 } ; return false }())
+    var approached = Trail()
+    approached.add(x: 20, y: 40, at: 0)
+    for point in circle.points { approached.add(x: point.x, y: point.y, at: point.t + 0.3) }
+    check("a loop excludes the path to the selection", approached.classify() == circle.classify())
+    var stopped = Trail()
+    stopped.add(x: 10, y: 10, at: 0)
+    stopped.add(x: 160, y: 90, at: 0.2)
+    stopped.add(x: 260, y: 90, at: 0.3)
+    stopped.add(x: 260, y: 90, at: 1)
+    check("motion followed by a dwell selects the final target", stopped.classify() == .hover(x: 260, y: 90))
     var swipe = Trail()
     for i in 0...30 { swipe.add(x: 100 + Double(i) * 10, y: 200, at: Double(i) * 0.02) }
     check("a straight swipe is a stroke", { if case .stroke = swipe.classify() { return true }; return false }())
@@ -402,6 +448,7 @@ func appTests() {
     missingSounds.play(.done)
     missingSounds.play(.done)
     check("a missing sound plays silently and is looked up once", lookups == 1)
+    check("switching off Sarvam sharing stops the display stream immediately", AppShell.testStopSharing())
     check("Settings Paste stores private-pasteboard text and Edit registers Command-V", AppShell.testSettingsPaste())
 
     var chord = TalkChord()
@@ -571,6 +618,31 @@ func realModelStageTests() {
 }
 
 func stageBuilderTests() {
+    let wheel = """
+    [{"kind":"torus","pos":[0,1,0],"r":2,"tube":0.04},
+     {"kind":"cyl","pos":[0,1,0],"h":1,"r":0.03,"around":{"n":12,"axis":"z","offset":[0,1.5,0]}},
+     {"kind":"torus","pos":[0,1,0],"axis":"x","r":2,"tube":0.04}]
+    """
+    let rods = """
+    [{"kind":"tube","pos":[1,0,0],"axis":"z","r":0.29,"inner":0.265,"h":0.028},
+     {"kind":"cyl","pos":[1,0.155,0.028],"h":0.225,"r":0.003,"around":{"n":16,"axis":"z","offset":[0,0,0]}}]
+    """
+    let radial = """
+    [{"kind":"torus","pos":[0,0,0],"axis":"z","r":0.86,"tube":0.09},
+     {"kind":"cyl","pos":[0,0,0],"axis":"z","r":0.13,"h":0.34},
+     {"kind":"cyl","pos":[0,0,0],"axis":"z","r":0.014,"h":0.74,"around":{"n":32,"axis":"z","offset":[0,0.5,0]}}]
+    """
+    let members = (try? JSONDecoder().decode([StagePartMotion].self, from: Data(radial.utf8))) ?? []
+    check("a repeated rod matching both surfaces aligns radially, an isolated one keeps its direction",
+          RingRepair.apply(members).last?.shape?.axis == [0,1,0]
+          && RingRepair.apply(Array(members.suffix(1))).last?.shape?.axis == [0,0,1])
+    let rod = RingRepair.apply((try? JSONDecoder().decode([StagePartMotion].self, from: Data(rods.utf8))) ?? []).last
+    check("radial rods pivot at their rim and reach its midplane",
+          rod?.pos == [1,0,0] && abs((rod?.shape?.around?.offset?[1] ?? 0) - 0.15375) < 0.0001
+          && abs((rod?.shape?.axis?[2] ?? 0) + 0.028) < 0.0001)
+    let rims = RingRepair.apply((try? JSONDecoder().decode([StagePartMotion].self, from: Data(wheel.utf8))) ?? [])
+    check("rims align with radial spokes unless explicitly oriented",
+          rims.first?.shape?.axis == [0,0,1] && rims.last?.shape?.axis == [1,0,0])
     func part(_ pos: [Float], _ scale: [Float]) -> StagePart {
         StagePart(kind: "box", pos: SIMD3(pos[0], pos[1], pos[2]), scale: SIMD3(scale[0], scale[1], scale[2]))
     }

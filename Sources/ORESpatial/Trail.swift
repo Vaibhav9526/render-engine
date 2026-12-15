@@ -41,18 +41,37 @@ public struct Trail {
 
     /// hover: barely moved for a moment. circle: a long path that comes back near its start. stroke: any other long path.
     public func classify(hoverRadius: Double = 14, minHoverTime: Double = 0.3) -> Gesture {
-        guard let first = points.first, let last = points.last else { return .none }
+        guard let last = points.last else { return .none }
         let len = length
         let box = bounds
-        if len < hoverRadius * 2, box.width <= hoverRadius * 2, box.height <= hoverRadius * 2 {
+        if box.width <= hoverRadius * 2, box.height <= hoverRadius * 2 {
             guard duration >= minHoverTime else { return .none }
             let cx = points.reduce(0) { $0 + $1.x } / Double(points.count)
             let cy = points.reduce(0) { $0 + $1.y } / Double(points.count)
             return .hover(x: cx, y: cy)
         }
+        // Search backwards from release. Exclude the approach to a loop from its crop.
+        var region = CGRect(x: last.x, y: last.y, width: 0, height: 0)
+        var previous = last
+        var twiceArea = 0.0
+        var loop: CGRect?
+        for point in points.dropLast().reversed() {
+            region = region.union(CGRect(x: point.x, y: point.y, width: 0, height: 0))
+            twiceArea += (point.x - last.x) * (previous.y - last.y) - (point.y - last.y) * (previous.x - last.x)
+            previous = point
+            let gap = hypot(point.x - last.x, point.y - last.y)
+            if min(region.width, region.height) > 24, gap < 0.32 * hypot(region.width, region.height),
+               abs(twiceArea) > 0.8 * region.width * region.height {
+                loop = region
+            } else if loop != nil { break }
+        }
+        if let loop { return .circle(loop) }
+        // Moving onto a target and pausing there is a point, even after a long approach.
+        let rest = points.last { hypot($0.x - last.x, $0.y - last.y) > hoverRadius }
+        if let rest, lastTime - rest.t >= minHoverTime, points.count > 2 {
+            return .hover(x: last.x, y: last.y)
+        }
         guard len > 60 else { return .none }
-        let closure = hypot(last.x - first.x, last.y - first.y) / len
-        if closure < 0.25, box.width > 24, box.height > 24 { return .circle(box) }
         return .stroke(box)
     }
 

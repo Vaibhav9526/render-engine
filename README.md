@@ -95,6 +95,13 @@ tip while the label writes itself, then retracts once everything is done. It is 
 4. **Draw.** The Metal renderer builds the 3D stage and the ink, places the labels and moves the guide cursor.
 5. **Speak.** ElevenLabs speaks each sentence once its drawing is on screen.
 
+During a Sarvam 3D answer, ORE checks the latest model preview at most once every two seconds, one request at a time.
+With **Send screenshots to Sarvam** on, continuous capture starts during Thinking, before the first model appears.
+ScreenCaptureKit samples the drawing display at up to four frames per second, excluding ORE windows and audio.
+The initial request uses the latest available frame unless the original frame is needed for a pointer or text match.
+Each 3D check receives only the latest frame. Capture stops when sharing is disabled or the answer ends or is dismissed.
+Longer answers can use more API tokens.
+
 | Module | Role |
 |---|---|
 | `OREAgent` | Prompt, providers (Sarvam, Codex, Gemini, opencode), Prism router, streaming beat parser |
@@ -134,7 +141,7 @@ on your Mac and are never committed. Screenshots go to the model only when *Send
 | Variable | Default | Effect |
 |---|---|---|
 | `ORE_PROVIDER` | `sarvam` | `sarvam`, `codex`, `gemini`, `opencode` |
-| `ORE_SARVAM_MODEL` | `deepseekv4.1-flash-1017` | any model on Sarvam; with `ORE_SARVAM_BASE_URL`, any OpenAI-style endpoint (OpenRouter works) |
+| `ORE_SARVAM_MODEL` | `deepseekv4.1-flash-1017` | the Sarvam model for drawings |
 | `ORE_SARVAM_REASONING` | `low` | thinking level for detailed drawings: `none`, `low`, `medium`, `high` |
 | `ORE_PRISM` | on | `0` turns the Prism router off |
 | `ORE_NO_REFERENCES` | unset | set to skip the Wikipedia photo and summary lookup |

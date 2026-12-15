@@ -29,8 +29,11 @@ public enum InkTimeline {
             let natural = beat.marks.dropLast().reduce(0) { $0 + $1.advance } + (beat.marks.last?.duration ?? 0)
             let length = scene.lineDurations?[index] ?? natural
             let line = LinePlanner.plan(beat.marks, lineDuration: length)
+            // A dense sketch must finish inside its sentence even when the natural pace hits the floor.
+            let end = line.marks.map { $0.start + $0.duration }.max() ?? 0
+            let fit = !beat.say.isEmpty && length > 0 && end > length ? length / end : 1
             for mark in line.marks {
-                output.append((beat.marks[mark.index], MarkPlacement(index: output.count, start: time + mark.start, duration: mark.duration)))
+                output.append((beat.marks[mark.index], MarkPlacement(index: output.count, start: time + mark.start * fit, duration: mark.duration * fit)))
             }
             time += length
         }

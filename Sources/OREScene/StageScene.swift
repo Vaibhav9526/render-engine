@@ -262,16 +262,20 @@ extension StageEmitter {
 /// When each part of the current stage starts growing in. Parts built up beat by beat ("step") have their own start; every other
 /// part keeps the quick staggered pop-in. The scene is authoritative: the renderer sets this when it builds a stage.
 public enum StageSchedule {
+    /// An offscreen renderer must never overwrite the live guide and animation clock.
+    @TaskLocal public static var preview: [Double?]?
     nonisolated(unsafe) public static var appear: [Double?] = []
     public static let advance = 0.12
 
     public static func use(parts: [StagePart]) {
+        guard preview == nil else { return }
         appear = parts.contains { $0.appearAt != nil } ? parts.map(\.appearAt) : []
     }
 
     /// Stage seconds at which part `index` (0 based) starts growing.
     public static func start(index: Int) -> Double {
-        if index >= 0, index < appear.count, let at = appear[index] { return at }
+        let times = preview ?? appear
+        if index >= 0, index < times.count, let at = times[index] { return at }
         return Double(index + 1) * advance
     }
 }

@@ -152,6 +152,10 @@ public struct GeminiImage: Equatable {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                         kCGImageSourceThumbnailMaxPixelSize: min(max(w, h), maxEdge)]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return prepare(frame: image, quality: quality, originalWidth: w, originalHeight: h)
+    }
+
+    public static func prepare(frame image: CGImage, quality: Double = 0.8, originalWidth: Int? = nil, originalHeight: Int? = nil) -> GeminiImage? {
         let out = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         // JPEG has no alpha: flatten onto white so transparent areas do not turn black.
@@ -163,7 +167,7 @@ public struct GeminiImage: Equatable {
         let flat = context?.makeImage() ?? image
         CGImageDestinationAddImage(destination, flat, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
-        return GeminiImage(data: out as Data, originalWidth: w, originalHeight: h, width: image.width, height: image.height)
+        return GeminiImage(data: out as Data, originalWidth: originalWidth ?? image.width, originalHeight: originalHeight ?? image.height, width: image.width, height: image.height)
     }
 
     var part: [String: Any] { ["inlineData": ["mimeType": mimeType, "data": data.base64EncodedString()]] }

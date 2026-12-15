@@ -44,7 +44,7 @@ enum Geometry {
         let dashed = isDashed(mark)
         let guide = isGuide(mark)
         var size = mark.size.map { Float($0) } ?? (dashed ? 2.8 : (mark.tool == "pencil" ? 1.8 : 4))
-        let wobble: Float = mark.tool == "pencil" ? 0.55 : 0.9
+        let wobble: Float = mark.tool == "pencil" ? 0.55 : min(0.65, size * 0.14)
         var rng = SeededRandom(seed: UInt64(index &* 7919 &+ 17))
 
         var raw: [InkPoint]
@@ -142,8 +142,11 @@ enum Geometry {
     static func catmullRom(_ p: [InkPoint]) -> [InkPoint] {
         guard p.count >= 3 else { return p }
         var out: [InkPoint] = []
+        let closed = p.count > 3 && p.first == p.last
         for i in 0..<(p.count - 1) {
-            let p0 = p[max(i - 1, 0)], p1 = p[i], p2 = p[i + 1], p3 = p[min(i + 2, p.count - 1)]
+            let p0 = p[closed && i == 0 ? p.count - 2 : max(i - 1, 0)]
+            let p1 = p[i], p2 = p[i + 1]
+            let p3 = p[closed && i == p.count - 2 ? 1 : min(i + 2, p.count - 1)]
             let steps = max(min(512, Int(simd_distance(p1, p2) / 4)), 4)
             for s in 0..<steps {
                 let t = Float(s) / Float(steps)

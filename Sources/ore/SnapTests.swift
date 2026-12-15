@@ -60,6 +60,12 @@ func snapTests() {
     let item = ScreenTextBox(text: "Mixer", rect: CGRect(x: 40, y: 300, width: 60, height: 20), isLine: true)
     let boxes = [heading] + words + [item]
 
+    let terms = ScreenSnap.searchTerms("Where is the Mixer button?") ?? []
+    check("voice search locates a single label", ScreenSnap.uniqueMatch(terms, boxes: boxes) == item.rect.insetBy(dx: -4, dy: -4))
+    check("voice search declines duplicate labels", ScreenSnap.uniqueMatch(terms, boxes: boxes + [ScreenTextBox(text: "Mixer", rect: heading.rect)]) == nil)
+    check("voice search merges line and word hits", ScreenSnap.uniqueMatch(["producer", "studio", "settings"], boxes: boxes) == heading.rect.insetBy(dx: -4, dy: -4))
+    check("voice search ignores modelling requests", ScreenSnap.searchTerms("Draw a mixer") == nil)
+
     let underlineOff = mk("underline") { $0.points = [CGPoint(x: 290, y: 160), CGPoint(x: 400, y: 168)]; $0.tool = "dashed" }
     let tag = mk("tag") { $0.at = CGPoint(x: 340, y: 190); $0.text = "Producer" }
     let snappedA = ScreenSnap.apply(to: [underlineOff, tag], boxes: boxes)

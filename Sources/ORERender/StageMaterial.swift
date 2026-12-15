@@ -37,6 +37,8 @@ struct StageMaterial {
         // Normal-incidence reflectance for n = 1.50 (glass) and n = 1.33 (water).
         "glass": .init(hex: 0x9ebfcb, roughness: 0.11, metalness: 0, coat: 0.55, coatRoughness: 0.12, interfaceReflectance: 0.04, opacity: 0.24),
         "water": .init(hex: 0x3f7390, roughness: 0.17, metalness: 0, coat: 0.32, coatRoughness: 0.16, interfaceReflectance: 0.02, opacity: 0.35),
+        "stone": .init(hex: 0xc4b39b, roughness: 0.91, metalness: 0, coat: 0, coatRoughness: 0.9),
+        "clay": .init(hex: 0xb96c50, roughness: 0.84, metalness: 0, coat: 0, coatRoughness: 0.8),
         "wood": .init(hex: 0xc99a68, roughness: 0.63, metalness: 0, coat: 0.17, coatRoughness: 0.40),
         "ceramic": .init(hex: 0xfaf7f0, roughness: 0.33, metalness: 0, coat: 0.65, coatRoughness: 0.18),
         "paper": .init(hex: 0xe8e6e1, roughness: 0.93, metalness: 0, coat: 0, coatRoughness: 0.70),

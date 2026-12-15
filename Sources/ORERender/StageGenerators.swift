@@ -29,6 +29,7 @@ extension MeshData {
             n = l > 1e-12 ? n / l : SIMD3(0, 1, 0)
             out.vertices += [p.x, p.y, p.z, n.x, n.y, n.z]
         }
+        out.batches = batches
         out.indices = indices
         if simd_determinant(lin) < 0 {
             for t in stride(from: 0, to: out.indices.count - 2, by: 3) { out.indices.swapAt(t + 1, t + 2) }
@@ -67,7 +68,9 @@ enum StageGenerators {
     static func key(_ part: StagePart) -> String {
         let kind = part.kind.lowercased()
         let shape = part.shape.flatMap { $0.isEmpty ? nil : $0 }
-        let encoded = shape.flatMap { try? JSONEncoder().encode($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let encoded = shape.flatMap { try? encoder.encode($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let scale = part.scale ?? SIMD3(repeating: 1)
         // A shaped part with an even scale shares its mesh whatever the scale; the scale is applied by the stage.
         let even = shape != nil && abs(scale.x) == abs(scale.y) && abs(scale.y) == abs(scale.z) && scale.x > 0
@@ -375,12 +378,11 @@ enum StageGenerators {
         }
         for (ring, direction) in [(first, Float(-1)), (sections[sections.count - 1], 1)] {
             let normal = SIMD3<Float>(0, direction, 0)
-            let centre = mesh.add(ring.reduce(.zero, +) / Float(count), normal)
             let indices = ring.map { mesh.add($0, normal) }
-            for j in indices.indices {
-                let a = indices[j], b = indices[(j + 1) % count]
-                if orientation * direction < 0 { MeshFactory.triangle(&mesh, centre, a, b) }
-                else { MeshFactory.triangle(&mesh, centre, b, a) }
+            // A fan from the centroid crosses the boundary of a concave section.
+            for (a, b, c) in earClip(ring.map({ SIMD2($0.x, $0.z) })) {
+                if direction > 0 { MeshFactory.triangle(&mesh, indices[a], indices[c], indices[b]) }
+                else { MeshFactory.triangle(&mesh, indices[a], indices[b], indices[c]) }
             }
         }
         return mesh
@@ -406,6 +408,7 @@ enum StageGenerators {
         for k in 0..<count {
             out.append(blade.transformed(float4x4(simd_quatf(angle: 2 * .pi * Float(k) / Float(count), axis: axis))))
         }
+        out.batches = count
         return out
     }
 
@@ -413,6 +416,7 @@ enum StageGenerators {
         let count = max(1, min(min(n, 256), maxTotalVertices / max(base.vertexCount, 1)))
         var out = MeshData()
         for k in 0..<count { out.append(base.transformed(Mat.translation(step * Float(k)))) }
+        out.batches = count
         return out
     }
 
@@ -859,14 +863,17 @@ enum StageGenerators {
         var tangents: [SIMD3<Float>] = []
         for i in line.indices {
             let a = line[max(i - 1, 0)], b = line[min(i + 1, line.count - 1)]
-            tangents.append(simd_normalize(b - a))
+            let delta = b - a
+            tangents.append(simd_length(delta) > 1e-6 ? simd_normalize(delta) : simd_normalize(b - line[i]))
         }
         // Parallel transport keeps the frame from twisting along the curve.
         var seed = abs(tangents[0].y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3<Float>(1, 0, 0)
         var normals: [SIMD3<Float>] = []
         for t in tangents {
             var n = seed - simd_dot(seed, t) * t
-            if simd_length(n) < 1e-5 { n = simd_cross(t, SIMD3(0, 0, 1)) }
+            if simd_length(n) < 1e-5 {
+                n = simd_cross(t, abs(t.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0))
+            }
             n = simd_normalize(n)
             normals.append(n)
             seed = n

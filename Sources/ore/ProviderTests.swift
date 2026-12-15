@@ -83,6 +83,28 @@ func providerTests() {
     // Sarvam Prism routes a drawing: simple subjects skip thinking and the lookup.
     let prismSure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.91,"detailed":0.09}},"medium":{"type":"choice","choice":"model3d","probabilities":{"model3d":0.88,"talk":0.12}}}}"#.utf8)
     let prismUnsure = Data(#"{"answers":{"detail":{"type":"choice","choice":"simple","probabilities":{"simple":0.6,"detailed":0.4}},"medium":{"type":"choice","choice":"talk","probabilities":{"talk":0.5,"model3d":0.5}}}}"#.utf8)
+    check("explicit sketch requests override physical subject routing",
+          PrismRouter.requestedMedium("Sketch a human torso") == .sketch
+          && PrismRouter.requestedMedium("Draw a 2D violin") == .sketch
+          && PrismRouter.requestedMedium("Build a 3D model from this sketch") == .model3d
+          && PrismRouter.requestedMedium("Draw a violin") == nil)
+    check("a sketch reference search uses the subject before the label instructions",
+          ReferenceLookup.subject(of: "Sketch a botanical leaf in color, label the veins and stem") == "botanical leaf")
+    check("route the teaching goal without a spoken medium",
+          PrismRouter.resolve("How does a water cycle work?", predicted: .model3d, spatial: false) == .sketch
+          && PrismRouter.resolve("Explain how the gears mesh", predicted: .talk, spatial: false) == .model3d
+          && PrismRouter.resolve("Explain this", predicted: .card, spatial: true) == nil
+          && PrismRouter.resolve("Just talk about the water cycle", predicted: .sketch, spatial: false) == .talk
+          && !MediumGuard.isTalkOnly("Are you able to sketch an apple?")
+          && !PrismRouter.Decision(medium: .sketch).needsReference)
+    check("straightforward diagrams skip extra planning while detailed drawings keep it",
+          PrismRouter.quickDiagram("How does a request travel from browser to server?")
+          && !PrismRouter.quickDiagram("Draw a detailed water cycle")
+          && !PrismRouter.quickDiagram("Sketch an orchid"))
+    check("ordinary models take the direct path while detailed and cutaway requests keep planning",
+          !PrismRouter.Decision(medium: .model3d).needsPlanning("Show a wheel")
+          && PrismRouter.Decision(detail: .simple).needsPlanning("Make a cutaway of the pump")
+          && PrismRouter.Decision(detail: .detailed).needsPlanning("Show a gearbox"))
     let prismRequest = try? PrismRouter.request(question: "draw a cup", key: "k")
     let prismBody = prismRequest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     let prismQuestions = prismBody?["questions"] as? [String: Any]

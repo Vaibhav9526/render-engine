@@ -7,6 +7,34 @@ import simd
 /// Checks for part bounds that come from the real generated meshes (occlusion, label anchors, sheet sizing) and for the camera that
 /// fits the visible extents, with the cutaway sway.
 func framingTests() {
+    let assembly = agentScene([
+        stageLine(#"{"kind":"box","name":"base","size":[4,1,3],"pos":[2,1,0]}"#),
+        stageLine(#"{"kind":"cyl","name":"post","r":0.25,"h":3,"attach":"Base:top"},{"kind":"box","name":"arm","size":[2,1,1],"rot":[0,0,90],"attach":"post:right"},{"kind":"sphere","name":"free","r":1,"attach":"missing:top","pos":[3,4,5]}"#)
+    ]).stage?.parts ?? []
+    check("face joints across beats respect rotation and preserve unresolved positions",
+          assembly.count == 4 && assembly[1].pos == SIMD3(2,3,0)
+          && simd_distance(assembly[2].pos ?? .zero, SIMD3(2.75,3,0)) < 0.001
+          && assembly[3].pos == SIMD3(3,4,5))
+    let column = agentScene([stageLine(#"{"kind":"box","size":[1,0.34,1]},{"kind":"cyl","r":0.075,"h":1.55,"pos":[0,0.15,0]},{"kind":"sphere","r":0.13,"pos":[0,1.7,0]}"#)])
+    check("a strut authored from its lower end reaches the next joint",
+          abs((column.stage?.parts.dropFirst().first?.pos?.y ?? 0) - 0.925) < 0.001)
+    if var stage = agentScene([stageLine(#"{"kind":"box","size":[2,1,2]},{"kind":"box","size":[1,1,1],"pos":[0,1.5,0]}"#)]).stage,
+       let joint = try? JSONDecoder().decode(StageSolver.Joint.self, from: Data(#"{"move":2,"onto":1,"face":"top"}"#.utf8)) {
+        check("visual check closes a detached part exactly once",
+              StageSeating.closeGap(joint, in: &stage) && stage.parts[1].pos == SIMD3(0,1,0)
+              && !StageSeating.closeGap(joint, in: &stage))
+        stage.parts[1].pos = SIMD3(0,1.5,0)
+        stage.parts.append(StagePart(kind: "box", pos: SIMD3(0,2.5,0)))
+        check("visual check cannot pull a connected assembly apart", !StageSeating.closeGap(joint, in: &stage))
+        stage.parts.removeAll()
+        check("visual check rejects missing part indices", !StageSeating.closeGap(joint, in: &stage))
+    } else { check("visual check fixture builds", false) }
+    let live = StageSchedule.start(index: 0)
+    let isolated = StageSchedule.$preview.withValue([77]) {
+        StageSchedule.use(parts: [])
+        return StageSchedule.start(index: 0)
+    }
+    check("review frames leave the live build clock unchanged", isolated == 77 && StageSchedule.start(index: 0) == live)
     occlusionWithGeneratorParts()
     boundsMatchMeshes()
     sheetSizingMatchesRenderer()

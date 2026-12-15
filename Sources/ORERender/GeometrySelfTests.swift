@@ -185,6 +185,23 @@ func geometrySelfTests() -> [(String, Bool)] {
                    closed(separated) && almost(separated.bounds.high.y, -0.4) && !caps.isEmpty
                    && caps.allSatisfy { abs(separated.position($0).x) >= 0.5499 }))
 
+    let twisted = try? JSONDecoder().decode(StageShape.self, from: Data("""
+    {"rings":[[-1,0.5,0.2],[0,0.8,0.3,0.2,0,30],[1,0.4,0.1,0.3,0,60]],"copies":{"n":3,"step":[2,0,0]}}
+    """.utf8))
+    let halfTurn = try? JSONDecoder().decode(StageShape.self, from: Data("""
+    {"rings":[[0,1,0.2],[2,1,0.2,0,0,180]]}
+    """.utf8))
+    let rings = halfTurn?.loftSections ?? []
+    checks.append(("geometry: a half-turn preserves its width midway", rings.count > 2
+                   && almost(abs(rings[rings.count / 2][0].z), 1)))
+    let ribbed = try? JSONDecoder().decode(StageShape.self, from: Data("""
+    {"rings":[[0,1,1],[2,0.5,0.4]],"flutes":24,"relief":0.08}
+    """.utf8))
+    let ribMesh = StageGenerators.shaped("loft", ribbed ?? StageShape())
+    checks.append(("geometry: surface ribs follow a taper and remain sealed", closed(ribMesh) && almost(ribMesh.bounds.high.x, 1.08)))
+    let loftCopies = StageGenerators.shaped("loft", twisted ?? StageShape())
+    checks.append(("geometry: twisted asymmetric sections form three complete closed copies",
+                   loftCopies.batches == 3 && closed(loftCopies) && loftCopies.bounds.high.x > 4.4))
     var loft = StageShape()
     let bottom: [[Float]] = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]
     loft.sections = [bottom, bottom.map { [$0[0] / 2, 1, $0[2] / 2] }]

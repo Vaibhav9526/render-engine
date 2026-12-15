@@ -8,7 +8,7 @@ import OREScene
 public enum SubjectGuard {
     private static let verbs = ["draw", "sketch", "show", "render", "illustrate", "build", "make", "model", "create", "paint"]
     private static let fillers: Set<String> = ["a", "an", "the", "me", "us", "some", "one", "please", "simple", "small", "big", "little",
-                                                "quick", "nice", "cute", "3d", "2d", "model", "drawing", "picture", "diagram", "sketch",
+                                                "quick", "nice", "cute", "3d", "2d", "model", "drawing", "picture", "cutaway", "labels", "labelled", "labeled", "diagram", "sketch",
                                                 "of", "for", "my", "your", "in", "with", "on", "and", "to", "how", "it", "this", "that"]
     private static let aliases = ["rubic": "rubik", "rubix": "rubik", "rubick": "rubik", "rubiks": "rubik", "rubics": "rubik"]
 
@@ -40,7 +40,7 @@ public enum SubjectGuard {
         guard let subject else { return "" }
         return """
 
-        The person asked you to DRAW: "\(subject)". Draw exactly that, not a simpler or more generic object. Put its name in the card title, \
+        The person asked you to DRAW: "\(subject)". Draw exactly that, not a simpler or more generic object. Say its name, \
         build the features that make it that object and not its plain relative (a Rubik's cube is a 3 by 3 grid of coloured stickers on \
         every face, not a plain cube; a clock has a face, numbers and hands), and label parts only if they exist in the drawing.
         """

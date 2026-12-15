@@ -90,7 +90,7 @@ struct SceneValidator {
         mark.radiusY = wire.radiusY.flatMap { $0 >= 1 ? $0 : nil }
         mark.size = wire.size.map { min(max($0, 1), 80) }
         mark.color = wire.color
-        mark.tint = wire.tint
+        mark.tint = wire.tint ?? wire.fill?.value
         mark.board = wire.board
         mark.style = wire.style
         mark.tool = wire.tool
@@ -194,10 +194,11 @@ struct SceneValidator {
             if let cue = pointCue(text[content]) { cues.append(cue) }
         }
         say += text[last...]
-        let compact = say.split(whereSeparator: \.isWhitespace).prefix(12).joined(separator: " ")
+        // Sentence length is a generation preference. The player and captions need every word.
+        let compact = say.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let narration = matches.isEmpty ? compact :
             compact.replacingOccurrences(of: #" +([,.!?;:])"#, with: "$1", options: .regularExpression)
-        return (String(narration.prefix(240)), cues)
+        return (narration, cues)
     }
 
     private func pointCue(_ content: Substring) -> Mark? {
@@ -226,6 +227,8 @@ struct SceneValidator {
         var arrow = marks[index]
         guard arrow.kind == "arrow", var points = arrow.points, let tail = points.first, let tip = points.last else { return arrow }
         let targets = marks.enumerated().compactMap { offset, mark in bounds(of: mark).map { (offset, $0) } }
+        // A connector may arrive with just its destination. Never extend it past that box to its text.
+        if targets.contains(where: { marks[$0.0].kind == "rect" && distance(tip, $0.1) < 12 }) { return arrow }
         let source = targets.min { distance(tail, $0.1) < distance(tail, $1.1) }
             .flatMap { distance(tail, $0.1) < 80 ? $0.0 : nil }
         let direction = CGPoint(x: tip.x - tail.x, y: tip.y - tail.y)
@@ -274,7 +277,14 @@ struct SceneValidator {
 }
 
 // Only the fields understood by OREScene are decoded. Model timing metadata is ignored.
+// Some providers also emit boolean fill flags. Ignore them without losing the entire stroke.
+private struct FillColor: Decodable {
+    let value: String?
+    init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(String.self) }
+}
+
 private struct WireMark: Decodable {
+    let fill: FillColor?
     let kind: String
     let text: String?
     let at: [Double]?
@@ -306,7 +316,7 @@ private struct WireMark: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case kind = "do", points = "pts", width = "w", height = "h", radius = "r", radiusX = "rx", radiusY = "ry"
-        case text, at, rect, size, color, tint, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, camera, motion, emitters, side, sfx
+        case text, at, rect, size, color, tint, fill, board, style, tool, dash, pad, animate, cardID, stageID, partID, parts, camera, motion, emitters, side, sfx
     }
 }
 

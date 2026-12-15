@@ -3,7 +3,7 @@ import simd
 
 /// Expands compact parts and resolves their rest positions in declaration order.
 public enum StageSolver {
-    private struct Bounds {
+    struct Bounds {
         var low: SIMD3<Float>
         var high: SIMD3<Float>
         var center: SIMD3<Float> { (low + high) / 2 }
@@ -96,9 +96,7 @@ public enum StageSolver {
                 warnings.append("\(part.name): attach needs left, right, top, bottom, front or back; placed at origin")
                 return .zero
             }
-            let axis = normal.x != 0 ? 0 : (normal.y != 0 ? 1 : 2)
-            contactAxis = axis
-            shift[axis] = normal[axis] > 0 ? target.high[axis] - group.low[axis] : target.low[axis] - group.high[axis]
+            contactAxis = contact(normal, group: group, target: target, shift: &shift)
         default:
             warnings.append("\(part.name): unknown relation '\(relation.kind)'; placed at origin")
             return .zero
@@ -117,7 +115,57 @@ public enum StageSolver {
         return shift
     }
 
-    private static func face(_ side: String) -> SIMD3<Float>? {
+    private static func contact(_ normal: SIMD3<Float>, group: Bounds, target: Bounds, shift: inout SIMD3<Float>) -> Int {
+        let axis = normal.x != 0 ? 0 : (normal.y != 0 ? 1 : 2)
+        shift[axis] = normal[axis] > 0 ? target.high[axis] - group.low[axis] : target.low[axis] - group.high[axis]
+        return axis
+    }
+
+    // Resolve after progressive beats merge, using repaired dimensions and rotations.
+    static func position(_ part: StagePart, attachedTo spec: String, keys: [String], parts: [StagePart]) -> SIMD3<Float>? {
+        let fields = spec.lowercased().split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.count == 2, !fields[0].isEmpty, let index = keys.firstIndex(of: fields[0]),
+              let normal = face(fields[1]) else { return nil }
+        let target = bounds(parts[index]).shifted(parts[index].pos ?? .zero)
+        let group = bounds(part)
+        var shift = target.center - group.center
+        _ = contact(normal, group: group, target: target, shift: &shift)
+        return shift.x.isFinite && shift.y.isFinite && shift.z.isFinite ? shift : nil
+    }
+
+    // Some replies give a strut's start as its centre. Require both a supporting face
+    // at that point and the next joint one full length away before moving anything.
+    static func repairStrutOrigins(_ parts: inout [StagePartMotion]) {
+        for i in parts.indices.dropFirst().dropLast() {
+            let base = parts[i - 1], strut = parts[i], end = parts[i + 1]
+            guard ["cyl", "cylinder", "tube", "box"].contains(strut.kind.lowercased()),
+                  base.attach == nil, strut.attach == nil, end.attach == nil,
+                  strut.shape?.from == nil, strut.shape?.to == nil, strut.rot == nil,
+                  strut.shape?.around == nil, strut.shape?.copies == nil, strut.pose == nil,
+                  let start = vector(strut.pos), let joint = vector(end.pos) else { continue }
+            let size = bounds(strut).size
+            let length = size.max()
+            guard length.isFinite, length > 0, let axis = (0..<3).first(where: { size[$0] == length }),
+                  (0..<3).allSatisfy({ $0 == axis || size[$0] * 3 < length }) else { continue }
+            var span = SIMD3<Float>.zero
+            span[axis] = joint[axis] > start[axis] ? length : -length
+            guard simd_distance(start + span, joint) < length * 0.02 else { continue }
+            let support = bounds(base).shifted(vector(base.pos) ?? .zero)
+            var anchor = support.center
+            anchor[axis] = span[axis] > 0 ? support.high[axis] : support.low[axis]
+            if simd_distance(start, anchor) < length * 0.03 {
+                parts[i].pos = coordinates(start + span / 2)
+            }
+        }
+    }
+
+    public struct Joint: Decodable {
+        public let move: Int
+        public let onto: Int
+        public let face: String
+    }
+
+    public static func face(_ side: String) -> SIMD3<Float>? {
         switch side.lowercased() {
         case "left": return SIMD3(-1, 0, 0)
         case "right": return SIMD3(1, 0, 0)
@@ -382,22 +430,13 @@ public enum StageSolver {
     private static func bounds(_ motion: StagePartMotion) -> Bounds {
         let part = StageRepair.apply(StagePart(kind: motion.kind, scale: vector(motion.scale),
                                                 rot: vector(motion.rot), shape: motion.shape)).part
-        var approximate = StageRepair.approximateBounds(of: part)
-        if approximate == nil {
-            // Bounds doesn't yet know the profile/SDF primitives. Give it a loft envelope
-            // so it applies the same axis, repetition, stretch and scale as any other shape.
-            var proxy = part
-            proxy.kind = "loft"
-            var shape = part.shape ?? StageShape()
-            let envelope = profileBounds(kind: part.kind, shape: shape)
-            let lo = envelope.low, hi = envelope.high
-            shape.sections = [lo.y, hi.y].map { y in
-                [[lo.x, y, lo.z], [hi.x, y, lo.z], [hi.x, y, hi.z], [lo.x, y, hi.z]]
-            }
-            proxy.shape = shape
-            approximate = StageRepair.approximateBounds(of: proxy)
+        return bounds(part)
+    }
+
+    private static func bounds(_ part: StagePart) -> Bounds {
+        guard let approximate = StageRepair.approximateBounds(of: part) else {
+            return profileBounds(kind: part.kind, shape: part.shape ?? StageShape())
         }
-        guard let approximate else { return Bounds(low: SIMD3(repeating: -0.5), high: SIMD3(repeating: 0.5)) }
         let result = Bounds(low: approximate.low, high: approximate.high)
         guard let rot = part.rot, rot != .zero else { return result }
         let radians = rot * (.pi / 180)
@@ -414,7 +453,7 @@ public enum StageSolver {
         return rotated
     }
 
-    private static func profileBounds(kind: String, shape: StageShape) -> Bounds {
+    static func profileBounds(kind: String, shape: StageShape) -> Bounds {
         let fallback = SIMD3(shape.w ?? 1, shape.h ?? 1, shape.d ?? 1) / 2
         var result = Bounds(low: SIMD3(repeating: .infinity), high: SIMD3(repeating: -.infinity))
         func include(_ p: SIMD3<Float>, radius: Float = 0) {

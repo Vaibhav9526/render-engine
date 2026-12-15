@@ -48,7 +48,8 @@ public enum AgentProviders {
         case .codex: return CodexAppServer(config: codex)
         case .opencode: return OpenCodeProvider(config: .fromEnvironment(environment))
         case .sarvam:
-            return SarvamProvider(config: .fromEnvironment(environment), keyResolver: { SarvamKey.resolve(environment: environment) })
+            return SarvamProvider(config: .fromEnvironment(environment), keyResolver: { SarvamKey.resolve(environment: environment) },
+                                  sharing: { SarvamPrivacy.sendScreenshots(environment: environment, defaults: defaults ?? .standard) })
         case .gemini:
             return GeminiProvider(config: .fromEnvironment(environment),
                                   keyResolver: { GeminiKey.resolve(environment: environment) })

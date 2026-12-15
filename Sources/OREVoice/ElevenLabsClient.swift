@@ -46,6 +46,7 @@ public enum ElevenLabsClient {
     public typealias ChunkHandler = @Sendable (_ pcm: [Int16], _ wordOffsets: [Double]) -> Void
 
     public static func synthesize(_ text: String, config: ElevenLabsConfig, onChunk: ChunkHandler? = nil) async throws -> SynthesisResult {
+        guard text.count <= 4000 else { throw VoiceError("Narration exceeds the single request limit") }
         // The first request for a library voice adds it to the account; concurrent first requests get a 409 until it is done.
         var attempt = 0
         while true {
@@ -53,6 +54,13 @@ public enum ElevenLabsClient {
             catch let e as VoiceError where e.description.contains("already_running") && attempt < 4 {
                 attempt += 1
                 try await Task.sleep(nanoseconds: 1_500_000_000)
+            } catch where onChunk == nil && attempt == 0 && !Task.isCancelled {
+                // Only buffered callers can retry without repeating already audible speech.
+                let message = (error as? VoiceError)?.description ?? ""
+                guard error is URLError || message.hasPrefix("HTTP 429") || message.hasPrefix("HTTP 5")
+                    || message.hasPrefix("Incomplete audio") else { throw error }
+                attempt += 1
+                try await Task.sleep(nanoseconds: 500_000_000)
             }
         }
     }
@@ -77,11 +85,12 @@ public enum ElevenLabsClient {
         var pcm: [Int16] = []
         var first: Double?
         for try await line in bytes.lines {
-            guard let chunk = parser.ingest(line: line) else { continue }
+            guard let chunk = parser.ingest(line: line) else { throw VoiceError("Incomplete audio stream") }
             if first == nil, !chunk.isEmpty { first = Date().timeIntervalSince(sent) }
             pcm += chunk
             if !chunk.isEmpty { onChunk?(chunk, parser.words.map { $0.start }) }
         }
+        guard !pcm.isEmpty else { throw VoiceError("Incomplete audio response") }
         let total = Date().timeIntervalSince(sent)
         let offsets = parser.words.map { $0.start }
         let synthesized = SynthesizedLine(text: text, duration: parser.duration,

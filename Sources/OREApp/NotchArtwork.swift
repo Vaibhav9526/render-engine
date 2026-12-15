@@ -31,10 +31,10 @@ final class NotchArtwork {
         root.addSublayer(shell)
 
         glow.type = .radial
-        glow.startPoint = CGPoint(x: 0.72, y: 0.43)
+        glow.startPoint = CGPoint(x: 0.64, y: 0.5)
         glow.endPoint = CGPoint(x: 1, y: 1)
         glow.locations = [0, 0.35, 1]
-        glow.frame = CGRect(x: size.width - 104, y: -12, width: 116, height: size.height + 12)
+        glow.frame = CGRect(x: size.width - 127, y: -12, width: 127, height: size.height + 12)
         glow.colors = Self.gradient(rgb: NotchActivity.idle.glowRGB ?? 0)
         shell.addSublayer(glow)
 
@@ -46,15 +46,16 @@ final class NotchArtwork {
             contents[state] = group
 
             let name = CATextLayer()
-            let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+            let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
             name.string = NSAttributedString(string: state.rawValue, attributes: [
                 .font: font, .foregroundColor: NSColor.white, .kern: -0.12,
             ])
             name.contentsScale = contentsScale
-            name.frame = CGRect(x: 24, y: (size.height - 16) / 2, width: 85, height: 16)
+            name.frame = CGRect(x: 19, y: (size.height - 16) / 2, width: 67, height: 16)
+            name.alignmentMode = .center
             group.addSublayer(name)
             let glyphColor = Self.color(rgb: state.glowRGB ?? 0xffffff, alpha: 0.96, lightening: 0.44)
-            let center = size.width - 46
+            let center = size.width - 48
             switch state {
             case .listening:
                 dashes = (0..<5).map { index in
@@ -62,7 +63,7 @@ final class NotchArtwork {
                 }
             case .thinking:
                 dots = (0..<3).map { index in
-                    pill(in: group, color: glyphColor, center: center + CGFloat(index - 1) * 6, width: 3, height: 3)
+                    pill(in: group, color: glyphColor, center: center + CGFloat(index - 1) * 6, width: 4, height: 4)
                 }
             case .speaking:
                 bars = (0..<5).map { index in
@@ -173,7 +174,9 @@ final class NotchArtwork {
             glow.colors = Self.gradient(from: from.glowRGB ?? 0, to: to.glowRGB ?? 0, mix: mix)
             for (index, layer) in dots.enumerated() {
                 let phase = max(0, dotTime - Double(index) * 0.14).truncatingRemainder(dividingBy: 0.90) / 0.90
-                layer.opacity = Float(0.46 + 0.54 * max(0, 1 - abs(phase - 0.24) / 0.24))
+                let pulse = max(0, 1 - abs(phase - 0.24) / 0.24)
+                layer.opacity = Float(0.46 + 0.54 * pulse)
+                layer.transform = CATransform3DMakeTranslation(0, 3 * pulse, 0)
             }
         }
     }
@@ -209,6 +212,7 @@ final class NotchArtwork {
     private func animateDots(_ enabled: Bool) {
         for (index, dot) in dots.enumerated() {
             dot.removeAnimation(forKey: "pulse")
+            dot.removeAnimation(forKey: "lift")
             withoutActions { dot.opacity = enabled ? 0.46 : 0.7 }
             guard enabled else { continue }
             let pulse = CAKeyframeAnimation(keyPath: "opacity")
@@ -219,6 +223,10 @@ final class NotchArtwork {
             pulse.fillMode = .backwards
             pulse.beginTime = dot.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.14
             dot.add(pulse, forKey: "pulse")
+            let lift = pulse.copy() as! CAKeyframeAnimation
+            lift.keyPath = "transform.translation.y"
+            lift.values = [0, 3, 0, 0]
+            dot.add(lift, forKey: "lift")
         }
     }
 

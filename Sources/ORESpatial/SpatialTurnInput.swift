@@ -5,16 +5,19 @@ import Foundation
 /// until the turn ends (it owns the temporary crop file).
 public struct SpatialTurnInput {
     public let text: String
+    public let context: String?
     public let attachments: [URL]
     private let crop: CropFile?
 
     public init(spoken: String, spatial: SpatialQuestion?) {
         guard let spatial, !spatial.prompt.isEmpty, Self.usesSpatialContext(spoken, gesture: spatial.gesture) else {
             text = spoken
+            context = nil
             attachments = []
             crop = nil
             return
         }
+        context = spatial.prompt
         text = spoken + "\n\n[Screen context] " + spatial.prompt
         let file = spatial.makeCropFile()
         crop = file
@@ -27,10 +30,7 @@ public struct SpatialTurnInput {
         guard case .hover = gesture else { return true }
         let text = spoken.lowercased()
         let words = text.split { !$0.isLetter && !$0.isNumber }
-        let drawing = words.contains { ["draw", "sketch", "illustrate", "render", "paint", "3d"].contains($0) }
-        guard drawing else { return true }
-
-        let referring: Set<Substring> = ["this", "that", "these", "those", "here", "cursor", "pointer", "highlighted", "selected"]
+        let referring: Set<Substring> = ["this", "that", "these", "those", "here", "cursor", "pointer", "highlighted", "selected", "screen", "onscreen", "window", "hovering"]
         return words.contains { referring.contains($0) } || text.contains("pointing at")
     }
 }

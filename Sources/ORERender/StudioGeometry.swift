@@ -154,7 +154,7 @@ final class StudioStage {
             }
             partIndices[index + 1] = parts.count
             angleBounds.append(sweep)
-            parts.append(StudioPart(mesh: mesh, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
+            parts.append(StudioPart(mesh: mesh, batches: geometry.batches, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
                                     pose: pose, parent: parent, animation: animation, loops: loops, units: 1, material: material, id: UInt32(index + 1)))
         }
         let meshPointCount = points.count
@@ -223,7 +223,8 @@ final class StudioStage {
         var transforms: [(position: SIMD3<Float>, pose: float4x4)] = []
         for (i, part) in parts.enumerated() {
             let placement = placements[i]
-            let growth = placement.growth
+            // Repeated copies occupy their final sockets as the row or ring builds.
+            let growth: Float = part.batches > 1 && placement.growth > 0.001 ? 1 : placement.growth
             var pos = part.pos
             pos.y = placement.bottom + (pos.y - part.low.y) * growth
             // Looping motions start the moment this part has grown in, on the same stage clock as everything else.
@@ -248,7 +249,9 @@ final class StudioStage {
             let rotation = pose * part.rotation
             let model = Mat.translation(pos) * rotation * Mat.scale(scale)
             let normal = rotation * Mat.scale(SIMD3<Float>(repeating: 1) / scale)
-            objects.append(StudioObject(mesh: part.mesh, model: model, normal: normal,
+            let shown = max(1, Int(ceil(placement.growth * Float(part.batches))))
+            let indexCount = part.mesh.indexCount / part.batches * min(shown, part.batches)
+            objects.append(StudioObject(mesh: part.mesh, indexCount: indexCount, model: model, normal: normal,
                                         material: loop.opacity < 1 ? part.material.withOpacity(loop.opacity) : part.material,
                                         opaque: part.opaque, id: part.id))
         }
@@ -536,6 +539,7 @@ struct StageFraming {
 
 struct StudioPart {
     let mesh: GPUMesh
+    let batches: Int
     let pos: SIMD3<Float>
     let scale: SIMD3<Float>
     let rotation: float4x4
@@ -566,7 +570,7 @@ struct StudioPart {
     }
 
     func normalized(center: SIMD3<Float>, radius: Float) -> Self {
-        Self(mesh: mesh, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
+        Self(mesh: mesh, batches: batches, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
              low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, animation: animation, loops: loops, units: radius,
              material: material, id: id)
     }
@@ -574,6 +578,7 @@ struct StudioPart {
 
 struct StudioObject {
     let mesh: GPUMesh
+    let indexCount: Int
     let model: float4x4
     let normal: float4x4
     let material: StageMaterial

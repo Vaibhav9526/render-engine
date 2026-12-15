@@ -29,7 +29,8 @@ public struct GuideFlight {
 
     public func pose(at elapsed: TimeInterval) -> Pose {
         let progress = min(max(elapsed / duration, 0), 1)
-        let t = progress * progress * (3 - 2 * progress)
+        // A short push off, then a longer deceleration into the first stroke.
+        let t = progress * progress * (6 - 8 * progress + 3 * progress * progress)
         let u = 1 - t
         let position = CGPoint(
             x: u * u * u * from.x + 3 * u * u * t * control1.x + 3 * u * t * t * control2.x + t * t * t * to.x,

@@ -69,6 +69,7 @@ public enum StageBuilder {
     /// `resolved`, plus how the model named each part (its own spelling and number) for label matching.
     public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
         var own = openCutBoxes(Array((mark.parts ?? []).prefix(40)))
+        StageSolver.repairStrutOrigins(&own)
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
         // more likely to be integers, so a small, fractional set of angles is read as radians.
         let angles = own.flatMap { $0.rot ?? [] }.filter { $0.isFinite }
@@ -105,7 +106,12 @@ public enum StageBuilder {
                     return l
                 }
                 if part.loops?.isEmpty == true { part.loops = nil }
-                parts.append(StageRepair.apply(part).part)
+                var repaired = StageRepair.apply(part).part
+                if let spec = p.attach, p.shape?.from == nil, p.shape?.to == nil,
+                   let position = StageSolver.position(repaired, attachedTo: spec, keys: keys, parts: parts) {
+                    repaired.pos = position
+                }
+                parts.append(repaired)
                 let copyKey = copy == 0 ? key : "\(key)#\(copy + 1)"
                 keys.append(copyKey)
                 // Extra copies of a looping part stay anonymous, so a label cannot be ambiguous between them.

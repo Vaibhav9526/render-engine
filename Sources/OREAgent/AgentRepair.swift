@@ -15,7 +15,7 @@ public struct RepairNote: Equatable {
 public enum AgentRepair {
     public static func repair(_ beats: [Beat], strictness: RepairStrictness = .lenient) -> (beats: [Beat], notes: [RepairNote]) {
         guard strictness != .off, let stageBeat = beats.firstIndex(where: { $0.marks.contains { $0.kind == "stage3d" } }),
-              let stage = beats[stageBeat].marks.first(where: { $0.kind == "stage3d" }) else { return (beats, []) }
+              let stage = StageMergeRepair.apply(beats)[stageBeat].marks.first(where: { $0.kind == "stage3d" }) else { return (beats, []) }
         let keys = StageBuilder.resolved(from: stage).keys
         guard !keys.isEmpty else { return (beats, []) }
         var out = beats

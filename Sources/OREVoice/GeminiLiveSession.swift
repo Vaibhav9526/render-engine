@@ -85,7 +85,7 @@ public final class GeminiLiveSession: VoiceEvents {
         player.muted = muted
         player.onError = { [weak self] _ in self?.fail(.playback) }
         player.onLevel = { [weak self] in self?.onEvent?(.level($0)) }
-        player.onProgress = { [weak self] position, at in self?.onEvent?(.playback(position: position, at: at)) }
+        player.onProgress = { [weak self] _, position, at in self?.onEvent?(.playback(position: position, at: at)) }
         return player
     }()
 

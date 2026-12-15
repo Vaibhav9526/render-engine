@@ -1,10 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Decides when a model that floats on the screen needs a backing. The owner's rule (2026-12-12): the model is always transparent on
-/// the screen, except when it would melt into what is behind it, a grey, white or black model over a backdrop of about its own
-/// brightness (a dark engine on a dark page, a white cup on a white page, a grey machine over a black-and-white page): then it sits on
-/// a white card. Coloured models stand out on any screen and never get one.
+/// Use paper when the backdrop competes with the model or matches its neutral surfaces.
 public enum ModelTone {
     private static let neutralLight: Set<String> = ["steel", "alu", "chrome", "titanium", "glass", "paper", "ceramic", "white", "gloss",
                                                     "cream", "plastic", "grey", "gray", "silver"]
@@ -43,7 +40,9 @@ public enum ModelTone {
     /// "light" (a white card) when a mostly plain model would melt into the backdrop under it, nil (transparent) otherwise.
     public static func backing(parts: [StagePart], backdrop: Double?, tiles: BackdropTiles? = nil, under rect: CGRect? = nil,
                                canvas: CGSize? = nil) -> String? {
-        guard !parts.isEmpty, neutralShare(parts: parts) >= 0.6 else { return nil }
+        guard !parts.isEmpty else { return nil }
+        if let tiles, let rect, let canvas, tiles.busyShare(in: rect, canvas: canvas) >= BackdropTiles.busyShare { return "light" }
+        guard neutralShare(parts: parts) >= 0.6 else { return nil }
         let model = luminance(parts: parts)
         if let tiles, let rect, let canvas {
             let lumas = tiles.lumas(in: rect, canvas: canvas)

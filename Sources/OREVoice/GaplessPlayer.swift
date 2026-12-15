@@ -58,7 +58,7 @@ public final class GaplessPlayer {
     /// Voice amplitude around the current position on the playback clock. Zero when the queue is idle.
     public var onLevel: ((Float) -> Void)?
     /// Elapsed audio in the current line, excluding any time spent waiting for the next buffer.
-    var onProgress: ((_ position: Double, _ at: Double) -> Void)?
+    public var onProgress: ((_ line: Int, _ position: Double, _ at: Double) -> Void)?
 
     public init(events: VoiceEvents) {
         self.events = events
@@ -207,7 +207,7 @@ public final class GaplessPlayer {
         line.buffersLeft -= 1
         lines[done.line] = line
         headStart = fifo.isEmpty ? nil : now
-        onProgress?(Double(line.completedFrames) / Self.sampleRate, now)
+        onProgress?(line.index, Double(line.completedFrames) / Self.sampleRate, now)
         if line.buffersLeft == 0, line.ended, !line.finished {
             lines[done.line]!.finished = true
             events?.lineFinished(line.index, at: now)
@@ -224,13 +224,11 @@ public final class GaplessPlayer {
     private func advanceIfDone() {
         while let cur = lines[scheduling], cur.ended, held[scheduling] == nil {
             scheduling += 1
+            if cur.buffersLeft == 0, !cur.finished {
+                lines[cur.index] = nil
+                events?.lineFinished(cur.index, at: CACurrentMediaTime())
+            }
             if !gated || released.contains(scheduling), let buffers = held.removeValue(forKey: scheduling) { try? schedule(buffers, line: scheduling) }
-        }
-        // A sentence that ended with no audio and nothing left to play finishes at once.
-        if let cur = lines[scheduling - 1], cur.ended, cur.buffersLeft == 0, !cur.finished {
-            lines[scheduling - 1]!.finished = true
-            events?.lineFinished(cur.index, at: CACurrentMediaTime())
-            lines[scheduling - 1] = nil
         }
     }
 
@@ -281,7 +279,7 @@ public final class GaplessPlayer {
             }
         }
         let position = Double(line.completedFrames) / Self.sampleRate + inBuffer
-        onProgress?(position, now)
+        onProgress?(line.index, position, now)
         while line.nextWord < line.wordOffsets.count, position >= line.wordOffsets[line.nextWord] {
             events?.wordReached(line: line.index, word: line.nextWord, at: now)
             line.nextWord += 1

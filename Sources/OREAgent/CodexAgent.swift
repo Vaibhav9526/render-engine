@@ -76,8 +76,15 @@ public final class CodexAgent {
     }
     public func stop() { server.stop() }
 
+    public func plan(_ question: String, spatial: Bool) async -> PrismRouter.Decision {
+        if SmallTalk.reply(to: question) != nil || MediumGuard.isTalkOnly(question) { return .init(medium: .talk) }
+        var decision = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) : PrismRouter.Decision()
+        decision.medium = PrismRouter.resolve(question, predicted: decision.medium, spatial: spatial)
+        return decision
+    }
+
     public func answer(_ question: String, canvas: CGSize, screenshots: [AgentScreenshot] = [],
-                       spatialContext: String? = nil,
+                       spatialContext: String? = nil, localTarget: CGRect? = nil, plan supplied: PrismRouter.Decision? = nil,
                        extraImages: [URL] = [],
                        referenceImages: [URL] = [],
                        queue: SayQueue? = nil,
@@ -111,6 +118,16 @@ public final class CodexAgent {
                 }
             }
         }
+        if let r = localTarget {
+            clock?.mark(.modelStart)
+            clock?.mark(.firstDelta)
+            emit(parser.feed("""
+            {"say":"Here it is, inside the outline.","marks":[{"do":"capsule","rect":[\(r.minX),\(r.minY),\(r.width),\(r.height)]}]}
+
+            """))
+            emit(parser.finish())
+            return
+        }
         // Plain greetings, thanks and "how are you" need no model and no screenshot: answer at once.
         if let line = SmallTalk.reply(to: question) {
             clock?.mark(.modelStart)
@@ -120,25 +137,12 @@ public final class CodexAgent {
             return
         }
         let profile = ProviderProfile.current   // the one profile hook: effort, notes, lessons, exemplars
-        let instructions = AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
         let basePrompt = AgentPrompt.user(question: question, displays: displays, spatialContext: spatialContext,
                                           cropImages: extraImages.count, history: history)
             + SubjectGuard.directive(for: SubjectGuard.subject(of: question))
             + (ProcessInfo.processInfo.environment["ORE_COMPACT_SCENE"] == "1" ? AgentPrompt.compactParts : "")
         let effort = AgentEffort.choose(question: question, hasSpatialContext: !(spatialContext ?? "").isEmpty || !extraImages.isEmpty,
                                         explicit: ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"] ?? profile.effort)
-        // Reference research (Gemini only): a 3D or drawing ask for an object that is not an authored assembly is answered in two
-        // calls. Step 1 speaks the talk beats at once while the web research runs in parallel (6 s budget); step 2 writes the
-        // 3D scene with the verified REFERENCE and its beats are appended to the same parser, so the scene builds in after
-        // the first sentences. If research fails or times out, step 2 still runs without a REFERENCE block.
-        let researcher = server as? ReferenceResearching
-        let twoStep = researcher != nil && ReferenceResearch.shouldResearch(question: question)
-        var research: Task<ReferenceStructure?, Never>?
-        if twoStep, let researcher {
-            let images = Array(referenceImages.prefix(ReferenceResearch.maxImages))
-            research = Task { @MainActor in await researcher.research(question: question, images: images, budget: ReferenceResearch.budget) }
-        }
-        defer { research?.cancel() }
         func onDelta(_ delta: String) {
             clock?.mark(.firstDelta)
             queue.noteDelta(at: ProcessInfo.processInfo.systemUptime - start)
@@ -152,30 +156,42 @@ public final class CodexAgent {
         }
         do {
             clock?.mark(.modelStart)
-            // Prism decides first (tens of milliseconds): the medium, and whether a subject to model is simple (no lookup, no thinking).
-            let decision = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) : PrismRouter.Decision()
+            let decision: PrismRouter.Decision
+            if let supplied { decision = supplied }
+            else { decision = await plan(question, spatial: spatialContext != nil) }
+            let instructions = decision.medium == .sketch ? AgentPrompt.sketchInstructions(canvas)
+                : AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
             let medium = decision.medium.map(PrismRouter.directive) ?? ""
-            if twoStep {
-                // No talk first: speech plays with its drawing, so the scene is written once the reference is in.
-                let simple = decision.detail == .simple
-                if simple { research?.cancel() }
-                let reference = simple ? nil : await research?.value
+            let quickModel = server is SarvamProvider && decision.medium == .model3d && spatialContext == nil
+                && referenceImages.isEmpty && !decision.needsPlanning(question)
+            let override = ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"]
+            let canModel = decision.medium == nil || decision.medium == .model3d
+            if spatialContext == nil, canModel, let researcher = server as? ReferenceResearching, ReferenceResearch.shouldResearch(question: question) {
+                let simple = quickModel || (decision.detail == .simple && !decision.needsPlanning(question))
+                let images = Array(referenceImages.prefix(ReferenceResearch.maxImages))
+                // Sarvam already receives the public reference with the drawing request.
+                let grounded = server is SarvamProvider && images.isEmpty && ReferenceLookup.current?.image != nil
+                let reference = simple || grounded ? nil : await researcher.research(question: question, images: images, budget: ReferenceResearch.budget)
                 try Task.checkCancellation()
                 // The screen goes along (when screen sharing is on in Settings), as the reference product does: the model sees
                 // what the person is working on and what the drawing will sit over.
                 try await server.ask(instructions: instructions,
                                      prompt: basePrompt + medium + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
-                                     attachments: screenshots.map(\.url) + extraImages, effort: simple ? "low" : "medium", onText: onDelta)
+                                     attachments: screenshots.map(\.url) + extraImages, effort: override ?? (simple ? "low" : "medium"), onText: onDelta)
             } else {
                 // A what-is question answered with a 3D model is explained like the reference does it (see AgentPrompt.explain). When
                 // Prism is sure it is a 3D question the rule applies outright; unsure, the model still picks the medium ("what is love" talks).
                 let explainRules = AgentPrompt.explain + AgentPrompt.modelling
-                let explain = !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
+                let explain = spatialContext != nil || !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
                     : decision.medium == .model3d ? explainRules : "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + explainRules
                 // A detailed subject to model gets thinking: without it a "what is" engine came out as eight plain cylinders.
                 let modelling = decision.medium == .model3d || (decision.medium == nil && AgentPrompt.isExplain(question))
-                let modelEffort = modelling && decision.detail != .simple ? "medium" : effort
-                try await server.ask(instructions: instructions, prompt: basePrompt + medium + explain,
+                let quickDiagram = decision.medium == .sketch && spatialContext == nil
+                    && decision.detail != .detailed && PrismRouter.quickDiagram(question)
+                let fast = decision.medium == .talk || quickDiagram || quickModel || (modelling && decision.detail == .simple && !decision.needsPlanning(question))
+                let planned = modelling || decision.medium == .sketch
+                let modelEffort = override ?? (fast ? "low" : (planned ? "medium" : effort))
+                try await server.ask(instructions: instructions, prompt: basePrompt + medium + explain + (spatialContext == nil ? "" : AgentPrompt.spatialDrawing),
                                      attachments: screenshots.map(\.url) + extraImages,
                                      effort: modelEffort, onText: onDelta)
             }

@@ -138,6 +138,13 @@ func evalTests() {
 
     // MARK: repair pass
 
+    let streamed = EvalMetrics.parse("""
+    {"say":"Start with a base.","marks":[{"do":"stage3d","stageID":"s","parts":[{"kind":"box","name":"base","size":[2,1,2]}]}]}
+    {"say":"Add a wheel.","marks":[{"do":"stage3d","stageID":"s","parts":[{"kind":"cyl","name":"wheel","r":1,"h":0.3}]},{"do":"label3d","stageID":"s","partID":"wheel","text":"Wheel"}]}
+    """).beats
+    let repaired = AgentRepair.repair(streamed)
+    check("labels on later stage additions survive live repair without moving parts",
+          streamed.count == 2 && repaired.beats == streamed && repaired.beats.last?.marks.last?.partName == "wheel")
     let parsedBad = EvalMetrics.parse(answer("trebuchet", "bad-labels")).beats
     let fixed = AgentRepair.repair(parsedBad, strictness: .lenient)
     let stageBefore = parsedBad.flatMap(\.marks).first { $0.kind == "stage3d" }

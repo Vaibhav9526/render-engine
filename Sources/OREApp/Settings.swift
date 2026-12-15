@@ -43,8 +43,13 @@ final class SettingsModel: ObservableObject {
         didSet { if provider != oldValue { cursorDefaults.set(provider.rawValue, forKey: AgentProviders.defaultsKey) } }
     }
     /// 'Send screenshots to Sarvam'. Default OFF: a screenshot can show anything on the desktop.
+    var onScreenSharingStopped: (() -> Void)?
     @Published var sendScreenshotsSarvam = false {
-        didSet { if sendScreenshotsSarvam != oldValue { cursorDefaults.set(sendScreenshotsSarvam, forKey: SarvamPrivacy.defaultsKey) } }
+        didSet {
+            guard sendScreenshotsSarvam != oldValue else { return }
+            cursorDefaults.set(sendScreenshotsSarvam, forKey: SarvamPrivacy.defaultsKey)
+            if !sendScreenshotsSarvam { onScreenSharingStopped?() }
+        }
     }
     var providerOverridden: Bool { !(ProcessInfo.processInfo.environment["ORE_PROVIDER"] ?? "").isEmpty }
 
@@ -238,6 +243,9 @@ final class SettingsModel: ObservableObject {
 }
 
 struct SettingsView: View {
+    @Environment(\.colorScheme) private var scheme
+    private var matte: Color { scheme == .dark ? Color(white: 0.085) : ReferenceStyle.matte }
+    private var panel: Color { scheme == .dark ? Color(white: 0.145) : .white }
     @ObservedObject var model: SettingsModel
     var preview = false
 
@@ -260,7 +268,7 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .background(panel, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
             VStack(alignment: .leading, spacing: 8) {
                 Text("Voice").font(.system(size: 13, weight: .medium))
@@ -275,7 +283,7 @@ struct SettingsView: View {
                             .font(.system(.body, design: .monospaced))
                             .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 5))
+                            .background(panel, in: RoundedRectangle(cornerRadius: 5))
                     } else {
                         TextField("Custom voice ID", text: $model.customID)
                             .textFieldStyle(.roundedBorder)
@@ -287,7 +295,7 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .background(panel, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
             providerSection
             geminiSection
@@ -306,8 +314,7 @@ struct SettingsView: View {
         }
         .padding(22)
         .frame(width: 466)
-        .background(ReferenceStyle.matte)
-        .environment(\.colorScheme, .light)
+        .background(matte)
     }
 
     private var dictionarySection: some View {
@@ -335,14 +342,14 @@ struct SettingsView: View {
             }
         }
         .padding(12)
-        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .background(panel, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 
     private func previewField(_ text: String) -> some View {
         Text(text).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-            .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 5))
+            .background(matte, in: RoundedRectangle(cornerRadius: 5))
     }
 
     private func wordRow(_ entry: DictionaryEntry) -> some View {
@@ -357,7 +364,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain).accessibilityLabel("Remove \(entry.replacement)")
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(ReferenceStyle.matte, in: RoundedRectangle(cornerRadius: 6))
+        .background(matte, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private var providerSection: some View {
@@ -372,6 +379,8 @@ struct SettingsView: View {
             .labelsHidden().pickerStyle(.menu)
             .disabled(model.providerOverridden)
             Toggle("Send screenshots to Sarvam", isOn: $model.sendScreenshotsSarvam)
+            Text("Share the display from Thinking until the answer ends. Sarvam receives a screen image with your question and fresh frames during 3D checks.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 let label = model.sarvamSaved ? "Paste a new key to replace the saved key" : "Paste your Sarvam API key"
                 if preview {
@@ -394,7 +403,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .background(panel, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 
@@ -425,7 +434,7 @@ struct SettingsView: View {
             Text(model.geminiMessage).font(.system(size: 12)).foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .background(panel, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ReferenceStyle.divider))
     }
 
@@ -445,7 +454,7 @@ struct SettingsView: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .padding(9)
-            .background(selected ? ReferenceStyle.paleBlue.opacity(0.55) : ReferenceStyle.matte,
+            .background(selected ? ReferenceStyle.blue.opacity(0.18) : matte,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? ReferenceStyle.blue.opacity(0.5) : ReferenceStyle.divider))
             .contentShape(Rectangle())

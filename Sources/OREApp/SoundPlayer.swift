@@ -124,7 +124,7 @@ public final class SoundPlayer {
             unavailable.insert(cue)
             return nil
         }
-        sound.volume = cue == .pen ? 0.32 : 0.56
+        sound.volume = [.pen, .whoosh, .notchOpen].contains(cue) ? 0.32 : 0.56
         players[cue] = sound
         return sound
     }

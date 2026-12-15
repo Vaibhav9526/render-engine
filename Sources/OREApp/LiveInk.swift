@@ -14,6 +14,41 @@ final class LiveInk {
     private let screen: NSScreen
     private var window: InkOverlayWindow?
     private var rebuildQueued = false
+    var reviewSubject: String?
+    private var review: Task<Void, Never>?
+    private var displayFeed: ReviewDisplay?
+
+    private var startingFeed: Task<Void, Never>?
+
+    // Start alongside transcription so the first request and the model reviews share one stream.
+    func startDisplayFeed() {
+        guard SarvamPrivacy.sendScreenshots(), displayFeed == nil, !stopped, !spokenDone else { return }
+        let feed = ReviewDisplay()
+        displayFeed = feed
+        startingFeed = Task { [screen] in
+            do { try await feed.start(screen) }
+            catch { feed.stop() }
+        }
+    }
+
+    func currentDisplay() async -> CapturedDisplay? {
+        let frame = screen.frame
+        return await displayFeed?.frame { try? CapturedDisplay.write($0, frame: frame) }
+    }
+
+    func stopDisplayFeed() {
+        startingFeed?.cancel()
+        startingFeed = nil
+        displayFeed?.stop()
+        displayFeed = nil
+    }
+
+    private func stopReview() {
+        review?.cancel()
+        stopDisplayFeed()
+    }
+    private var latestStage: StageScene?
+    private var fixes: [(index: Int, position: SIMD3<Float>?, original: [StagePart])] = []
     private var blanked: Set<Int> = []
     private var lastAdded: Int?
     private let companion: CompanionCursor
@@ -46,7 +81,6 @@ final class LiveInk {
     }
     private var partAppearedAt: Double?
     private var retracted = false
-    private var flightRequestedAt: Double?
     private var finishedID = -1
     private var landedAt: Double?
     private var renderedTime = -0.001
@@ -54,6 +88,9 @@ final class LiveInk {
     private var finalFrameAt: Double?
     private var beats: [Int: Beat] = [:]
     private var durations: [Int: Double] = [:]
+    private var skippedSpeech: Set<Int> = []
+    private var positions: [Int: Double] = [:]
+    private var completed: Set<Int> = []
     private var starts: [Int: Double] = [:]
     private var pace = PaceEstimator()
     private var shown = false
@@ -103,14 +140,28 @@ final class LiveInk {
     func add(_ id: Int, _ beat: Beat) {
         guard !stopped else { return }
         beats[id] = beat
+        ordered = beats.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         lastAdded = id
-        if beat.marks.isEmpty { announce(id) }   // talk only: nothing to wait for
+        if beat.marks.isEmpty { announce(id) }
+        // After the first frame a spoken beat waits for audio anyway. Build once when both halves arrive.
+        if !shown || beat.say.isEmpty || durations[id] != nil || starts[id] != nil { scheduleRebuild() }
+    }
+
+    func lineSkipped(_ id: Int) {
+        skippedSpeech.insert(id)
+        durations[id] = 0.6
         scheduleRebuild()
+    }
+
+    func playback(_ id: Int, position: Double, finished: Bool) {
+        positions[id] = max(positions[id] ?? 0, position)
+        if finished { completed.insert(id) }
     }
 
     func lineStarted(_ id: Int, at time: Double) {
         guard !stopped else { return }
         starts[id] = time
+        if !lines.indices.contains(id) { scheduleRebuild() }
     }
 
     /// The sentence's real spoken length is known: replan its marks against it.
@@ -128,12 +179,14 @@ final class LiveInk {
 
     /// Already-started drawings can finish if travel pushed them past the end of speech.
     func speechEnded() {
+        stopReview()
         spokenDone = true
     }
 
     /// Clear the drawing with an animation (peel for Escape, rub for a new question).
     func dismiss(_ style: InkOverlayWindow.DismissStyle) {
         guard !stopped, let target = window else { stop(); return }
+        stopReview()
         stopped = true
         onClock?(.greatestFiniteMagnitude)
         companion.setTarget(nil)
@@ -145,6 +198,7 @@ final class LiveInk {
     }
 
     func stop() {
+        stopReview()
         stopped = true
         onClock?(.greatestFiniteMagnitude)   // past every sound segment: the effects end with the drawing
         if currentKind != nil { currentKind = nil; onActivity?(nil) }
@@ -164,7 +218,7 @@ final class LiveInk {
         }
     }
 
-    private var ordered: [(id: Int, beat: Beat)] { beats.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
+    private var ordered: [(id: Int, beat: Beat)] = []
 
     private func duration(_ id: Int, _ beat: Beat) -> Double {
         durations[id] ?? (beat.say.isEmpty && !beat.marks.isEmpty ? 0.6 : pace.estimate(beat.say))
@@ -178,7 +232,6 @@ final class LiveInk {
                 let scene = makeScene(through: last.id)
                 let target: InkOverlayWindow
                 if let window { target = window } else { target = InkOverlayWindow(screen: screen); window = target }
-                target.stageClock = { [weak self] raw in self?.wallStageElapsed(raw) ?? raw }
                 target.backdropLuminance = StageBuilder.backdropLuminance.map { Float($0) }
                 target.backdropImage = StageBuilder.backdropTiles?.image
                 let built = CACurrentMediaTime()
@@ -188,6 +241,12 @@ final class LiveInk {
                 makeGuideLabelCues(scene)
                 sketch = SketchActivity(scene: scene)
                 onScene?(scene)
+                if reviewSubject != nil {
+                    latestStage = scene.stage.map(reviewGeometry)
+                    if review == nil, scene.stage != nil, !spokenDone {
+                        review = Task { [weak self] in await self?.reviewBuild() }
+                    }
+                }
                 lastError = nil
                 if !shown { shown = true; target.show(clock: { [weak self] in self?.tick() ?? 0 }); onFirstInk?(); onFirstInk = nil }
                 return
@@ -218,23 +277,90 @@ final class LiveInk {
         lined = AgentRepair.repair(lined, strictness: ProviderProfile.current.repair).beats
         // A beat with a stage3d mark also sets the 3D stage and the white sheet sized from the model.
         var scene = StageBuilder.inkScene(width: Int(canvas.width), height: Int(canvas.height), beats: lined, lineDurations: lengths)
+        if var stage = scene.stage, !fixes.isEmpty {
+            for fix in fixes where reviewGeometry(stage).parts.starts(with: fix.original) {
+                stage.parts[fix.index].pos = fix.position
+            }
+            scene.stage = stage
+        }
         scene.busyRects = screenText.filter(\.isLine).map(\.rect)
         scene.guideAccent = companion.colorChoice.accentHex
         scene.guidePaperTint = companion.colorChoice.paperHex
         return scene
     }
 
+    // Narration can revise reveal times without changing the geometry under review.
+    private func reviewGeometry(_ stage: StageScene) -> StageScene {
+        var result = stage
+        for i in result.parts.indices where (result.parts[i].appearAt ?? 0) < 1e6 {
+            result.parts[i].appearAt = 0
+        }
+        return result
+    }
+
+    // Sample the newest build, never queue obsolete frames behind an in-flight request.
+    private func reviewBuild() async {
+        guard let subject = reviewSubject else { return }
+        defer { stopDisplayFeed() }
+        let start = ContinuousClock.now
+        var next = start + .milliseconds(750)
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(until: next, clock: .continuous)
+                let now = ContinuousClock.now
+                next = now + .seconds(2)
+                guard !stopped, !spokenDone else { return }
+                guard let stage = latestStage else { continue }
+                let elapsed = start.duration(to: now).components.seconds
+                guard stage.parts.count >= 2 else { continue }
+                let png = try await Task.detached(priority: .utility) {
+                    var preview = stage
+                    preview.width = 512
+                    preview.height = 512
+                    preview.rect = nil
+                    preview.emitters = nil
+                    return try StageSchedule.$preview.withValue(preview.parts.map(\.appearAt)) {
+                        try StageRenderer(scene: preview).png(at: 3 + Double(elapsed), background: "#eceff3")
+                    }
+                }.value
+                try Task.checkCancellation()
+                let display = await displayFeed?.frame { GeminiImage.prepare(frame: $0) }
+                try Task.checkCancellation()
+                guard latestStage?.parts == stage.parts,
+                      let joint = try await SarvamProvider.inspectModel(stage, png: png, question: subject, display: display)
+                else { continue }
+                try Task.checkCancellation()
+                let corrected = await Task.detached(priority: .utility) { () -> StageScene? in
+                    var current = stage
+                    return StageSeating.closeGap(joint, in: &current) ? current : nil
+                }.value
+                try Task.checkCancellation()
+                guard let corrected, latestStage?.parts == stage.parts else { continue }
+                let index = joint.move - 1
+                fixes.append((index, corrected.parts[index].pos, stage.parts))
+                scheduleRebuild()
+            } catch is CancellationError { return }
+            catch SarvamError.network, SarvamError.server, SarvamError.timeout, is URLError {
+                // Resume with a fresh frame after a transient outage.
+                next = .now + .seconds(5)
+            } catch {
+                FileHandle.standardError.write(Data("ink: model check unavailable, keeping current geometry\n".utf8))
+                return
+            }
+        }
+    }
+
     private struct DrawingLine {
         let start: Double
         let duration: Double
-        let endOfInk: Double
         let path: PenPath
         let namePills: [Int: NamePillCue]
-        let startsStage: Bool
     }
 
     private func makeDrawingLines(_ scene: InkScene) -> [DrawingLine] {
         var start = 0.0
+        var firstMark = 0
+        let routes = window?.penRoutes ?? [:]
         var previousMarks: [CGRect] = []
         let displays = NSScreen.screens.map(\.frame)
         return scene.beats.enumerated().map { id, beat in
@@ -249,17 +375,12 @@ final class LiveInk {
                 }
             }
             let local = InkScene(width: scene.width, height: scene.height, beats: [beat], lineDurations: [length])
-            let plan = LinePlanner.plan(beat.marks, lineDuration: length)
-            var end = plan.marks.map { $0.start + $0.duration }.max() ?? 0
-            if scene.stageStart == start, let count = scene.stage?.parts.count, count > 0 {
-                end = max(end, 1 + 0.12 * Double(count - 1))
-            }
-            defer { start += length }
+            defer { start += length; firstMark += beat.marks.count }
             let namePills = LiveInkNamePills.layout(beat: beat, id: id, canvas: canvas, source: screen.frame,
                                                    displays: displays, busy: scene.busyRects ?? [], otherMarks: previousMarks)
             previousMarks.append(contentsOf: beat.marks.compactMap(LiveInkNamePills.bounds))
-            return DrawingLine(start: start, duration: length, endOfInk: min(length, end),
-                               path: PenPath(scene: local), namePills: namePills, startsStage: scene.stage != nil && scene.stageStart == start)
+            return DrawingLine(start: start, duration: length,
+                               path: PenPath(scene: local, renderedRoutes: routes, firstMark: firstMark), namePills: namePills)
         }
     }
 
@@ -315,8 +436,9 @@ final class LiveInk {
         }
         // The next spoken beat is drawn once its audio is ready (its length is known or it already plays); its voice then waits for
         // the drawing to land (`announce`), so the picture comes first.
+        // The first guide flight can overlap synthesis. Ink still follows the playback clock.
         let nextSpoken = ordered.first { $0.id > finishedID && !$0.beat.say.isEmpty }
-            .flatMap { starts[$0.id] != nil || durations[$0.id] != nil ? $0.id : nil }
+            .flatMap { finishedID == -1 || starts[$0.id] != nil || durations[$0.id] != nil ? $0.id : nil }
         let nextSilentCue = ordered.first { id, beat in
             id > finishedID && beat.say.isEmpty && (nextSpoken.map { id < $0 } ?? spokenDone)
         }?.id
@@ -327,72 +449,45 @@ final class LiveInk {
         let line = lines[id]
         if drawingID != id {
             drawingID = id
-            flightRequestedAt = now
             landedAt = nil
         }
-        // Labels are driven by the same timeline as their rendered leader and glyphs.
-        if line.path.entry == nil, (line.startsStage || beat.marks.contains(where: { $0.kind == "label3d" })), !blanked.contains(id) {
-            if landedAt == nil { landedAt = now; announce(id) }
-            let elapsed = min(line.duration, max(0, now - (starts[id] ?? landedAt ?? now)))
-            renderedTime = max(renderedTime, line.start + min(elapsed, max(0, line.duration - 0.001)))
-            if elapsed >= line.duration {
-                finishedID = id
-                drawingID = nil
-            }
-            return true
-        }
-        guard let entry = line.path.entry, !blanked.contains(id), !beat.marks.isEmpty else {
-            announce(id)
-            renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
-            finishedID = id
-            drawingID = nil
-            holdGuide()
-            return false
-        }
-        let point = screenPoint(entry)
-        guideWriting = true
+        let entry = blanked.contains(id) ? nil : line.path.entry.map(screenPoint)
         if landedAt == nil {
-            guide(.init(beat: id, entry: point, tip: point, precise: true))
-            guard !companion.isTracking || companion.hasLanded(on: id) else {
-                renderedTime = max(renderedTime, line.start - 0.001)
-                return false
+            if let point = entry {
+                guideWriting = true
+                guide(.init(beat: id, entry: point, tip: point, precise: true))
+                guard !companion.isTracking || companion.hasLanded(on: id) else { return false }
             }
             landedAt = now
             announce(id)
         }
-        guard let landedAt else { return false }
-        let lineStartedAt = starts[id] ?? flightRequestedAt ?? landedAt
-        let remaining = max(0.30, line.duration - (landedAt - lineStartedAt))
-        let elapsed = min(line.duration, max(0, (now - landedAt) * line.duration / remaining))
+
+        // Keep the current beat through its last audible sample, including rests and buffer stalls.
+        let voiced = !beat.say.isEmpty && !skippedSpeech.contains(id)
+        if voiced && starts[id] == nil && !spokenDone { guideWriting = entry != nil; return false }
+        let elapsed: Double
+        if voiced && (completed.contains(id) || spokenDone) {
+            elapsed = line.duration
+        } else if voiced, let position = positions[id] {
+            elapsed = min(position, max(0, line.duration - 0.001))
+        } else {
+            // Silent marks and live providers without per-line PCM timestamps use their cue clock.
+            elapsed = max(0, now - (starts[id] ?? landedAt ?? now))
+        }
         let localTime = min(elapsed, max(0, line.duration - 0.001))
         renderedTime = max(renderedTime, line.start + localTime)
-        if let tip = line.path.position(at: localTime) {
+        if let point = entry, let tip = line.path.position(at: localTime) {
+            guideWriting = true
             let pill = line.path.stationaryMarkIndex(at: localTime).flatMap { line.namePills[$0] }
             guide(.init(beat: id, entry: point, tip: screenPoint(tip), precise: true), namePill: pill)
         }
-        if elapsed >= line.endOfInk {
+        if elapsed >= line.duration {
             finishedID = id
             drawingID = nil
-            releasePen = true
-            // Preserve the final pose, without allowing a later beat to appear before its own flight.
-            renderedTime = max(renderedTime, line.start + max(0, line.duration - 0.001))
+            releasePen = entry != nil
         }
         return true
     }
-
-
-    private var stageWall: CFTimeInterval?
-    private var stageRawAtWall = 0.0
-
-    /// Stage seconds for the 3D model. The ink clock is held while the pen flies to the next beat and while a beat waits for its
-    /// voice, which froze the model and then made it jump. Once the stage has started it runs on the wall clock.
-    private func wallStageElapsed(_ raw: Double) -> Double {
-        guard raw > 0 else { stageWall = nil; return raw }
-        let now = CACurrentMediaTime()
-        if stageWall == nil { stageWall = now; stageRawAtWall = raw }
-        return stageRawAtWall + (now - (stageWall ?? now))
-    }
-
 
     private func labelStart(_ cue: GuideLabelCue) -> Double {
         guard let start = guideStageOrigin else { return cue.requested }
@@ -441,7 +536,7 @@ final class LiveInk {
         guard !retracted else { return }
         let points: [Int: CGPoint]
         if let origin = guideStageOrigin, time > origin {
-            points = window?.partPoints(at: origin + wallStageElapsed(time - origin)) ?? [:]
+            points = window?.partPoints(at: time) ?? [:]
         } else {
             points = [:]
         }

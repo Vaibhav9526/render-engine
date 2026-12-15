@@ -50,10 +50,10 @@ public struct PenPath {
 
     private let items: [Item]
 
-    public init(scene: InkScene) {
+    public init(scene: InkScene, renderedRoutes: [Int: [CGPoint]] = [:], firstMark: Int = 0) {
         let plan = (try? InkTimeline.plan(scene)) ?? []
         items = plan.compactMap { entry -> Item? in
-            guard let route = Self.route(for: entry.mark, canvas: CGSize(width: scene.width, height: scene.height)) else { return nil }
+            guard let route = renderedRoutes[firstMark + entry.placement.index].flatMap(Polyline.init) ?? Self.route(for: entry.mark, canvas: CGSize(width: scene.width, height: scene.height)) else { return nil }
             return Item(index: entry.placement.index, start: entry.placement.start, duration: entry.placement.duration, route: route)
         }.sorted { $0.start < $1.start }
     }

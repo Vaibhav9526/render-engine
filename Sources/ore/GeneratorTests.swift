@@ -19,6 +19,9 @@ func generatorTests() {
     }
 
     // Box: exactly the requested size, a true bevel radius, unit normals.
+    let rays = part(#"{"kind":"cyl","from":[0.1,0,0.2],"to":[0.9,0,0.2],"r":0.01,"around":{"n":8,"axis":"z"}}"#)
+    check("radial endpoints preserve depth and rotate about the array axis",
+          nearV(rays.pos ?? .zero, SIMD3(0,0,0.2)) && near(rays.shape?.around?.offset?.first ?? 0, 0.5))
     let box = StageMeshProbe.stats(for: part(##"{"kind":"box","size":[2,1,0.5],"bevel":0.05}"##))
     check("box bounds equal the requested size, normals are unit length and nothing is NaN",
           sound(box) && nearV(box.high - box.low, SIMD3(2, 1, 0.5), 0.0005))

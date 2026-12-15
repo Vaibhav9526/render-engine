@@ -61,10 +61,10 @@ func companionCursorTests() {
               == CGPoint(x: 267, y: 19))
 
     let flight = GuideFlight(from: .zero, to: CGPoint(x: 800, y: 0))
-    let apex = flight.pose(at: 0.5)
-    check("companion flight uses raised Bézier controls, smoothstep and a 30 percent scale pulse",
-          flight.duration == 1 && abs(apex.position.x - 400) < 0.001 && abs(apex.position.y - 40) < 0.001
-              && abs(apex.scale - 1.3) < 0.001 && abs(flight.pose(at: 0.25).position.x - 125) < 0.001)
+    let halfway = flight.pose(at: 0.5)
+    check("companion flight uses a raised arc, a longer landing and a 30 percent scale pulse",
+          flight.duration == 1 && abs(halfway.position.x - 550) < 0.001 && halfway.position.y > 30
+              && abs(halfway.scale - 1.3) < 0.001 && flight.speed(at: 0.25) > flight.speed(at: 0.75))
     check("companion flight duration clamps between 0.6 and 1.4 seconds",
           GuideFlight(from: .zero, to: CGPoint(x: 1, y: 1)).duration == 0.6
               && GuideFlight(from: .zero, to: CGPoint(x: 4000, y: 0)).duration == 1.4)

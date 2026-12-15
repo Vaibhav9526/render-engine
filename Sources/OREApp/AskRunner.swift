@@ -34,6 +34,7 @@ public enum AskRunner {
         var firstSound: Double?
         var beats = 0
         var firstBeatAt: Double?
+        var firstLanding: Double?
         var failure: String?
 
         reply.onLineStarted = { index, at in
@@ -41,9 +42,14 @@ public enum AskRunner {
             if firstSound == nil { firstSound = at - started }
             ink.lineStarted(index, at: at)
         }
+        reply.onPlayback = { ink.playback($0, position: $1, finished: $2) }
+        reply.onLineSkipped = { ink.lineSkipped($0) }
         reply.onLineDuration = { index, seconds in ink.lineDuration(index, seconds: seconds) }
         reply.holdForDrawing()
-        ink.onBeatVisible = { [weak reply] in reply?.drawingVisible(beat: $0) }
+        ink.onBeatVisible = { [weak reply] id in
+            if firstLanding == nil { firstLanding = CACurrentMediaTime() - started }
+            reply?.drawingVisible(beat: id)
+        }
         reply.onFailure = { failure = "\($0)" }
 
         let finished: Void = await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -53,8 +59,9 @@ public enum AskRunner {
             reply.onFailure = { failure = "\($0)"; finish() }
             Task { @MainActor in
                 do {
-                    _ = await ReferenceLookup.fetch(for: question)
-                    try await agent.answer(question, canvas: ink.canvas, referenceImages: referenceImages, queue: reply.sentences) { event in
+                    let plan = await agent.plan(question, spatial: false)
+                    _ = await ReferenceLookup.fetch(for: plan.needsReference ? question : "")
+                    try await agent.answer(question, canvas: ink.canvas, plan: plan, referenceImages: referenceImages, queue: reply.sentences) { event in
                         if case let .beatDone(id, beat) = event {
                             DispatchQueue.main.async {
                                 MainActor.assumeIsolated {
@@ -79,7 +86,7 @@ public enum AskRunner {
         ink.finish(linger: 2.0)
         try? await Task.sleep(nanoseconds: 2_300_000_000)
         func ms(_ v: Double?) -> String { v.map { String(format: "%.0f ms", $0 * 1000) } ?? "never" }
-        print("question to first drawn beat: \(ms(firstBeatAt)); question to first sound: \(ms(firstSound)); beats drawn: \(beats)")
+        print("question to first parsed beat: \(ms(firstBeatAt)); first drawing gate: \(ms(firstLanding)); question to first sound: \(ms(firstSound)); beats drawn: \(beats)")
         if let error = ink.lastError { print("drawing error: \(error)") }
         if let failure { print("failed: \(failure)"); return 1 }
         return 0

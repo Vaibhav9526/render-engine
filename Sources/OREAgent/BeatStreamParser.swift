@@ -157,14 +157,12 @@ public struct BeatStreamParser {
         marks.removeAll(keepingCapacity: true)
     }
 
-    /// A line that did not follow the say-first order (extra leading keys, marks before say) and so emitted nothing while
-    /// streaming. Parse the whole line as ordinary JSON so the beat is late rather than lost.
+    /// Recover reordered fields or a title between say and marks without replaying narration.
     private mutating func recoverWholeLine(into events: inout [BeatStreamEvent]) -> Bool {
-        guard say == nil, lineLength <= 262_144,
+        guard marks.isEmpty, lineLength <= 262_144,
               let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let text = obj["say"] as? String else { return false }
-        marks.removeAll(keepingCapacity: true)
-        guard beginBeat(with: text, into: &events) else { return false }
+        if say == nil, !beginBeat(with: text, into: &events) { return false }
         for raw in (obj["marks"] as? [Any]) ?? [] {
             guard JSONSerialization.isValidJSONObject(raw), let data = try? JSONSerialization.data(withJSONObject: raw),
                   let mark = validator.decodeMark(data) else { continue }

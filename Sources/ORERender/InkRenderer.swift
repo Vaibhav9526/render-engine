@@ -86,6 +86,7 @@ private enum InkDrawing {
 /// Builds reveal maps once from OREScene marks. Draw each frame with the current
 /// line-clock time and optional projected anchors in top-left canvas points.
 public final class InkRenderer {
+    private(set) var penRoutes: [Int: [CGPoint]] = [:]
     public let commandQueue: MTLCommandQueue
     let device: MTLDevice
     let canvas: InkPoint
@@ -131,12 +132,20 @@ public final class InkRenderer {
     /// How each mark draws on, by its timeline index (MarkDrawOn). Marks that are not listed draw linearly.
     private let drawCurves: [Int: MarkDrawOn.Curve]
 
-    public init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
+    private(set) var liveSheet: LiveSheet?
+
+    public convenience init(scene: InkScene, device: MTLDevice? = MTLCreateSystemDefaultDevice(), scale: Float = 2) throws {
+        try self.init(scene: scene, device: device, scale: scale, liveSheet: nil)
+    }
+
+    init(scene: InkScene, device: MTLDevice?, scale: Float, liveSheet: LiveSheet?) throws {
         guard (1...2048).contains(scene.width), (1...2048).contains(scene.height), (1...2).contains(scale),
               scene.beats.count <= 128, scene.beats.reduce(0, { $0 + $1.marks.count }) <= 256 else {
             throw InkError("Ink canvas needs dimensions within 1...2048 and at most 256 marks")
         }
-        let scene = try scene.withAgentStage()
+        var scene = try scene.withAgentStage()
+        self.liveSheet = liveSheet
+        self.liveSheet?.placeStage(in: &scene)
         let timeline = try InkTiming.plan(scene)
         guard let device, let queue = device.makeCommandQueue(), let buffer = queue.makeCommandBuffer() else {
             throw InkError("Metal is unavailable")
@@ -196,10 +205,15 @@ public final class InkRenderer {
                                         nearestDepth: nearestDepth, canvas: canvas, scale: scale)
         var prepared: [(InkDrawing, InkTiming.Placement, Int?)] = []
         var chipIndex = 0
+        var sketchLabels: [CGRect] = []
         // The sketch's boxes: a word written across one of their edges is moved clear of it (below).
         let boxes: [CGRect] = timeline.compactMap { item in
             guard item.0.kind == "rect", let (o, w, h) = Geometry.rectangle(item.0) else { return nil }
             return CGRect(x: Double(o.x), y: Double(o.y), width: Double(w), height: Double(h))
+        }
+        let arrows = timeline.flatMap { item -> [(CGPoint, CGPoint)] in
+            guard item.0.kind == "arrow", let points = item.0.points else { return [] }
+            return Array(zip(points, points.dropFirst()))
         }
         let cardEntries = layout.windows.map { ($0.card, InkTiming.Placement(index: $0.index, start: $0.start, duration: 0.45)) }
         for (source, timing) in timeline.filter({ layout.cards[$0.1.index] == nil }) + cardEntries {
@@ -241,9 +255,24 @@ public final class InkRenderer {
                 let right = window.flatMap { layout.cards[$0] }.map { Float($0.body.maxX) - 6 } ?? canvas.x
                 if var map = try builder.text(String(text.prefix(256)), at: point, font: font, size: size,
                                               maxWidth: right - point.x) {
-                    let shift = Self.clearOfEdges(CGRect(x: Double(map.rect.x), y: Double(map.rect.y), width: Double(map.rect.z), height: Double(map.rect.w)), boxes: boxes)
-                    if shift != .zero, let moved = try builder.text(String(text.prefix(256)), at: point + shift, font: font, size: size,
-                                                                    maxWidth: right - point.x - shift.x) { map = moved }
+                    var rect = CGRect(x: Double(map.rect.x), y: Double(map.rect.y), width: Double(map.rect.z), height: Double(map.rect.w))
+                    let shift = Self.clearOfEdges(rect, boxes: boxes)
+                    rect = rect.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
+                    if window == nil {
+                        if let occupied = sketchLabels.first(where: { $0.intersects(rect) }) {
+                            rect.origin = TagPlacement.origin(size: rect.size, target: occupied, busy: sketchLabels + boxes,
+                                                              canvas: CGSize(width: scene.width, height: scene.height))
+                        }
+                        if !arrows.isEmpty {
+                            rect = Self.clearOfArrows(rect, arrows: arrows, busy: sketchLabels + boxes,
+                                                      canvas: CGRect(x: 0, y: 0, width: scene.width, height: scene.height))
+                        }
+                        sketchLabels.append(rect.insetBy(dx: -3, dy: -2))
+                    }
+                    if window == nil {
+                        penRoutes[timing.index] = [CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY)]
+                    }
+                    map = InkMap(texture: map.texture, rect: SIMD4(Float(rect.minX), Float(rect.minY), map.rect.z, map.rect.w))
                     prepared.append((.text(map, color: InkColor.parse(mark.color), opacity: Float(mark.alpha ?? 1)), timing, window))
                 }
             } else if isLabel, let title = mark.text, !title.isEmpty {
@@ -269,6 +298,9 @@ public final class InkRenderer {
                 }
             } else if let stroke = Geometry.stroke(for: mark, index: timing.index),
                       let map = try builder.stroke(stroke, dashed: Geometry.isDashed(mark), on: buffer) {
+                if window == nil, !Geometry.isGuide(mark), source.screenLocation == nil {
+                    penRoutes[timing.index] = stroke.points.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
+                }
                 if Geometry.isDashed(mark), let radius = stroke.halfWidths.first {
                     let guide = Geometry.isGuide(mark)
                     let closed = guide || ["ellipse", "circle", "rect"].contains(mark.kind)
@@ -285,6 +317,10 @@ public final class InkRenderer {
                     }
                     continue
                 }
+                if let tint = InkColor.parse(mark.tint), ["curve", "ellipse", "circle", "rect"].contains(mark.kind),
+                   let fill = try builder.fill(stroke) {
+                    prepared.append((.stroke(fill, halo: nil, style: .plain, color: tint, opacity: mark.kind == "rect" ? 0.16 : 0.82), timing, window))
+                }
                 let style = PaperInk(mark)
                 let isHighlight = mark.kind == "highlight"
                 var halo: InkMap?
@@ -299,6 +335,28 @@ public final class InkRenderer {
                 prepared.append((.stroke(map, halo: halo, style: style, color: color, opacity: opacity), timing, window))
             }
         }
+        // Fit the page to rasterized ink, including measured text, without changing the pen timeline.
+        var bounds = CGRect.null
+        if stage == nil && StageBuilder.frameless {
+            for (drawing, _, _) in prepared {
+                let r: SIMD4<Float>
+                switch drawing {
+                case .stroke(let m, _, _, _, _), .text(let m, _, _), .dash(let m, _, _, _, _, _): r = m.rect
+                case .paper(let shape, _): r = shape.rect
+                default: continue
+                }
+                bounds = bounds.union(CGRect(x: CGFloat(r.x), y: CGFloat(r.y), width: CGFloat(r.z), height: CGFloat(r.w)))
+            }
+        }
+        var page = Self.page(scene: scene, ink: bounds, tiles: StageBuilder.backdropTiles, tone: StageBuilder.backdropLuminance)
+        if stage == nil, self.liveSheet != nil {
+            page = self.liveSheet?.sketchPage(page, canvas: CGSize(width: scene.width, height: scene.height))
+        }
+        if let page, let shape = PaperShape(page) {
+            let title = try builder.text(shape.title, at: .zero, font: InkFonts.label, size: 13, maxWidth: shape.rect.z - 24)
+            let start = stage == nil ? timeline.first?.1.start ?? 0 : stageStart
+            prepared.append((.paper(shape, title), InkTiming.Placement(index: -1, start: start, duration: 0.01), nil))
+        }
         drawCurves = MarkReveal.curves(timeline)
         drawings = prepared.sorted { lhs, rhs in
             lhs.0.layer == rhs.0.layer ? lhs.1.index < rhs.1.index : lhs.0.layer < rhs.0.layer
@@ -306,6 +364,41 @@ public final class InkRenderer {
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
+    }
+
+    static func page(scene: InkScene, ink: CGRect, tiles: BackdropTiles?, tone: Double?) -> Mark? {
+        let canvas = CGSize(width: scene.width, height: scene.height)
+        var page = Mark(kind: "card", duration: 0, advance: 0)
+        page.style = "window"
+        let body: CGRect
+        if let stage = scene.stage {
+            guard stage.frameless == true, stage.backing == "light", let rect = stage.rect else { return nil }
+            body = rect
+            page.text = stage.title ?? "3D model"
+        } else {
+            guard !ink.isNull, !ink.isEmpty else { return nil }
+            let marks = scene.beats.flatMap { $0.marks }
+            guard !marks.contains(where: { ["point", "tag", "ring", "capsule", "marquee", "highlight", "underline", "card"].contains($0.kind) }),
+                  let first = marks.first(where: { ["curve", "circle", "ellipse", "rect", "line", "arrow"].contains($0.kind) }) else { return nil }
+            let busy = (tiles?.busyShare(in: ink, canvas: canvas) ?? 0) >= BackdropTiles.busyShare
+            let background = tiles?.luminance(in: ink, canvas: canvas) ?? tone
+            if !busy {
+                guard let background else { return nil }
+                let colors = marks.compactMap { InkColor.parse($0.color ?? $0.tint) }
+                let matching = colors.filter { abs(Double(InkColor.luminance($0)) - background) < ModelTone.mergeGap }
+                guard !colors.isEmpty, Double(matching.count) >= ModelTone.mergeShare * Double(colors.count) else { return nil }
+            }
+            let diagram = marks.contains { $0.kind == "rect" || $0.kind == "arrow" }
+            page.board = diagram ? "grid" : "dot"
+            page.text = first.text ?? (diagram ? "diagram" : "sketch")
+            body = ink.insetBy(dx: -30, dy: -26)
+        }
+        let header = CGFloat(PaperShape.windowHeaderHeight)
+        var rect = body.insetBy(dx: -8, dy: -8)
+        rect.origin.y -= header
+        rect.size.height += header
+        page.rect = rect.intersection(CGRect(origin: .zero, size: canvas).insetBy(dx: 6, dy: 6)).integral
+        return page
     }
 
     /// Draw the full-canvas ink into a BGRA8 pass without depth. Use InkLiveCompositor for window cards. Stage projections override static
@@ -325,6 +418,7 @@ public final class InkRenderer {
                   case .paper(let shape, _) = entry.drawing, shape.isCard else { return nil }
             return shape.rect
         } + (window == nil ? lightCard.map { [SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height))] } ?? [] : [])
+        let onPaper = window == nil && drawings.first?.timing.index == -1 && !cards.isEmpty
         let (notes, _) = layers == .cards ? ([:], []) : notePlacements(time: time, group: window?.index, surface: surface,
                                                                        inputs: labelInputs ?? projectedParts.map(Self.inputs))
         for (index, entry) in drawings.enumerated() where entry.window == window?.index {
@@ -352,10 +446,11 @@ public final class InkRenderer {
             case .stroke(let map, let halo, let style, let explicit, let opacity):
                 let defaultInk = adaptive(map.rect, backdrop: backdrop, cards: cards)
                 var color = explicit ?? defaultInk
+                if onPaper && halo != nil && InkColor.luminance(color) > 0.78 { color = InkColor.dark }
                 color.w *= opacity
                 let renderedStyle = style == .multiplySwipe && defaultInk == InkColor.light ? PaperInk.swipe : style
                 if renderedStyle == .swipe { color.w *= 0.60 }
-                if let halo {
+                if let halo, !onPaper {
                     let keyline = InkColor.luminance(color) > 0.55
                         ? SIMD4<Float>(0.025, 0.04, 0.07, 0.60 * color.w)
                         : SIMD4<Float>(1, 1, 1, 0.48 * color.w)
@@ -373,6 +468,7 @@ public final class InkRenderer {
                 drawTag(map, at: at, origin: origin, elapsed: Float(time - timing.start), surface: surface, on: encoder)
             case .text(let map, let explicit, let opacity):
                 var color = explicit ?? adaptive(map.rect, backdrop: backdrop, cards: cards)
+                if onPaper && InkColor.luminance(color) > 0.72 { color = InkColor.dark }
                 color.w *= opacity
                 draw(map, color: color, progress: progress, surface: surface, on: encoder)
             case .note(let map, let ink, _, let part, let text):
@@ -421,7 +517,7 @@ public final class InkRenderer {
         let r = shape.rect + SIMD4(-padding, -padding, 2 * padding, 2 * padding)
         var quad = surface.quad(r, progress: progress)
         let finish: Float = shape.kind == .dot ? 0.25 : 0.35
-        paper.draw(shape, paperTint: shape.isCard ? guidePaperTint : nil,
+        paper.draw(shape, paperTint: shape.kind == .card ? guidePaperTint : nil,
                    elapsed: progress * finish, scale: scale, quad: &quad, encoder: encoder)
     }
 
@@ -514,6 +610,28 @@ public final class InkRenderer {
         return stageRenderer.projectedParts(at: time - stageStart, canvas: rect.size).mapValues { CGPoint(x: rect.minX + $0.x, y: rect.minY + $0.y) }
     }
 
+    static func clearOfArrows(_ label: CGRect, arrows: [(CGPoint, CGPoint)], busy: [CGRect], canvas: CGRect) -> CGRect {
+        func touches(_ rect: CGRect) -> Bool {
+            let r = rect.insetBy(dx: -6, dy: -6)
+            return arrows.contains { a, b in
+                guard max(a.x, b.x) >= r.minX, min(a.x, b.x) <= r.maxX,
+                      max(a.y, b.y) >= r.minY, min(a.y, b.y) <= r.maxY else { return false }
+                // Project the rectangle onto the normal of the connector.
+                let dx = b.x - a.x, dy = b.y - a.y
+                let offset = (r.midX - a.x) * dy - (r.midY - a.y) * dx
+                return abs(offset) * 2 <= abs(dy) * r.width + abs(dx) * r.height
+            }
+        }
+        guard touches(label) else { return label }
+        for distance in stride(from: CGFloat(12), through: 96, by: 12) {
+            for (x, y) in [(0, -distance), (0, distance), (-distance, 0), (distance, 0)] {
+                let candidate = label.offsetBy(dx: x, dy: y)
+                if canvas.contains(candidate), !touches(candidate), !busy.contains(where: candidate.intersects) { return candidate }
+            }
+        }
+        return label
+    }
+
     /// How far to move a word so it sits cleanly: a word that starts or is centred inside a box (the model writes a box's word at
     /// its middle, so it runs off to the right) goes to the middle of the smallest such box, when it fits with 8 points to spare;
     /// a word crossing the edge of a box it is not in moves just above or below that box. Zero otherwise.
@@ -522,6 +640,8 @@ public final class InkRenderer {
         let start = CGPoint(x: text.minX + 1, y: text.midY), mid = CGPoint(x: text.midX, y: text.midY)
         if let box = boxes.filter({ ($0.contains(start) || $0.contains(mid)) && text.width <= $0.width - 2 * pad && text.height <= $0.height - 2 * pad })
             .min(by: { $0.width * $0.height < $1.width * $1.height }) {
+            // Keep inset headings above the contents of a diagram panel.
+            if box.insetBy(dx: pad, dy: pad).contains(text), text.maxY <= box.minY + box.height / 3 { return .zero }
             return InkPoint(Float(box.midX - text.midX), Float(box.midY - text.midY))
         }
         guard let box = boxes.first(where: { $0.intersects(text) && !$0.insetBy(dx: 3, dy: 3).contains(text) && !text.contains($0) }) else { return .zero }

@@ -41,9 +41,9 @@ import Foundation
              arrival?.position == anchor && holds.count == 8 && holds.allSatisfy { $0.position == anchor && $0.anchored }),
             ("guide: a nearby second part gets its own flight and landing",
              next?.flight != nil && nextArrival?.position == second),
-            ("guide: retracts to the original dock once despite pointer movement",
+            ("guide: lands beside the current pointer without a second jump",
              retract?.flight != nil && stillReturning?.flight != nil
-             && back?.position == CompanionMotion.follow(near: home) && after?.flight == nil),
+             && back?.position == CompanionMotion.follow(near: moved) && after?.position == back?.position && after?.flight == nil),
             ("guide: label tip follows the leader and fractional proportional glyph edges",
              line == CGPoint(x: 95, y: 100) && abs(letter.x - 258) < 0.001 && abs(letter.y - 108.8) < 0.001)
         ]

@@ -23,7 +23,7 @@ public final class CompanionCursor: NSObject {
         }
 
         func bounds(for frame: CompanionMotion.Frame) -> CGRect {
-            PenCursor.dirty(local(frame.position), local(frame.ghost)).insetBy(dx: -10, dy: -4)
+            PenCursor.dirty(local(frame.position), local(frame.ghost)).insetBy(dx: -20, dy: -4)
         }
     }
 
@@ -35,6 +35,7 @@ public final class CompanionCursor: NSObject {
     private var namePillMotion = NamePillMotion()
     private var link: CADisplayLink?
     private var sampleTask: Task<Void, Never>?
+    private var samplePoint: CGPoint?
     private var sampleTime: TimeInterval = -.infinity
     private var color = CompanionColor.blue
     public var colorChoice = CursorColorChoice.load() {
@@ -58,6 +59,8 @@ public final class CompanionCursor: NSObject {
         panel.isExcludedFromWindowsMenu = true
         return panel
     }()
+
+    public var onDeparture: (() -> Void)?
 
     public func setActivity(_ next: CompanionActivity) {
         activity = next
@@ -101,12 +104,14 @@ public final class CompanionCursor: NSObject {
         let mouse = Self.pointer()
         let screens = NSScreen.screens
         let mouseScreen = screens.first(where: { $0.frame.contains(mouse) })
+        let wasFollowing = motion.phase == .following
         guard let frame = motion.step(now: now, mouse: mouse, activity: activity, microphone: microphone,
                                       target: target, display: mouseScreen?.frame) else {
             link?.invalidate()
             link = nil
             sampleTask?.cancel()
             sampleTask = nil
+            samplePoint = nil
             sampleTime = -.infinity
             color = .blue
             view.frameToDraw = nil
@@ -115,6 +120,7 @@ public final class CompanionCursor: NSObject {
             window.orderOut(nil)
             return
         }
+        if wasFollowing && motion.phase == .outbound { onDeparture?() }
         guard let screen = screens.first(where: { $0.frame.contains(frame.position) })
                 ?? mouseScreen ?? NSScreen.main else { return }
         let oldBounds = (view.frameToDraw.map { view.bounds(for: $0) } ?? .null).union(view.namePill?.dirtyRect ?? .null)
@@ -137,6 +143,8 @@ public final class CompanionCursor: NSObject {
 
     private func sampleBackdrop(for point: CGPoint, now: TimeInterval) {
         guard sampleTask == nil, now - sampleTime >= 0.20 else { return }
+        if let last = samplePoint, hypot(last.x - point.x, last.y - point.y) < 10, now - sampleTime < 1.5 { return }
+        samplePoint = point
         sampleTime = now
         guard CGPreflightScreenCaptureAccess(), let primary = NSScreen.screens.first else {
             color = .blue

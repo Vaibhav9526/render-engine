@@ -115,6 +115,9 @@ public struct StageShape: Codable, Equatable {
         blend = f("blend") ?? (c.contains(Key("blend")) ? 0 : nil)
         detail = i("detail") ?? (c.contains(Key("detail")) ? 0 : nil)
         sections = try? c.decodeIfPresent([[[Float]]].self, forKey: Key("sections"))
+        if sections == nil, let rings = m("rings") {
+            sections = Self.loftRings(rings, flutes: i("flutes") ?? 0, relief: f("relief") ?? 0.05)
+        }
         axis = StageShape.vector(c, "axis")
         stretch = StageShape.vector(c, "stretch")
         from = StageShape.vector(c, "from"); to = StageShape.vector(c, "to")
@@ -126,6 +129,52 @@ public struct StageShape: Codable, Equatable {
     }
 
     public var isEmpty: Bool { self == StageShape() }
+
+    /// Cross sections along Y. Each ellipse has its own radii, centre and rotation.
+    static func loftRings(_ rows: [[Float]], flutes: Int, relief: Float) -> [[[Float]]]? {
+        guard (2...64).contains(rows.count), (0...32).contains(flutes), (0...0.35).contains(relief),
+              rows.allSatisfy({ (3...6).contains($0.count) && $0[1] > 0 && $0[2] > 0 }),
+              zip(rows, rows.dropFirst()).allSatisfy({ $0[0] < $1[0] }) else { return nil }
+        // Interpolate the dimensions before rotating. Joining opposite vertices directly pinches a half-turn shut.
+        let keys = rows.map { $0 + Array(repeating: Float.zero, count: 6 - $0.count) }
+        let steps = min(24, 63 / (keys.count - 1))
+        func slope(_ i: Int, _ k: Int) -> Float {
+            let a = max(0, i - 1), b = min(keys.count - 1, i + 1)
+            if a == i || b == i { return (keys[b][k] - keys[a][k]) / (keys[b][0] - keys[a][0]) }
+            let left = (keys[i][k] - keys[a][k]) / (keys[i][0] - keys[a][0])
+            let right = (keys[b][k] - keys[i][k]) / (keys[b][0] - keys[i][0])
+            return left.sign == right.sign ? (left.sign == .minus ? -1 : 1) * min(abs(left), abs(right)) : 0
+        }
+        let sides = flutes == 0 ? 48 : flutes * min(16, 128 / flutes)
+        let contour = (0..<sides).map { index -> SIMD2<Float> in
+            let a = Float(index) * 2 * .pi / Float(sides)
+            let radius = flutes == 0 ? 1 : 1 + relief * cos(a * Float(flutes))
+            return SIMD2(cos(a), sin(a)) * radius
+        }
+        var sections: [[[Float]]] = []
+        for sample in 0...((keys.count - 1) * steps) {
+            let i = min(sample / steps, keys.count - 2)
+            let a = keys[i], b = keys[i + 1]
+            let t = Float(sample - i * steps) / Float(steps), u = 1 - t
+            let dy = b[0] - a[0]
+            var row = a
+            row[0] = a[0] + t * dy
+            for k in 1...5 {
+                let tangent = u * slope(i, k) - t * slope(i + 1, k)
+                row[k] = a[k] + (b[k] - a[k]) * t * t * (3 - 2 * t) + dy * t * u * tangent
+            }
+            let x = row[3], z = row[4]
+            let angle = row[5] * (.pi / 180)
+            let c = cos(angle), s = sin(angle)
+            var ring: [[Float]] = []
+            for point in contour {
+                let u = row[1] * point.x, v = row[2] * point.y
+                ring.append([x + c * u - s * v, row[0], z + s * u + c * v])
+            }
+            sections.append(ring)
+        }
+        return sections
+    }
 
     public var loftSections: [[SIMD3<Float>]]? {
         guard let sections, (2...64).contains(sections.count), let count = sections.first?.count,
@@ -191,7 +240,22 @@ public enum StageRepair {
         // from/to: a cylinder, capsule, cone or tube between two points sets its own centre, length and axis.
         if ["cyl", "cylinder", "capsule", "cone", "tube", "frustum"].contains(kind), let a = vec(s.from), let b = vec(s.to), simd_distance(a, b) > 1e-5 {
             let d = b - a, length = simd_length(d)
-            p.pos = (a + b) / 2
+            let mid = (a + b) / 2
+            p.pos = mid
+            // Rotate radial endpoints about the array axis, not about the middle of the first copy.
+            if var ring = s.around, ring.n > 1, (ring.offset ?? []).allSatisfy({ $0 == 0 }) {
+                let axis = vec(ring.axis) ?? SIMD3<Float>(0, 1, 0)
+                if simd_length(axis) > 1e-6 {
+                    let unit = simd_normalize(axis)
+                    let center = unit * simd_dot(unit, mid)
+                    let radial = mid - center
+                    if simd_length(radial) > 1e-5 && abs(simd_dot(simd_normalize(radial), d / length)) > 0.98 {
+                        p.pos = center
+                        ring.offset = [radial.x, radial.y, radial.z]
+                        s.around = ring
+                    }
+                }
+            }
             s.axis = [d.x / length, d.y / length, d.z / length]
             if kind == "capsule" { s.h = max(length - 2 * (s.r ?? 0.3), 0.001) } else { s.h = length }
             if p.rot != nil, p.rot != .zero { warnings.append("rot ignored: a from/to part is already turned to run between its end points"); p.rot = nil }
@@ -273,6 +337,10 @@ public enum StageRepair {
             let mr = pts.map { max($0[0], 0) }.max() ?? 0.5
             lo = SIMD3(-mr, pts.map { $0[1] }.min() ?? 0, -mr)
             hi = SIMD3(mr, pts.map { $0[1] }.max() ?? 0, mr)
+        case "extrude", "prism", "blob":
+            let envelope = StageSolver.profileBounds(kind: kind, shape: s)
+            lo = envelope.low
+            hi = envelope.high
         case "loft":
             guard let sections = s.loftSections else { return centred(SIMD3(repeating: 1)) }
             lo = SIMD3(repeating: .infinity); hi = -lo

@@ -24,6 +24,7 @@ public enum ScreenSnap {
     static let snapped: Set<String> = ["underline", "ring", "capsule", "highlight", "marquee", "point", "tag"]
 
     public static func apply(to marks: [Mark], boxes: [ScreenTextBox]) -> [Mark] {
+        guard !boxes.isEmpty, marks.contains(where: { snapped.contains($0.kind) }) else { return marks }
         let usable = boxes.filter { $0.confidence >= 0.3 && $0.rect.width > 1 && $0.rect.height > 1 }
         guard !usable.isEmpty else { return marks }
         let index = Candidates(usable)
@@ -59,6 +60,27 @@ public enum ScreenSnap {
     }
 
     // MARK: matching
+
+    public static func searchTerms(_ question: String) -> [String]? {
+        let words = tokens(question)
+        let prefixes = [["where", "is"], ["where", "can", "i", "find"], ["point", "to"], ["find"], ["locate"]]
+        guard let prefix = prefixes.first(where: { words.starts(with: $0) }) else { return nil }
+        var terms = words.dropFirst(prefix.count)
+        if terms.first == "the" { terms = terms.dropFirst() }
+        if let last = terms.last, ["button", "tab", "menu", "link", "field"].contains(last) { terms = terms.dropLast() }
+        return terms.isEmpty ? nil : Array(terms)
+    }
+
+    public static func uniqueMatch(_ terms: [String], boxes: [ScreenTextBox]) -> CGRect? {
+        let index = Candidates(boxes.filter { $0.confidence >= 0.65 && !$0.rect.isEmpty })
+        var hit: CGRect?
+        for (box, words) in index.all where words == terms {
+            // OCR often returns the same label as both a word and a line.
+            if let hit, !hit.contains(CGPoint(x: box.rect.midX, y: box.rect.midY)) { return nil }
+            hit = box.rect
+        }
+        return hit?.insetBy(dx: -pad, dy: -pad)
+    }
 
     private struct Candidates {
         let all: [(box: ScreenTextBox, tokens: [String])]
