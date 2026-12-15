@@ -171,8 +171,7 @@ Still rough:
 
 ## Credits
 
-Inspired by [HeyClicky](https://www.heyclicky.com). Fonts: Patrick Hand and Barlow (SIL OFL). Voice and sound effects by
-ElevenLabs. Models: DeepSeek V4.1 Flash and Sarvam Prism on [Sarvam](https://www.sarvam.ai). Three small SVGs from heyclicky.com
-are used with the repository owner's authorization; everything else is our own. See [NOTICE](NOTICE).
+Fonts: Patrick Hand and Barlow (SIL OFL). Voice and sound effects by
+ElevenLabs. Models: DeepSeek V4.1 Flash and Sarvam Prism on [Sarvam](https://www.sarvam.com)
 
 **License:** none chosen yet; all rights reserved until a `LICENSE` file is added.
