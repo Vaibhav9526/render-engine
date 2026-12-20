@@ -64,7 +64,7 @@ enum GeometryBlob {
         let requestedBlend = shape.blend ?? 0.3
         let blend = requestedBlend.isFinite ? min(max(requestedBlend, 0.05), 1) : 0.3
         if requestedBlend != blend { warnings.append("blend must be in 0.05...1; used \(blend)") }
-        let requestedDetail = shape.detail ?? 5
+        let requestedDetail = shape.detail ?? ((shape.sticks ?? []).isEmpty ? 6 : 5)
         let detail = min(max(requestedDetail, 2), 8)
         if requestedDetail != detail { warnings.append("detail must be in 2...8; used \(detail)") }
 

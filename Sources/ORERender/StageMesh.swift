@@ -39,16 +39,7 @@ enum MeshFactory {
 
     /// A triangular prism with a centered ridge parallel to the z axis.
     static func wedge() -> MeshData {
-        let a = SIMD3<Float>(-0.5, -0.5, 0.5), b = SIMD3<Float>(0.5, -0.5, 0.5)
-        let c = SIMD3<Float>(0, 0.5, 0.5), depth = SIMD3<Float>(0, 0, 1)
-        let d = a - depth, e = b - depth, f = c - depth
-        var mesh = MeshData()
-        for face in [[a, b, c], [e, d, f], [d, e, b, a], [a, c, f, d], [b, e, f, c]] {
-            let normal = simd_normalize(simd_cross(face[1] - face[0], face[2] - face[0]))
-            let ids = face.map { mesh.add($0, normal) }
-            for i in 1..<(ids.count - 1) { mesh.indices += [ids[0], ids[i], ids[i + 1]] }
-        }
-        return mesh
+        StageGenerators.extrude(outline: [[-0.5, -0.5], [0.5, -0.5], [0, 0.5]], depth: 1, steps: 5)
     }
 
     /// A flat-shaded spur gear: teeth around a hub, extruded 0.2 thick.
@@ -323,7 +314,7 @@ enum MeshFactory {
     }
 
     /// Quarter-circle elbow: centre line radius 0.5 from (-0.5, 0) to (0, 0.5) in the xy plane, tube radius 0.12.
-    static func pipe(radius: Float = 0.5, tube: Float = 0.12, sides: Int = 16, steps: Int = 24) -> MeshData {
+    static func pipe(radius: Float = 0.5, tube: Float = 0.12, sides: Int = 28, steps: Int = 36) -> MeshData {
         var m = MeshData()
         var centres: [SIMD3<Float>] = [], tangents: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
         for s in 0...steps {
@@ -338,30 +329,32 @@ enum MeshFactory {
     }
 
     /// Piston: a 0.76 wide body with a flat crown and three shallow ring grooves near the top.
-    static func piston(segments: Int = 40) -> MeshData {
+    static func piston(segments: Int = 72) -> MeshData {
         let R: Float = 0.38
-        var profile: [(radius: Float, y: Float)] = [(0, -0.30), (R, -0.30), (R, 0.03)]
+        var profile: [(radius: Float, y: Float)] = [(0, -0.30), (0.36, -0.30), (0.375, -0.295), (R, -0.28), (R, 0.03)]
         for g: Float in [0.07, 0.13, 0.19] {
             profile += [(R, g - 0.02), (R - 0.035, g - 0.01), (R - 0.035, g + 0.01), (R, g + 0.02)]
         }
-        profile += [(R, 0.21), (0.36, 0.25), (0, 0.25)]
+        profile += [(0.37, 0.235), (0.36, 0.247), (0.35, 0.25), (0, 0.25)]
         return lathe(profile: profile, segments: segments)
     }
 
     /// Poppet valve: a thin stem with a mushroom head at the top, 0.69 tall.
-    static func valve(segments: Int = 32) -> MeshData {
+    static func valve(segments: Int = 64) -> MeshData {
         lathe(profile: [
-            (0, -0.35), (0.04, -0.35), (0.04, 0.24), (0.18, 0.24),
+            (0, -0.35), (0.033, -0.35), (0.04, -0.343), (0.04, 0.21), (0.048, 0.23), (0.07, 0.24), (0.16, 0.24), (0.18, 0.247),
             (0.19, 0.27), (0.17, 0.31), (0.10, 0.33), (0, 0.34),
         ], segments: segments)
     }
 
     /// Bottle with a round belly, a narrow neck and a closed top, 1 unit tall.
-    static func vase(segments: Int = 40) -> MeshData {
-        lathe(profile: [
-            (0, -0.5), (0.28, -0.5), (0.34, -0.46), (0.42, -0.25), (0.42, -0.05), (0.36, 0.1),
-            (0.2, 0.22), (0.13, 0.3), (0.13, 0.42), (0.16, 0.47), (0.14, 0.5), (0, 0.5),
-        ], segments: segments)
+    static func vase(segments: Int = 64) -> MeshData {
+        let profile: [SIMD2<Float>] = [
+            .init(0, -0.5), .init(0.28, -0.5), .init(0.34, -0.46), .init(0.42, -0.25), .init(0.42, -0.05), .init(0.36, 0.1),
+            .init(0.2, 0.22), .init(0.13, 0.3), .init(0.13, 0.42), .init(0.16, 0.47), .init(0.14, 0.5), .init(0, 0.5)
+        ]
+        let curve = StageGenerators.smoothProfile(profile, closed: false, steps: 2)
+        return lathe(profile: curve.map { ($0.x, $0.y) }, segments: segments)
     }
 }
 

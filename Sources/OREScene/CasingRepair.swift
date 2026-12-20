@@ -10,7 +10,7 @@ public enum CasingRepair {
     public static func apply(_ parts: [StagePart]) -> [StagePart] {
         var out = parts
         for (i, outer) in parts.enumerated() {
-            guard outer.kind.lowercased() == "box" || outer.kind.lowercased() == "rbox", outer.opacity == nil,
+            guard outer.kind.lowercased() == "box" || outer.kind.lowercased() == "rbox", outer.opacity == nil, outer.shape?.cutFacing != true, outer.shape?.clip == nil,
                   (outer.rot ?? .zero) == .zero, let box = StageRepair.approximateBounds(of: outer) else { continue }
             let center = outer.pos ?? .zero
             let low = center + box.low, high = center + box.high

@@ -110,6 +110,11 @@ enum StageGenerators {
         var stretch: SIMD3<Float>?
         let bevelCap: (Float, Float) -> Float = { r, h in min(0.04, 0.2 * min(r, h)) }
         switch kind {
+        case "cushion", "blade", "ovoid":
+            s.size = [size.x, size.y, kind == "blade" ? 0.15 * size.z : size.z]
+        case "sweep":
+            s.r = 0.1
+            stretch = size
         case "box", "roundedbox":
             s.size = [size.x, size.y, size.z]
             s.bevel = min(0.04, 0.3 * min(size.x, size.y, size.z))
@@ -157,6 +162,7 @@ enum StageGenerators {
         var s = shape
         var warnings: [String] = []
         let finiteFields: [(String, WritableKeyPath<StageShape, Float?>)] = [
+            ("taper", \.taper), ("bend", \.bend), ("twist", \.twist),
             ("w", \.w), ("h", \.h), ("depth", \.d), ("r", \.r), ("top", \.top), ("inner", \.inner),
             ("tube", \.tube), ("wire", \.wire), ("tooth", \.tooth), ("hole", \.hole), ("bevel", \.bevel),
             ("head", \.head), ("headR", \.headR), ("arc", \.arc), ("coils", \.coils), ("cut", \.cut), ("cutAt", \.cutAt)
@@ -185,13 +191,14 @@ enum StageGenerators {
                 if s.size != nil { warnings.append("size needs three finite dimensions; used w, h and d") }
                 size = SIMD3(s.w ?? 1, s.h ?? 1, s.d ?? 1)
             }
-            mesh = box(simd_max(simd_abs(size), SIMD3(repeating: 1e-4)), radius: s.bevel ?? 0)
+            let sides = simd_max(simd_abs(size), SIMD3(repeating: 1e-4))
+            mesh = box(sides, radius: max(s.bevel ?? 0, 0.04 * min(sides.x, sides.y, sides.z)))   // no sharp corners: at least 4% of the smallest side
         case "cyl", "cylinder", "cone", "frustum", "tube":
             let r = max(s.r ?? 0.5, 1e-4)
             let top: Float = kind == "cone" ? 0 : (kind == "frustum" ? (s.top ?? r * 0.5) : (s.top ?? r))
             let hollow = kind == "tube"
             mesh = cylinder(r: r, top: max(top, 0), h: max(s.h ?? 1, 1e-4), inner: hollow ? min(s.inner ?? r * 0.8, r * 0.98) : nil,
-                            bevel: s.bevel ?? 0, seg: seg, start: revolveStart, sweep: sweep, open: s.open == true)
+                            bevel: max(s.bevel ?? 0, 0.04 * min(r, s.h ?? 1)), seg: seg, start: revolveStart, sweep: sweep, open: s.open == true)
             if !hollow && s.open != true {
                 // The pole's coincident vertices can pass the area test through rounding.
                 MeshValidation.removeCoincidentTriangles(&mesh)
@@ -200,8 +207,9 @@ enum StageGenerators {
             let built = GeometryBlob.build(s)
             mesh = built.0
             warnings += built.1
-        case "sphere":
-            mesh = sphere(r: max(s.r ?? 0.5, 1e-4), dome: s.dome == true, seg: seg, start: revolveStart, sweep: sweep)
+        case "sphere", "hemisphere":
+            let dome = kind == "hemisphere" || s.dome == true
+            mesh = sphere(r: max(s.r ?? 0.5, 1e-4), dome: dome, seg: kind == "hemisphere" ? min(seg, 64) : seg, start: revolveStart, sweep: sweep)
         case "capsule":
             mesh = capsule(r: max(s.r ?? 0.3, 1e-4), length: max(s.h ?? 1, 0), seg: seg, start: revolveStart, sweep: sweep)
         case "torus", "ring", "glowring":
@@ -212,7 +220,7 @@ enum StageGenerators {
         case "spring":
             let wire = max(s.wire ?? 0.06, 1e-4)
             mesh = MeshFactory.spring(turns: min(max(s.coils ?? 8, 0.5), 60), coil: max(s.r ?? 0.5, wire), wire: wire,
-                                      height: max(s.h ?? 2, 2 * wire + 1e-3), stepsPerTurn: 32, sides: 12)
+                                      height: max(s.h ?? 2, 2 * wire + 1e-3), stepsPerTurn: 48, sides: 20)
         case "lathe":
             var profile = s
             profile.thick = nil
@@ -226,6 +234,8 @@ enum StageGenerators {
                 mesh = lathe(s, seg: seg, start: revolveStart, sweep: sweep, cut: cut != nil)
                 legacyThickness = true
             }
+        case "ovoid", "blade", "cushion":
+            mesh = loft(s.roundedSections(kind), poles: (SIMD3(0, -1, 0), SIMD3(0, 1, 0)))
         case "loft":
             if let sections = s.loftSections {
                 mesh = loft(sections)
@@ -238,12 +248,11 @@ enum StageGenerators {
             if valid.count < 3 || valid.count != s.points?.count {
                 warnings.append("extrude needs a finite outline with at least three points")
             }
-            mesh = extrude(outline: s.points ?? [], depth: max(s.d ?? s.h ?? 0.3, 1e-3))
-        case "pipe", "arrow":
+            mesh = extrude(outline: s.points ?? [], depth: max(s.d ?? s.h ?? 0.3, 1e-3), bevel: s.bevel ?? 0)
+        case "pipe", "arrow", "sweep":
             mesh = path(kind, s)
         default:
-            let fixedKinds = ["wedge", "piston", "valve", "vase", "hemisphere"]
-            if (s.clip != nil || s.thick != nil), fixedKinds.contains(kind), let fixed = MeshFactory.make(kind) {
+            if ["wedge", "piston", "valve", "vase"].contains(kind), let fixed = MeshFactory.make(kind) {
                 mesh = fixed
             } else {
                 // Unknown kinds are a plain box, never a failure.
@@ -256,6 +265,13 @@ enum StageGenerators {
         }
         let base = mesh
         var plane: GeometryClip.Plane?
+        // Map the requested angle to a chord on non-revolved forms.
+        if let cut, s.clip == nil, ["loft", "blob", "cushion", "ovoid", "blade", "sweep"].contains(kind) {
+            let angle = (s.cutAt ?? 90) * .pi / 180
+            let normal = SIMD3(cos(angle), 0, sin(angle))
+            let reach = simd_dot(simd_abs(normal), mesh.bounds.high - mesh.bounds.low) / 2
+            s.clip = [normal.x, 0, normal.z, cut == 180 ? 0 : reach * cos(cut * .pi / 360)]
+        }
         if let values = s.clip {
             if let cut = GeometryClip.Plane(values) {
                 let clipped = GeometryClip.apply(base, cut)
@@ -267,7 +283,7 @@ enum StageGenerators {
             }
         }
         if let thickness = s.thick, !legacyThickness {
-            let shell = GeometryShell.apply(base, clipped: mesh, plane: plane, thickness: thickness)
+            let shell = GeometryShell.apply(base, clipped: mesh, plane: plane, thickness: thickness, cutFacing: s.cutFacing == true)
             mesh = shell.0
             warnings += shell.1
         }
@@ -294,57 +310,87 @@ enum StageGenerators {
         return mesh
     }
 
-    /// Joins corresponding cross-section points. Smooth side normals follow both the profile and the span.
-    /// A flat outline [[x, y], ...] (concave allowed, any winding, no repeated closing point) pushed `depth` along z and centred on it:
-    /// an arch wall, a plate, a gear tooth, a sign, a leaf. Flat caps front and back, flat walls round the rim. Nothing here
-    /// fails: fewer than three usable points give a thin square.
-    static func extrude(outline raw: [[Float]], depth: Float) -> MeshData {
-        var pts = raw.compactMap { $0.count >= 2 && $0[0].isFinite && $0[1].isFinite ? SIMD2($0[0], $0[1]) : nil }
+    /// Round the outline first, then roll its edges into the caps. Share each ring so highlights cross the joins.
+    static func extrude(outline raw: [[Float]], depth: Float, bevel: Float = 0, steps: Int = 6) -> MeshData {
+        var pts: [SIMD2<Float>] = []
+        for row in raw where row.count >= 2 && row[0].isFinite && row[1].isFinite {
+            let p = SIMD2(row[0], row[1])
+            if pts.last != p { pts.append(p) }
+        }
         if pts.count > 1, pts.first == pts.last { pts.removeLast() }
         if pts.count < 3 { pts = [SIMD2(-0.5, -0.5), SIMD2(0.5, -0.5), SIMD2(0.5, 0.5), SIMD2(-0.5, 0.5)] }
-        func area(_ p: [SIMD2<Float>]) -> Float { p.indices.reduce(0) { $0 + p[$1].x * p[($1 + 1) % p.count].y - p[($1 + 1) % p.count].x * p[$1].y } / 2 }
-        if area(pts) < 0 { pts.reverse() }   // counter-clockwise from here on
-        // Ear clipping: cut off a convex corner that holds no other point until three corners are left.
-        func cross(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
-        func inside(_ p: SIMD2<Float>, _ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Bool {
-            cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
-        }
-        var order = Array(pts.indices), triangles: [(Int, Int, Int)] = []
-        var guardCount = 0
-        while order.count > 3, guardCount < 4 * pts.count * pts.count {
-            guardCount += 1
-            var clipped = false
-            for k in order.indices {
-                let i0 = order[(k + order.count - 1) % order.count], i1 = order[k], i2 = order[(k + 1) % order.count]
-                guard cross(pts[i0], pts[i1], pts[i2]) > 1e-9 else { continue }
-                if order.contains(where: { $0 != i0 && $0 != i1 && $0 != i2 && inside(pts[$0], pts[i0], pts[i1], pts[i2]) }) { continue }
-                triangles.append((i0, i1, i2)); order.remove(at: k); clipped = true; break
-            }
-            if !clipped { order.removeFirst() }   // a degenerate corner: drop it rather than loop
-        }
-        if order.count == 3 { triangles.append((order[0], order[1], order[2])) }
+        let low = pts.reduce(pts[0], simd_min), high = pts.reduce(pts[0], simd_max)
+        let corner = max(bevel, 0.05 * min(high.x - low.x, high.y - low.y))
+        pts = fillet(pts, corners: Set(pts.indices), radius: corner, closed: true, steps: steps)
+        return plate(pts, depth: depth, bevel: min(0.5 * corner, 0.1 * depth))
+    }
+
+    private static func plate(_ outline: [SIMD2<Float>], depth: Float, bevel: Float, bore: Float? = nil) -> MeshData {
         var mesh = MeshData()
+        let count = outline.count
+        let edges = outline.indices.map { outline[($0 + 1) % count] - outline[$0] }
+        let area = outline.indices.reduce(Float.zero) { $0 + outline[$1].x * edges[$1].y - outline[$1].y * edges[$1].x }
+        let sign: Float = area < 0 ? -1 : 1
+        let normals = edges.map { sign * SIMD2($0.y, -$0.x) / max(simd_length($0), 1e-10) }
+        var inset: [SIMD2<Float>] = []
         let h = depth / 2
-        for (a, b, c) in triangles {   // front (+z) and back (-z) caps
-            let f = [a, b, c].map { mesh.add(SIMD3(pts[$0].x, pts[$0].y, h), SIMD3(0, 0, 1)) }
-            MeshFactory.triangle(&mesh, f[0], f[1], f[2])
-            let k = [a, c, b].map { mesh.add(SIMD3(pts[$0].x, pts[$0].y, -h), SIMD3(0, 0, -1)) }
-            MeshFactory.triangle(&mesh, k[0], k[1], k[2])
+        for i in outline.indices {
+            let prev = (i + count - 1) % count
+            let sum = normals[prev] + normals[i]
+            let n = simd_length(sum) > 1e-6 ? simd_normalize(sum) : SIMD2(1, 0)
+            let p = outline[i]
+            let b = min(bevel, 0.8 * min(simd_length(edges[prev]), simd_length(edges[i])))
+            let q = p - n * b
+            inset.append(q)
+            _ = mesh.add(SIMD3(q, -h), SIMD3(0, 0, -1))
+            _ = mesh.add(SIMD3(p, -h + b), SIMD3(n, 0))
+            _ = mesh.add(SIMD3(p, h - b), SIMD3(n, 0))
+            _ = mesh.add(SIMD3(q, h), SIMD3(0, 0, 1))
         }
-        for i in pts.indices {   // the rim: one flat wall per edge, normal pointing out of the outline
-            let p = pts[i], q = pts[(i + 1) % pts.count]
-            let edge = q - p, length = simd_length(edge)
-            guard length > 1e-9 else { continue }
-            let n = SIMD3(edge.y / length, -edge.x / length, 0)
-            let a = mesh.add(SIMD3(p.x, p.y, h), n), b = mesh.add(SIMD3(q.x, q.y, h), n)
-            let c = mesh.add(SIMD3(p.x, p.y, -h), n), d = mesh.add(SIMD3(q.x, q.y, -h), n)
-            MeshFactory.triangle(&mesh, a, c, b)
-            MeshFactory.triangle(&mesh, b, c, d)
+        for i in outline.indices {
+            for k in 0..<3 {
+                let a = UInt32(4 * i + k), b = UInt32(4 * ((i + 1) % count) + k)
+                MeshFactory.triangle(&mesh, a, b, a + 1)
+                MeshFactory.triangle(&mesh, a + 1, b, b + 1)
+            }
+        }
+        if bore == 0 {
+            for k in [0, 3] {
+                let sign: Float = k == 0 ? -1 : 1
+                let hub = mesh.add(SIMD3(0, 0, sign * h), SIMD3(0, 0, sign))
+                for i in outline.indices {
+                    MeshFactory.triangle(&mesh, hub, UInt32(4 * i + k), UInt32(4 * ((i + 1) % count) + k))
+                }
+            }
+        } else if let bore {
+            // A gear is star-shaped. Connect each tooth to the corresponding angle on the axle.
+            let start = UInt32(mesh.vertexCount)
+            for p in inset {
+                let n = simd_normalize(p)
+                for z in [-h, h] {
+                    _ = mesh.add(SIMD3(n * bore, z), SIMD3(0, 0, z.sign == .minus ? -1 : 1))
+                    _ = mesh.add(SIMD3(n * bore, z), SIMD3(-n, 0))
+                }
+            }
+            for i in outline.indices {
+                let a = UInt32(4 * i), b = UInt32(4 * ((i + 1) % count))
+                let c = start + a, d = start + b
+                for (u, v, w, x) in [(a,b,c,d), (a+3,b+3,c+2,d+2), (c+1,d+1,c+3,d+3)] {
+                    MeshFactory.triangle(&mesh, u, v, w)
+                    MeshFactory.triangle(&mesh, w, v, x)
+                }
+            }
+        } else {
+            for (a, b, c) in earClip(inset) {
+                for k in [0, 3] {
+                    MeshFactory.triangle(&mesh, UInt32(4*a+k), UInt32(4*b+k), UInt32(4*c+k))
+                }
+            }
         }
         return mesh
     }
 
-    static func loft(_ sections: [[SIMD3<Float>]]) -> MeshData {
+    static func loft(_ sections: [[SIMD3<Float>]], poles: (SIMD3<Float>, SIMD3<Float>)? = nil) -> MeshData {
         var mesh = MeshData()
         let count = sections[0].count
         let first = sections[0]
@@ -356,6 +402,10 @@ enum StageGenerators {
         let orientation: Float = area >= 0 ? 1 : -1
         for i in sections.indices {
             for j in 0..<count {
+                if let poles, i == 0 || i == sections.count - 1 {
+                    _ = mesh.add(sections[i][j], i == 0 ? poles.0 : poles.1)
+                    continue
+                }
                 let along = sections[min(i + 1, sections.count - 1)][j] - sections[max(i - 1, 0)][j]
                 let across = sections[i][(j + 1) % count] - sections[i][(j + count - 1) % count]
                 let normal = orientation * simd_cross(along, across)
@@ -376,10 +426,20 @@ enum StageGenerators {
                 }
             }
         }
+        if poles != nil { return mesh }
         for (ring, direction) in [(first, Float(-1)), (sections[sections.count - 1], 1)] {
             let normal = SIMD3<Float>(0, direction, 0)
             let indices = ring.map { mesh.add($0, normal) }
-            // A fan from the centroid crosses the boundary of a concave section.
+            // Tiny tips lose the sliver triangles from ear clipping. Fan only if the centre sees every edge.
+            let centre = ring.reduce(.zero, +) / Float(count)
+            if ring.indices.allSatisfy({ i in
+                let a = ring[i] - centre, b = ring[(i + 1) % count] - centre
+                return orientation * (a.x * b.z - a.z * b.x) > 1e-7
+            }) {
+                let hub = mesh.add(centre, normal)
+                for i in ring.indices { MeshFactory.triangle(&mesh, hub, indices[i], indices[(i + 1) % count]) }
+                continue
+            }
             for (a, b, c) in earClip(ring.map({ SIMD2($0.x, $0.z) })) {
                 if direction > 0 { MeshFactory.triangle(&mesh, indices[a], indices[c], indices[b]) }
                 else { MeshFactory.triangle(&mesh, indices[a], indices[b], indices[c]) }
@@ -446,7 +506,7 @@ enum StageGenerators {
             return m
         }
         let inner = h - SIMD3(repeating: r)
-        let half = 2
+        let half = 5   // 10 segments round each corner
         func line(_ extent: Float) -> [Float] {
             var positive: [Float] = (0...half).map { extent - r + r * tan(Float($0) * (Float.pi / 4) / Float(half)) }
             positive[half] = extent
@@ -481,8 +541,8 @@ enum StageGenerators {
 
     // MARK: Revolved parts
 
-    /// Rounds the chosen corners of a profile with quarter arcs (4 steps). `radius` is absolute, limited to 0.45 of the adjoining edges.
-    static func fillet(_ pts: [SIMD2<Float>], corners: Set<Int>, radius: Float, closed: Bool, steps: Int = 4) -> [SIMD2<Float>] {
+    /// Rounds the chosen corners of a profile with arcs (10 steps). `radius` is absolute, limited to 0.45 of the adjoining edges.
+    static func fillet(_ pts: [SIMD2<Float>], corners: Set<Int>, radius: Float, closed: Bool, steps: Int = 10) -> [SIMD2<Float>] {
         guard radius > 1e-6 else { return pts }
         var out: [SIMD2<Float>] = []
         let n = pts.count
@@ -527,7 +587,13 @@ enum StageGenerators {
         }
         var pts: [SIMD2<Float>] = [SIMD2(0, -hh), SIMD2(r, -hh)]
         var corners: Set<Int> = [1]
-        if top > 1e-6 { pts.append(SIMD2(top, hh)); corners.insert(2) }
+        if top > 1e-6 {
+            pts.append(SIMD2(top, hh)); corners.insert(2)
+        } else if b > 0 {
+            // Stop the flank just below the pole so the pole normal only rounds the tip.
+            let drop = min(b, 0.05 * h)
+            pts.append(SIMD2(r * drop / h, hh - drop))
+        }
         pts.append(SIMD2(0, hh))
         return revolve(fillet(pts, corners: corners, radius: b, closed: false), closed: false, seg: seg, start: start, sweep: sweep, capped: true)
     }
@@ -542,12 +608,13 @@ enum StageGenerators {
             let a = from + (dome ? Float.pi / 2 : Float.pi) * Float(k) / Float(count)
             pts.append(SIMD2(max(0, r * cos(a)), r * sin(a)))
         }
+        if dome { pts = fillet(pts, corners: [1], radius: 0.03 * r, closed: false, steps: 4) }
         return revolve(pts, closed: false, seg: seg, start: start, sweep: sweep, capped: true)
     }
 
     static func capsule(r: Float, length: Float, seg: Int, start: Float, sweep: Float) -> MeshData {
         var pts: [SIMD2<Float>] = []
-        let arc = 10
+        let arc = 18
         for k in 0...arc {
             let a = -Float.pi / 2 + (Float.pi / 2) * Float(k) / Float(arc)
             pts.append(SIMD2(max(0, r * cos(a)), -length / 2 + r * sin(a)))
@@ -600,6 +667,13 @@ enum StageGenerators {
             pts = pts + innerPts.reversed()
             closed = true
         }
+        let corners = pts.indices.filter { i in
+            guard pts[i].x > 1e-5, closed || (i > 0 && i + 1 < pts.count) else { return false }
+            let a = pts[i] - pts[(i + pts.count - 1) % pts.count], b = pts[(i + 1) % pts.count] - pts[i]
+            return simd_dot(a, b) < 0.75 * simd_length(a) * simd_length(b)
+        }
+        let radius = max(s.bevel ?? 0, (pts.map { $0.x }.max() ?? 0) * 0.015)
+        pts = fillet(pts, corners: Set(corners), radius: radius, closed: closed, steps: 5)
         return revolve(Array(pts), closed: closed, seg: seg, start: start, sweep: sweep, capped: cut)
     }
 
@@ -664,6 +738,7 @@ enum StageGenerators {
         var m = MeshData()
         let soft: Float = 0.766          // cos 40 degrees
         let count = segments.count
+        var previousNormal: SIMD2<Float>?
         for (i, sgm) in segments.enumerated() {
             let prev: Int? = i > 0 ? i - 1 : (closed ? count - 1 : nil)
             let next: Int? = i < count - 1 ? i + 1 : (closed ? 0 : nil)
@@ -674,9 +749,11 @@ enum StageGenerators {
             }
             func pole(_ n: SIMD2<Float>, _ p: SIMD2<Float>) -> SIMD2<Float> { p.x < 1e-6 ? SIMD2(0, n.y >= 0 ? 1 : -1) : n }
             let n0 = pole(blend(prev), sgm.a), n1 = pole(blend(next), sgm.b)
-            if sgm.a.x < 1e-6 && sgm.b.x < 1e-6 { continue }
-            let base = UInt32(m.vertexCount)
-            for (p, n) in [(sgm.a, n0), (sgm.b, n1)] {
+            if sgm.a.x < 1e-6 && sgm.b.x < 1e-6 { previousNormal = nil; continue }
+            let shared = previousNormal == n0
+            let base = UInt32(m.vertexCount - (shared ? steps + 1 : 0))
+            previousNormal = n1
+            for (p, n) in [(sgm.a, n0), (sgm.b, n1)].dropFirst(shared ? 1 : 0) {
                 for s in 0...steps {
                     let t = start + angleStep * Float(s)
                     let c = cos(t), sn = sin(t)
@@ -737,7 +814,7 @@ enum StageGenerators {
 
     static func torus(r: Float, tube: Float, arc: Float, seg: Int) -> MeshData {
         var m = MeshData()
-        let sides = 24
+        let sides = 32
         let sweep = min(max(arc, 0.01), 2 * .pi)
         let full = sweep >= 2 * .pi - 1e-4
         let steps = max(3, Int((Float(seg) * (full ? 1 : sweep / (2 * .pi))).rounded()))
@@ -775,58 +852,23 @@ enum StageGenerators {
 
     /// Spur gear, axle along y: `teeth` teeth of depth `tooth` (default 14 percent of r) out to radius `r`, width `width`, an axle hole.
     static func gear(teeth: Int, r: Float, tooth: Float?, width: Float, hole: Float) -> MeshData {
-        var m = MeshData()
         let depth = min(max(tooth ?? 0.14 * r, 0.001), 0.6 * r)
-        let rOuter = r, rRoot = r - depth, half = width / 2
-        var outline: [SIMD2<Float>] = []
-        var angles: [Float] = []
+        let root = r - depth
         let step = 2 * Float.pi / Float(teeth)
+        var outline: [SIMD2<Float>] = []
         for i in 0..<teeth {
-            let a = step * Float(i)
-            for (f, rad) in [(Float(0.0), rRoot), (0.2, rOuter), (0.5, rOuter), (0.7, rRoot)] {
-                let t = a + step * f
-                outline.append(SIMD2(cos(t) * rad, sin(t) * rad))
-                angles.append(t)
+            for (f, radius) in [(Float(0), root), (0.2, r), (0.5, r), (0.7, root)] {
+                let angle = step * (Float(i) + f)
+                outline.append(SIMD2(cos(angle), sin(angle)) * radius)
             }
         }
-        for i in outline.indices {
-            let p = outline[i], q = outline[(i + 1) % outline.count]
-            let e = q - p
-            let l = simd_length(e)
-            guard l > 1e-9 else { continue }
-            let n = SIMD3<Float>(e.y / l, 0, -e.x / l)
-            let a = m.add(SIMD3(p.x, -half, p.y), n), b = m.add(SIMD3(q.x, -half, q.y), n)
-            let c = m.add(SIMD3(q.x, half, q.y), n), d = m.add(SIMD3(p.x, half, p.y), n)
-            MeshFactory.triangle(&m, a, b, c)
-            MeshFactory.triangle(&m, a, c, d)
-        }
-        let holeR = min(max(hole, 0), 0.8 * rRoot)
-        for (y, ny) in [(half, Float(1)), (-half, Float(-1))] {
-            let normal = SIMD3<Float>(0, ny, 0)
-            let ring = outline.map { m.add(SIMD3($0.x, y, $0.y), normal) }
-            if holeR > 1e-4 {
-                let inner = angles.map { m.add(SIMD3(cos($0) * holeR, y, sin($0) * holeR), normal) }
-                for i in ring.indices {
-                    let j = (i + 1) % ring.count
-                    MeshFactory.triangle(&m, ring[i], ring[j], inner[j])
-                    MeshFactory.triangle(&m, ring[i], inner[j], inner[i])
-                }
-            } else {
-                let centre = m.add(SIMD3(0, y, 0), normal)
-                for i in ring.indices { MeshFactory.triangle(&m, centre, ring[i], ring[(i + 1) % ring.count]) }
-            }
-        }
-        if holeR > 1e-4 {
-            for i in angles.indices {
-                let t0 = angles[i], t1 = angles[(i + 1) % angles.count] + (i == angles.count - 1 ? 2 * .pi : 0)
-                let n0 = SIMD3<Float>(-cos(t0), 0, -sin(t0)), n1 = SIMD3<Float>(-cos(t1), 0, -sin(t1))
-                let a = m.add(SIMD3(cos(t0) * holeR, -half, sin(t0) * holeR), n0), b = m.add(SIMD3(cos(t1) * holeR, -half, sin(t1) * holeR), n1)
-                let c = m.add(SIMD3(cos(t1) * holeR, half, sin(t1) * holeR), n1), d = m.add(SIMD3(cos(t0) * holeR, half, sin(t0) * holeR), n0)
-                MeshFactory.triangle(&m, a, b, c)
-                MeshFactory.triangle(&m, a, c, d)
-            }
-        }
-        return m
+        let corner = min(0.14 * depth, 0.06 * r * step)
+        var rounded = fillet(outline, corners: Set(outline.indices), radius: corner, closed: true, steps: 4)
+        let scale = r / (rounded.map { simd_length($0) }.max() ?? r)
+        for i in rounded.indices { rounded[i] *= scale }
+        let gear = plate(rounded, depth: width, bevel: min(corner * 0.5, width * 0.1),
+                         bore: hole > 1e-4 ? min(hole, 0.8 * root) : 0)
+        return gear.transformed(Mat.rotation(SIMD3(-Float.pi / 2, 0, 0)))
     }
 
     // MARK: Pipes and arrows
@@ -855,7 +897,7 @@ enum StageGenerators {
         return out
     }
 
-    static func tubeAlong(_ centres: [SIMD3<Float>], radius: Float, sides: Int) -> MeshData {
+    static func tubeAlong(_ centres: [SIMD3<Float>], radius: Float, sides: Int, endRadius: Float? = nil) -> MeshData {
         var m = MeshData()
         var line: [SIMD3<Float>] = []
         for p in centres where line.last.map({ simd_distance($0, p) > 1e-6 }) ?? true { line.append(p) }
@@ -878,17 +920,42 @@ enum StageGenerators {
             normals.append(n)
             seed = n
         }
+        if let endRadius {
+            let last = line.count - 1
+            let circle = (0..<sides).map { j -> SIMD2<Float> in
+                let a = 2 * Float.pi * Float(j) / Float(sides)
+                return SIMD2(cos(a), sin(a))
+            }
+            var sections: [[SIMD3<Float>]] = []
+            for i in -10...(last + 10) {
+                let k = min(last, max(0, i))
+                let angle = Float(i - k) * .pi / 20
+                let u = Float(k) / Float(last)
+                let r = radius + (endRadius - radius) * u * u * (3 - 2 * u)
+                let center = line[k] + tangents[k] * (r * sin(angle))
+                let x = normals[k], z = simd_cross(x, tangents[k])
+                let width = abs(i - k) == 10 ? 0 : r * cos(angle)
+                sections.append(circle.map { center + (x * $0.x + z * $0.y) * width })
+            }
+            return loft(sections, poles: (-tangents[0], tangents[last]))
+        }
         MeshFactory.sweep(&m, centres: line, tangents: tangents, normals: normals, radius: radius, sides: sides)
         return m
     }
 
     static func path(_ kind: String, _ s: StageShape) -> MeshData {
         let pts = (s.points ?? []).filter { $0.count >= 3 && $0.allSatisfy(\.isFinite) }.prefix(200).map { SIMD3($0[0], $0[1], $0[2]) }
+        if kind == "sweep" {
+            let path = pts.count >= 2 ? pts : [SIMD3(0, -0.5, 0), SIMD3(0, 0.5, 0)]
+            let r = max(s.r ?? 0.1, 1e-4)
+            let samples = curve(path, perSegment: min(16, 800 / path.count))
+            return tubeAlong(samples, radius: r, sides: 32, endRadius: max(s.top ?? r, 1e-4))
+        }
         guard pts.count >= 2 else { return MeshFactory.pipe() }
         let perSegment = pts.count > 40 ? 6 : (pts.count > 12 ? 12 : 24)
         let centres = curve(Array(pts), perSegment: perSegment)
         if kind == "pipe" {
-            return tubeAlong(centres, radius: max(s.r ?? 0.1, 1e-4), sides: min(max(s.seg ?? 16, 3), 64))
+            return tubeAlong(centres, radius: max(s.r ?? 0.1, 1e-4), sides: min(max(s.seg ?? 28, 3), 64))
         }
         // Arrow: shaft along the curve, a cone head turned to the end tangent, a ball at the start.
         let r = max(s.r ?? 0.04, 1e-4)
@@ -909,11 +976,13 @@ enum StageGenerators {
                 break
             }
         }
-        var m = tubeAlong(shaft, radius: r, sides: 14)
+        var m = tubeAlong(shaft, radius: r, sides: 24)
         let direction = simd_normalize(centres[centres.count - 1] - cutPoint)
-        let cone = revolve([SIMD2(0, 0), SIMD2(headRadius, 0), SIMD2(0, head)], closed: false, seg: 24, start: 0, sweep: 2 * .pi, capped: false)
+        let headProfile = fillet([SIMD2(0, 0), SIMD2(headRadius, 0), SIMD2(0, head)], corners: [1],
+                                 radius: 0.05 * headRadius, closed: false, steps: 4)
+        let cone = revolve(headProfile, closed: false, seg: 36, start: 0, sweep: 2 * .pi, capped: false)
         m.append(cone.transformed(Mat.translation(cutPoint) * float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: direction))))
-        m.append(sphere(r: r, dome: false, seg: 18, start: 0, sweep: 2 * .pi).transformed(Mat.translation(centres[0])))
+        m.append(sphere(r: r, dome: false, seg: 24, start: 0, sweep: 2 * .pi).transformed(Mat.translation(centres[0])))
         return m
     }
 }
