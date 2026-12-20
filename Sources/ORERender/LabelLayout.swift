@@ -97,7 +97,13 @@ final class LabelLayout {
             let offset = inputs?.restOffset(item.request.part, item.request.start) ?? (item.anchor.x - centre)
             let dead: Float = 14
             var side: LabelSide
-            if offset < -dead { side = .left } else if offset > dead { side = .right } else {
+            if offset < -dead { side = .left } else if offset > dead { side = .right } else if let sil = inputs?.silhouette {
+                // A part on the middle line (a crown, a nose cone) goes to the side whose edge of the model is nearer: the shorter
+                // leader crosses less of the model (a raised arm on the other side).
+                let toLeft = item.anchor.x - Float(sil.minX), toRight = Float(sil.maxX) - item.anchor.x
+                if abs(toLeft - toRight) > 8 { side = toLeft < toRight ? .left : .right }
+                else { side = (order[.left]?.count ?? 0) < (order[.right]?.count ?? 0) ? .left : .right }
+            } else {
                 side = (order[.left]?.count ?? 0) < (order[.right]?.count ?? 0) ? .left : .right
             }
             // A label sits level with its part, on a short horizontal leader (as in the reference). When labels already on its side
@@ -109,12 +115,31 @@ final class LabelLayout {
             }
             let otherSide: LabelSide = side == .left ? .right : .left
             if push(side) > push(otherSide) + 6 { side = otherSide }
+            // Two leaders at about the same height cross when the left label's part lies right of the right label's part (two
+            // valves, two eyes). Such a label joins the other one's side instead, where they stack without crossing.
+            func crosses(_ s: LabelSide) -> Bool {
+                let opposite: LabelSide = s == .left ? .right : .left
+                return (order[opposite] ?? []).compactMap { states[$0] }.contains { o in
+                    abs(o.anchor.y - item.anchor.y) < (o.size.y + item.request.size.y) / 2 + Self.gap + 24
+                        && (s == .left ? item.anchor.x > o.anchor.x : item.anchor.x < o.anchor.x)
+                }
+            }
+            let flipped: LabelSide = side == .left ? .right : .left
+            if crosses(side), !crosses(flipped) { side = flipped }
             counter += 1
             states[item.request.key] = State(side: side, seq: counter, y: item.anchor.y, anchor: item.anchor, alpha: 0,
                                              size: item.request.size)
-            // Slot order is fixed here, by the anchor heights of the labels already in this column.
+            // Slot order is fixed here, by the anchor heights of the labels already in this column. Parts at the same height (gears
+            // in a row) go nearest-first: the part closest to the column takes the level slot, so a farther part's leader runs
+            // past it on a slant instead of through its centre.
             var column = order[side] ?? []
-            let at = column.firstIndex { (states[$0]?.anchor.y ?? 0) > item.anchor.y } ?? column.count
+            let at = column.firstIndex { key in
+                guard let other = states[key] else { return false }
+                if abs(other.anchor.y - item.anchor.y) <= 12 {
+                    return side == .right ? other.anchor.x < item.anchor.x : other.anchor.x > item.anchor.x
+                }
+                return other.anchor.y > item.anchor.y
+            } ?? column.count
             column.insert(item.request.key, at: at)
             order[side] = column
         }

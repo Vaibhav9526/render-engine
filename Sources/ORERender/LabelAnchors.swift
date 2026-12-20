@@ -27,6 +27,14 @@ extension StageRenderer {
             return CGPoint(x: (x + 1) * canvas.width / 2, y: (1 - y) * canvas.height / 2)
         }
         var result: [Int: LabelAnchor] = [:]
+        // The model's middle on screen: a hollow part's label goes to its outer edge, away from here, so the leader comes in from
+        // outside instead of crossing the model (a wheel's tyre is named at its rim, not where the frame crosses it).
+        let homes = frame.objects.compactMap { object -> CGPoint? in
+            let c = object.model * SIMD4<Float>(object.mesh.index.centre, 1)
+            return screen(SIMD3(c.x, c.y, c.z))
+        }
+        let modelMiddle = homes.isEmpty ? CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+            : CGPoint(x: homes.map(\.x).reduce(0, +) / CGFloat(homes.count), y: homes.map(\.y).reduce(0, +) / CGFloat(homes.count))
         for object in frame.objects {
             if let only, !only.contains(Int(object.id)) { continue }
             let index = object.mesh.index
@@ -46,13 +54,17 @@ extension StageRenderer {
 
             let eyeLocal4 = inverse * SIMD4(frame.eye, 1)
             let eyeLocal = SIMD3(eyeLocal4.x, eyeLocal4.y, eyeLocal4.z)
+            // Hollow: nothing covers the centre, it is simply empty (a ring, a cup's mouth, a blade row).
+            let hollow = !covered && !centreVisible
             func visibleSample(_ i: Int) -> (point: CGPoint, distance: CGFloat, sample: Int)? {
                 let sample = index.surface[i]
                 guard simd_dot(sample.normal, eyeLocal - sample.point) > 0 else { return nil }
                 let w4 = object.model * SIMD4(sample.point, 1)
                 let world = SIMD3(w4.x, w4.y, w4.z)
-                guard let point = screen(world), !Self.isCovered(world, by: object.id, in: frame) else { return nil }
-                return (point, hypot(point.x - home.x, point.y - home.y), i)
+                guard simd_dot(w4, object.cut) >= 0, let point = screen(world), !Self.isCovered(world, by: object.id, in: frame) else { return nil }
+                let near = hypot(point.x - home.x, point.y - home.y)
+                let outward = hollow ? hypot(point.x - modelMiddle.x, point.y - modelMiddle.y) : 0
+                return (point, near - 0.8 * outward, i)
             }
             var best: (point: CGPoint, distance: CGFloat, sample: Int)? = centreVisible ? (home, 0, -1) : nil
             // Keep a visible attachment until the alternative buys at least 8 points or a 15% improvement.
@@ -83,8 +95,13 @@ extension StageRenderer {
         let direction = world - frame.eye
         for other in frame.objects where other.id != id && other.opaque {
             let inverse = other.model.inverse
-            let o4 = inverse * SIMD4(frame.eye, 1), d4 = inverse * SIMD4(direction, 0)
-            if other.mesh.index.blocks(origin: SIMD3(o4.x, o4.y, o4.z), direction: SIMD3(d4.x, d4.y, d4.z), tMax: 0.985) { return true }
+            let start: Float
+            if other.cut != .zero {
+                guard simd_dot(SIMD4(world, 1), other.cut) > 0 else { continue }
+                start = -simd_dot(SIMD4(frame.eye, 1), other.cut) / simd_dot(SIMD4(direction, 0), other.cut)
+            } else { start = 0 }
+            let o4 = inverse * SIMD4(frame.eye + start * direction, 1), d4 = inverse * SIMD4(direction, 0)
+            if other.mesh.index.blocks(origin: SIMD3(o4.x, o4.y, o4.z), direction: SIMD3(d4.x, d4.y, d4.z), tMax: 0.985 - start) { return true }
         }
         return false
     }
