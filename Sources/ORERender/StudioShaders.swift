@@ -21,6 +21,7 @@ enum StudioShaders {
         float4 color;
         float4 surface;
         float4 effects;
+        float4 cut;
     };
 
     struct Surface {
@@ -28,6 +29,7 @@ enum StudioShaders {
         float3 world;
         float3 normal;
         float3 local;
+        float section;
     };
 
     struct MeshVertex { packed_float3 position, normal; };
@@ -36,19 +38,24 @@ enum StudioShaders {
                                constant Frame& frame [[buffer(1)]], constant Object& object [[buffer(2)]]) {
         float4 world = object.model * float4(float3(vertices[id].position), 1);
         return {frame.viewProjection * world, world.xyz, (object.normal * float4(float3(vertices[id].normal), 0)).xyz,
-                float3(vertices[id].position)};
+                float3(vertices[id].position), dot(world, object.cut)};
     }
 
-    vertex float4 studio_light_depth(uint id [[vertex_id]], const device MeshVertex* vertices [[buffer(0)]],
+    vertex Surface studio_light_depth(uint id [[vertex_id]], const device MeshVertex* vertices [[buffer(0)]],
                                     constant Frame& frame [[buffer(1)]], constant Object& object [[buffer(2)]]) {
-        return frame.lightProjection * object.model * float4(float3(vertices[id].position), 1);
+        float4 world = object.model * float4(float3(vertices[id].position), 1);
+        return {frame.lightProjection * world, world.xyz, float3(0), float3(0), dot(world, object.cut)};
+    }
+
+    fragment void studio_depth_clip(Surface in [[stage_in]]) {
+        if (in.section < 0) discard_fragment();
     }
 
     vertex Surface studio_ground(uint id [[vertex_id]], constant Frame& frame [[buffer(1)]]) {
         float2 corner = float2(id & 1u, id >> 1u) * 2 - 1;
         float2 xz = frame.ground.xy + corner * frame.ground.w;
         float3 world = float3(xz.x, frame.ground.z, xz.y);
-        return {frame.viewProjection * float4(world, 1), world, float3(0, 1, 0), float3(0)};
+        return {frame.viewProjection * float4(world, 1), world, float3(0, 1, 0), float3(0), 0};
     }
 
     vertex float4 studio_quad(uint id [[vertex_id]]) {
@@ -76,12 +83,12 @@ enum StudioShaders {
         float bias = 0.004 * frame.light.w * (1 + 4 * (1 - saturate(facing)));
         float3 p = lightCoordinates(world + n * bias, frame);
         if (!inLight(p)) return 1;
-        float step = 2.5 / float(map.get_width());
+        float step = 4.0 / float(map.get_width());
         float visibility = 0;
-        for (uint i = 0; i < 8; ++i)
+        for (uint i = 0; i < 12; ++i)
             visibility += map.sample_compare(pcf, p.xy + shadowDisk[i] * step, p.z - 0.0015);
         float grazing = smoothstep(-0.35, 0.25, facing);
-        return mix(grazing, visibility / 8, smoothstep(-0.2, 0.1, facing));
+        return mix(grazing, visibility / 12, smoothstep(-0.2, 0.1, facing));
     }
 
     static float3 srgbEncode(float3 linear) {
@@ -95,38 +102,19 @@ enum StudioShaders {
 
     fragment float studio_contact_mask(Surface in [[stage_in]], constant Frame& frame [[buffer(1)]],
                                         depth2d<float> map [[texture(0)]]) {
-        constexpr sampler nearest(coord::normalized, address::clamp_to_edge, filter::nearest);
-        constexpr sampler pcf(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
+        // Fade the projected depth samples with height so floating parts leave no footprint.
         float radius = length(in.world.xz - frame.ground.xy) / frame.ground.w;
-        float fade = 1 - smoothstep(0.48, 1, radius);
+        float fade = 1 - smoothstep(0.55, 1.0, radius);
+        if (fade <= 0) return 0;
+        constexpr sampler nearest(coord::normalized, address::clamp_to_edge, filter::nearest);
         float3 p = lightCoordinates(in.world, frame);
-        if (!inLight(p) || fade <= 0) return 0;
-
-        // Blocker distance estimates a softbox penumbra. Close contacts use a narrow filter and more opacity.
-        float texel = 1.0 / float(map.get_width());
-        float distanceSum = 0;
-        float count = 0;
-        for (uint i = 0; i < 8; ++i) {
-            float z = map.sample(nearest, p.xy + shadowDisk[i] * (24 * texel));
-            float distance = (p.z - z) * frame.shadow.x;
-            if (distance > 0.001) {
-                distanceSum += distance;
-                count += 1;
-            }
-        }
-        float separation = distanceSum / max(count, 1.0);
-        float step = clamp(1.8 + 38 * separation, 1.8, 23.0) * texel;
-        // Rotate the taps in a fixed screen-space pattern before the tent reconstruction.
-        uint2 tile = uint2(in.position.xy) & 3u;
-        float angle = 6.2831853 * float((tile.x * 7 + tile.y * 11) & 15u) / 16;
-        float2 arm = float2(cos(angle), sin(angle));
-        float blocked = 0;
+        float contact = 0;
         for (float2 offset : shadowDisk) {
-            float2 rotated = float2(dot(offset, float2(arm.x, -arm.y)), dot(offset, arm.yx));
-            blocked += 1 - map.sample_compare(pcf, p.xy + rotated * step, p.z - 0.00015);
+            float depth = map.sample(nearest, p.xy + offset * (16.0 / map.get_width()));
+            float gap = (p.z - depth) * frame.shadow.x;
+            if (gap > 0.001) contact += 1 - smoothstep(0.05, 0.7, gap / frame.light.w);
         }
-        float density = mix(0.70, 0.17, smoothstep(0.015, 0.78, separation));
-        return fade * density * blocked / 12;
+        return fade * contact * (0.48 / 12);
     }
 
     fragment float4 studio_contact(float4 position [[position]], constant Frame& frame [[buffer(1)]],
@@ -139,7 +127,7 @@ enum StudioShaders {
                             + contact.sample(linear, uv + d * float2(1, -1)).r);
         float2 edge = min(position.xy, frame.shadow.zw - position.xy);
         float fade = smoothstep(0.0, min(24.0, 0.08 * min(frame.shadow.z, frame.shadow.w)), min(edge.x, edge.y));
-        return float4(0, 0, 0, alpha * fade);
+        return float4(float3(0.042, 0.050, 0.064), 1) * (alpha * fade);
     }
 
     fragment float4 studio_composite(float4 position [[position]], texture2d<half> source [[texture(0)]],

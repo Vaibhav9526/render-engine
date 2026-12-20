@@ -29,6 +29,10 @@ public struct StageShape: Codable, Equatable {
     public var tooth: Float?
     public var hole: Float?
     public var bevel: Float?
+    /// Rounded forms: relative taper, lateral bend in world units, and total twist in degrees.
+    public var taper: Float?
+    public var bend: Float?
+    public var twist: Float?
     public var head: Float?
     public var headR: Float?
     /// Part-local inward shell thickness.
@@ -60,6 +64,8 @@ public struct StageShape: Codable, Equatable {
     public var cut: Float?
     /// Direction of the removed wedge, in degrees around the axis (0 = +x, 90 = +z).
     public var cutAt: Float?
+    /// Section through the selected walls’ shared centre perpendicular to the current camera.
+    public var cutFacing: Bool?
     /// Set once the engine-style repairs ran, so they never run twice.
     public var repaired: Bool?
 
@@ -94,6 +100,7 @@ public struct StageShape: Codable, Equatable {
         size = StageShape.vector(c, "size")
         w = f("w"); h = f("h"); d = f("d") ?? f("depth"); r = f("r"); top = f("top"); inner = f("inner"); tube = f("tube")
         wire = f("wire"); tooth = f("tooth"); hole = f("hole"); bevel = f("bevel") ?? f("round")
+        taper = f("taper"); bend = f("bend"); twist = f("twist")
         head = f("head"); headR = f("headR"); thick = f("thick") ?? (c.contains(Key("thick")) ? 0 : nil); arc = f("arc")
         seg = i("seg"); teeth = i("teeth"); coils = f("coils"); open = b("open"); dome = b("dome")
         profile = m("profile"); points = m("points")
@@ -125,10 +132,46 @@ public struct StageShape: Codable, Equatable {
         copies = try? c.decodeIfPresent(StageCopies.self, forKey: Key("copies"))
         if let t = try? c.decodeIfPresent(Bool.self, forKey: Key("cut")) { cut = t ? 180 : nil } else { cut = f("cut") }
         cutAt = f("cutAt")
+        cutFacing = b("cutFacing") == true && clip == nil && cut == nil ? true : nil
         repaired = b("repaired")
     }
 
     public var isEmpty: Bool { self == StageShape() }
+
+    /// Curved solids share one closed latitude grid. Coincident pole samples share an axial normal.
+    public func roundedSections(_ kind: String) -> [[SIMD3<Float>]] {
+        let dims = size.flatMap { $0.count == 3 && $0.allSatisfy(\.isFinite) ? $0 : nil }
+            ?? [w ?? 1, h ?? 1, d ?? (kind == "blade" ? 0.15 : 1)]
+        let half = simd_max(SIMD3(dims[0], dims[1], dims[2]) * 0.5, SIMD3(repeating: 0.001))
+        let slope = min(0.75, max(-0.75, taper ?? (kind == "ovoid" ? 0.3 : 0)))
+        let bow = min(half.y, max(-half.y, bend ?? 0))
+        let turn = min(180, max(-180, twist ?? 0)) * .pi / 360
+        let sides = kind == "cushion" ? 96 : 64, rows = kind == "cushion" ? 64 : 40
+        let circle = (0..<sides).map { i -> SIMD2<Float> in
+            let a = Float(i) * 2 * .pi / Float(sides)
+            return SIMD2(cos(a), sin(a))
+        }
+        return (0...rows).map { i in
+            let a = Float(i) * .pi / Float(rows)
+            let y = -cos(a), width = sin(a)
+            if i == 0 || i == rows { return Array(repeating: SIMD3(0, y * half.y, 0), count: sides) }
+            let c = cos(turn * y), s = sin(turn * y)
+            return circle.map { point in
+                var v = SIMD3(point.x * width, y, point.y * width)
+                if kind == "cushion" {
+                    // Project the unit sphere onto a sixth-power superellipsoid.
+                    let square = v * v
+                    v /= pow(simd_reduce_add(square * square * square), 1 / Float(6))
+                } else {
+                    v.x *= 1 - slope * y
+                    v.z *= 1 - slope * y
+                    if kind == "blade" { v.x *= 0.35 + 0.65 * width }
+                }
+                v *= half
+                return SIMD3(c * v.x - s * v.z + bow * width * width, v.y, s * v.x + c * v.z)
+            }
+        }
+    }
 
     /// Cross sections along Y. Each ellipse has its own radii, centre and rotation.
     static func loftRings(_ rows: [[Float]], flutes: Int, relief: Float) -> [[[Float]]]? {
@@ -145,7 +188,7 @@ public struct StageShape: Codable, Equatable {
             let right = (keys[b][k] - keys[i][k]) / (keys[b][0] - keys[i][0])
             return left.sign == right.sign ? (left.sign == .minus ? -1 : 1) * min(abs(left), abs(right)) : 0
         }
-        let sides = flutes == 0 ? 48 : flutes * min(16, 128 / flutes)
+        let sides = flutes == 0 ? 64 : flutes * min(16, 128 / flutes)
         let contour = (0..<sides).map { index -> SIMD2<Float> in
             let a = Float(index) * 2 * .pi / Float(sides)
             let radius = flutes == 0 ? 1 : 1 + relief * cos(a * Float(flutes))
@@ -286,7 +329,7 @@ public enum StageRepair {
             s.stretch = [mapped.x, mapped.y, mapped.z]
         }
         // Arrows and pipes stand at the middle of their points.
-        if ["arrow", "pipe"].contains(kind), var pts = s.points?.filter({ $0.count >= 3 }), pts.count >= 2 {
+        if ["arrow", "pipe", "sweep"].contains(kind), var pts = s.points?.filter({ $0.count >= 3 }), pts.count >= 2 {
             pts = Array(pts.prefix(200))
             var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
             for q in pts { let v = SIMD3(q[0], q[1], q[2]); lo = simd_min(lo, v); hi = simd_max(hi, v) }
@@ -317,8 +360,8 @@ public enum StageRepair {
         case "cyl", "cylinder", "cone", "frustum", "tube":
             let wide = max(r, kind == "cone" ? 0 : (kind == "frustum" ? (s.top ?? r * 0.5) : (s.top ?? r)))
             (lo, hi) = centred(SIMD3(2 * wide, s.h ?? 1, 2 * wide))
-        case "sphere":
-            (lo, hi) = s.dome == true ? (SIMD3(-r, 0, -r), SIMD3(r, r, r)) : centred(SIMD3(repeating: 2 * r))
+        case "sphere", "hemisphere":
+            (lo, hi) = kind == "hemisphere" || s.dome == true ? (SIMD3(-r, 0, -r), SIMD3(r, r, r)) : centred(SIMD3(repeating: 2 * r))
         case "torus", "ring", "glowring":
             let big = s.r ?? 1, t = s.tube ?? min(0.2, 0.4 * big)
             (lo, hi) = centred(SIMD3(2 * (big + t), 2 * t, 2 * (big + t)))
@@ -341,20 +384,21 @@ public enum StageRepair {
             let envelope = StageSolver.profileBounds(kind: kind, shape: s)
             lo = envelope.low
             hi = envelope.high
-        case "loft":
-            guard let sections = s.loftSections else { return centred(SIMD3(repeating: 1)) }
+        case "loft", "ovoid", "blade", "cushion":
+            guard let sections = kind == "loft" ? s.loftSections : s.roundedSections(kind) else { return centred(SIMD3(repeating: 1)) }
             lo = SIMD3(repeating: .infinity); hi = -lo
             for section in sections {
                 for point in section { lo = simd_min(lo, point); hi = simd_max(hi, point) }
             }
-        case "arrow", "pipe":
+        case "arrow", "pipe", "sweep":
             let pts = (s.points ?? []).filter { $0.count >= 3 }
             guard pts.count >= 2 else { return nil }
             lo = SIMD3(repeating: .infinity); hi = -lo
             for q in pts { let v = SIMD3(q[0], q[1], q[2]); lo = simd_min(lo, v); hi = simd_max(hi, v) }
             // The generators stand arrows and pipes on the middle of their points (see `apply`).
             let c = (lo + hi) / 2
-            lo = lo - c - SIMD3(repeating: s.r ?? 0.1); hi = hi - c + SIMD3(repeating: s.r ?? 0.1)
+            let radius = max(s.r ?? 0.1, kind == "sweep" ? s.top ?? 0 : 0)
+            lo = lo - c - SIMD3(repeating: radius); hi = hi - c + SIMD3(repeating: radius)
         default: return nil
         }
         func transform(_ f: (SIMD3<Float>) -> SIMD3<Float>) {

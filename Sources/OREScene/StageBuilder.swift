@@ -66,9 +66,87 @@ public enum StageBuilder {
         }
     }
 
+    /// Parts with "mirror" also get their mirror image across the model's centre plane (x = 0 for "x", z = 0 for "z"), placed right
+    /// after the original so later attach and parent references still point backwards. A reflection is exact without new geometry:
+    /// the position and path flip on that axis, the two other rotation angles change sign, and the mesh is flipped in its own frame
+    /// (a -1 stretch; a legacy part flips its scale). Attach faces and partners follow: "seat:left" becomes "seat:right", and a
+    /// partner that was itself mirrored is swapped for its copy.
+    public static func mirrored(_ parts: [StagePartMotion]) -> [StagePartMotion] {
+        var out: [StagePartMotion] = []
+        var copyName: [String: String] = [:]   // original name -> its mirror's name, per axis
+        for part in parts {
+            var family = [part]
+            for axis in (part.mirror ?? []).compactMap({ ["x": 0, "z": 2][$0.lowercased()] }) where family.count < 4 {
+                family += family.map { reflect($0, axis: axis, copyName: &copyName) }
+            }
+            out += family
+        }
+        return out
+    }
+
+    private static func reflect(_ part: StagePartMotion, axis: Int, copyName: inout [String: String]) -> StagePartMotion {
+        var m = part
+        m.mirror = nil
+        let side = axis == 0 ? "x" : "z"
+        if let name = part.name {
+            let copy = name + " (mirror \(side))"
+            copyName[side + ":" + name] = copy
+            m.name = copy
+        }
+        m.id = nil
+        if var p = m.pos, p.count == 3 { p[axis] = -p[axis]; m.pos = p }
+        if var r = m.rot, r.count == 3 { for i in 0..<3 where i != axis { r[i] = -r[i] }; m.rot = r }
+        if var loops = m.loop {
+            for i in loops.indices { loops[i].path = loops[i].path?.map { var q = $0; if q.count == 3 { q[axis] = -q[axis] }; return q } }
+            m.loop = loops
+        }
+        if let attach = m.attach {
+            let fields = attach.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            if fields.count == 2 {
+                let swap = axis == 0 ? ["left": "right", "right": "left"] : ["front": "back", "back": "front"]
+                let target = copyName[side + ":" + fields[0]] ?? fields[0]
+                m.attach = target + ":" + (swap[fields[1].lowercased()] ?? fields[1])
+            }
+        }
+        if let parent = m.parentName { m.parentName = copyName[side + ":" + parent] ?? parent }
+        if let driver = m.meshWith { m.meshWith = copyName[side + ":" + driver] ?? driver }
+        if let driver = m.beltFrom { m.beltFrom = copyName[side + ":" + driver] ?? driver }
+        // A named endpoint reflects exactly: its face and offset flip, and a partner with its own mirror copy is swapped for it.
+        func reflectRef(_ ref: PartPointRef?) -> PartPointRef? {
+            guard var ref else { return nil }
+            let fields = ref.name.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            let swap = axis == 0 ? ["left": "right", "right": "left"] : ["front": "back", "back": "front"]
+            let target = copyName[side + ":" + fields[0]] ?? fields[0]
+            ref.name = fields.count == 2 ? target + ":" + (swap[fields[1].lowercased()] ?? fields[1]) : target
+            if ref.offset.count == 3 { ref.offset[axis] = -ref.offset[axis] }
+            return ref
+        }
+        let named = m.fromRef != nil || m.toRef != nil
+        m.fromRef = reflectRef(m.fromRef)
+        m.toRef = reflectRef(m.toRef)
+        if named { return m }   // placed by its endpoints, which already reflected; a round section needs nothing more
+        if var shape = m.shape, !shape.isEmpty {
+            if var from = shape.from, from.count == 3, var to = shape.to, to.count == 3 {
+                // A part between two points is placed by them: mirror the points, its round section needs nothing more.
+                from[axis] = -from[axis]; to[axis] = -to[axis]
+                shape.from = from; shape.to = to
+            } else {
+                var stretch = shape.stretch ?? [1, 1, 1]
+                if stretch.count == 3 { stretch[axis] = -stretch[axis] }
+                shape.stretch = stretch
+            }
+            m.shape = shape
+        } else {
+            var scale = m.scale ?? [1, 1, 1]
+            if scale.count == 3 { scale[axis] = -scale[axis] }
+            m.scale = scale
+        }
+        return m
+    }
+
     /// `resolved`, plus how the model named each part (its own spelling and number) for label matching.
     public static func resolvedFull(from mark: Mark) -> (parts: [StagePart], keys: [String], identities: [LabelResolver.Identity]) {
-        var own = openCutBoxes(Array((mark.parts ?? []).prefix(40)))
+        var own = openCutBoxes(mirrored(Array((mark.parts ?? []).prefix(40))))
         StageSolver.repairStrutOrigins(&own)
         // Models often write rotations in radians (1.57) although degrees are asked for. Whole-degree values are far
         // more likely to be integers, so a small, fractional set of angles is read as radians.
@@ -93,6 +171,8 @@ public enum StageBuilder {
             part.step = p.step
             part.sfx = SfxCue.canonical(p.sfx)
             let loops = usableLoops(p)
+            // The animator applies displacement from the first waypoint. Bare paths are in stage coordinates.
+            if part.pos == nil { part.pos = vector(loops.first { $0.type == "flow" }?.path?.first) }
             let key = (p.name ?? p.id.map(String.init) ?? String(index + 1)).lowercased()
             // Flow and ripple loops can ask for several copies spread over the cycle (drops, rings); each copy is a part of its own.
             let copies = loops.compactMap { $0.type == "flow" || $0.type == "ripple" ? $0.count : nil }.first ?? 1
@@ -106,6 +186,33 @@ public enum StageBuilder {
                     return l
                 }
                 if part.loops?.isEmpty == true { part.loops = nil }
+                // Endpoints named after earlier parts become exact points, so a rod or strut meets its joints.
+                if p.fromRef != nil || p.toRef != nil {
+                    var shape = part.shape ?? StageShape()
+                    let a = p.fromRef.flatMap { StageSolver.point($0, keys: keys, parts: parts) }
+                    let b = p.toRef.flatMap { StageSolver.point($0, keys: keys, parts: parts) }
+                    if let a { shape.from = [a.x, a.y, a.z] }
+                    if let b { shape.to = [b.x, b.y, b.z] }
+                    if shape.from != nil && shape.to != nil { part.shape = shape; part.pos = nil }
+                    // Both ends on parts: the rod follows them while they move (a connecting rod between a piston and a crank).
+                    func number(_ ref: PartPointRef?) -> Int? {
+                        let base = ref?.name.lowercased().split(separator: ":").first.map { $0.trimmingCharacters(in: .whitespaces) }
+                        return base.flatMap { keys.lastIndex(of: $0) }.map { $0 + 1 }
+                    }
+                    if let a, let b, let from = number(p.fromRef), let to = number(p.toRef) {
+                        part.link = StageLink(from: from, to: to, fromPoint: a, toPoint: b)
+                    }
+                }
+                // Driven by an earlier part's teeth or belt: its angle is worked out from the driver's every frame.
+                for (name, kind) in [(p.meshWith, "mesh"), (p.beltFrom, "belt")] {
+                    if let name, let i = keys.lastIndex(of: name.lowercased().trimmingCharacters(in: .whitespaces)) {
+                        part.drive = StageDrive(from: i + 1, kind: kind)
+                    }
+                }
+                if let s = p.slide, s.count == 3 {
+                    let v = SIMD3(Float(s[0]), Float(s[1]), Float(s[2]))
+                    if simd_length(v) > 1e-6 { part.slide = simd_normalize(v) }
+                }
                 var repaired = StageRepair.apply(part).part
                 if let spec = p.attach, p.shape?.from == nil, p.shape?.to == nil,
                    let position = StageSolver.position(repaired, attachedTo: spec, keys: keys, parts: parts) {
@@ -347,7 +454,7 @@ public enum StageBuilder {
                 scene = InkScene(width: width, height: height, beats: beats, lineDurations: lineDurations)
                 // "orbit":0 holds the model still. With `holdOnlyCutaways` (the live app turns it on) models that copy it from the cutaway example onto every object, which left solid
                 // objects stuck at a random angle. Only a cutaway (which must face its open side) may hold still; the rest keep turning.
-                let holdsCut = parts.contains { ($0.shape?.cut ?? 0) > 0 }
+                let holdsCut = parts.contains { ($0.shape?.cut ?? 0) > 0 || $0.shape?.clip != nil || $0.shape?.cutFacing == true }
                 let orbit = mark.camera?.orbit.flatMap { (-6...6).contains($0) && ($0 != 0 || holdsCut || !Self.holdOnlyCutaways) ? Float($0) : nil }
                 let hasHost = hostID != nil
                 let fitModel = mark.camera?.fitModel == true

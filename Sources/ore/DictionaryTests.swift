@@ -71,4 +71,14 @@ func dictionaryTests() {
     check("under a quarter second of audio is dropped, as the old recorder did", QuestionTranscription.decide(streamed: "hi", pcmBytes: 7_999) == .tooShort
           && QuestionTranscription.decide(streamed: nil, pcmBytes: 0) == .tooShort)
     check("a quarter second of audio is kept", QuestionTranscription.decide(streamed: nil, pcmBytes: 8_000) == .batch)
+
+    // The voice's lead: beats every 4.4 s against 2.4 s sentences (a slow stream) hold the first sentence until three beats are in;
+    // a fast stream starts at once; the end of the stream or the 6 s cap always starts it.
+    let slow2 = VoiceLead.ready(closedAt: [0, 4.4], lengths: [2.4], waited: 1, streamEnded: false)
+    let slow3 = VoiceLead.ready(closedAt: [0, 4.4, 8.8], lengths: [2.4], waited: 3, streamEnded: false)
+    let fast = VoiceLead.ready(closedAt: [0, 0.6], lengths: [2.4], waited: 0.1, streamEnded: false)
+    check("voice lead: a slow stream holds the first sentence until enough beats are in; a fast one, its end or the cap start it",
+          !slow2 && slow3 && fast && !VoiceLead.ready(closedAt: [0], lengths: [], waited: 1, streamEnded: false)
+            && VoiceLead.ready(closedAt: [0], lengths: [], waited: 6, streamEnded: false)
+            && VoiceLead.ready(closedAt: [0], lengths: [], waited: 0, streamEnded: true))
 }

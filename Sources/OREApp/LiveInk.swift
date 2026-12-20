@@ -236,7 +236,7 @@ final class LiveInk {
                 target.backdropImage = StageBuilder.backdropTiles?.image
                 let built = CACurrentMediaTime()
                 try target.setScene(scene)
-                FileHandle.standardError.write(Data(String(format: "ink: scene rebuilt in %.0f ms (%d beats)\n", (CACurrentMediaTime() - built) * 1000, scene.beats.count).utf8))
+                FileHandle.standardError.write(Data(String(format: "ink: scene rebuilt in %.0f ms (%d beats) at %.2f\n", (CACurrentMediaTime() - built) * 1000, scene.beats.count, CACurrentMediaTime()).utf8))
                 lines = makeDrawingLines(scene)
                 makeGuideLabelCues(scene)
                 sketch = SketchActivity(scene: scene)

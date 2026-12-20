@@ -3,6 +3,23 @@ import OREAgent
 import OREVoice
 
 /// Connects incremental narration to the voice player. All playback positions come from VoiceEvents.
+/// When the first sentence may start, given how fast beats are arriving (see ReplyPlayback's lead).
+public enum VoiceLead {
+    public static let maxLead = 6.0
+    public static let typicalBeats = 6
+
+    /// True once the beats still to come should arrive within the time the whole answer takes to speak, or the stream has ended,
+    /// or `maxLead` seconds have passed. `closedAt`: when each beat finished streaming; `lengths`: spoken lengths so far.
+    public static func ready(closedAt: [Double], lengths: [Double], waited: Double, streamEnded: Bool) -> Bool {
+        if streamEnded || waited >= maxLead { return true }
+        guard closedAt.count >= 2, let first = closedAt.first, let last = closedAt.last else { return false }
+        let perBeat = (last - first) / Double(closedAt.count - 1)
+        let perLine = lengths.isEmpty ? 2.5 : lengths.reduce(0, +) / Double(lengths.count)
+        let expected = max(closedAt.count + 1, typicalBeats)
+        return Double(expected - closedAt.count) * perBeat <= Double(expected) * perLine
+    }
+}
+
 final class ReplyPlayback: VoiceEvents {
     // Synthesize while marks stream, but start the audio gate only once that beat has closed.
     let sentences = SayQueue()
@@ -46,6 +63,7 @@ final class ReplyPlayback: VoiceEvents {
         self.config = config
         sentences.onBeat = { [weak self] id, _ in
             self?.closedBeats.insert(id)
+            self?.beatClosedAt.append(ProcessInfo.processInfo.systemUptime)
             MainActor.assumeIsolated { self?.enqueueIfReady(id) }
         }
         sentences.onSay = { [weak self] id, text in self?.synthesize(id: id, text: text) }
@@ -88,10 +106,35 @@ final class ReplyPlayback: VoiceEvents {
         }
     }
 
+    // A lead before the first sentence: when the model writes beats more slowly than they are spoken, starting at once means the
+    // voice catches up and waits after most sentences. The first sentence (its drawing is already up) waits until the beats still
+    // to come should arrive within the time the whole answer takes to speak, measured from the stream so far. Never longer than
+    // `maxLead`; the hold happens before the player sees the line, so its 2 s picture-first safety does not fire.
+    private var beatClosedAt: [Double] = []
+    private var spokenLengths: [Double] = []
+    private var leadStarted: Double?
+    private var leadLogged = false
     @MainActor
     private func enqueueIfReady(_ id: Int) {
-        guard !stopped, closedBeats.contains(id), let index = lines.audio(forBeat: id),
-              let audio = ready.removeValue(forKey: id) else { return }
+        guard !stopped, closedBeats.contains(id), let index = lines.audio(forBeat: id), let pending = ready[id] else { return }
+        if index == 0 {
+            let now = ProcessInfo.processInfo.systemUptime
+            if leadStarted == nil { leadStarted = now; spokenLengths.append(pending.line.duration) }
+            if !VoiceLead.ready(closedAt: beatClosedAt, lengths: spokenLengths, waited: now - (leadStarted ?? now), streamEnded: streamEnded) {
+                if !leadLogged {
+                    leadLogged = true
+                    FileHandle.standardError.write(Data("voice: first line waits for a lead (\(beatClosedAt.count) beats in)\n".utf8))
+                }
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    self?.enqueueIfReady(id)
+                }
+                return
+            }
+        } else {
+            spokenLengths.append(pending.line.duration)
+        }
+        guard let audio = ready.removeValue(forKey: id) else { return }
         do {
             try player.enqueue(index: index, pcm: audio.pcm, wordOffsets: audio.line.wordOffsets)
             onLineDuration?(id, audio.line.duration)

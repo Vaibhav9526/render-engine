@@ -133,6 +133,20 @@ public enum StageSolver {
         return shift.x.isFinite && shift.y.isFinite && shift.z.isFinite ? shift : nil
     }
 
+    /// The world point a named endpoint means: the centre of that earlier part, or of one of its faces, plus the offset.
+    static func point(_ ref: PartPointRef, keys: [String], parts: [StagePart]) -> SIMD3<Float>? {
+        let fields = ref.name.lowercased().split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let first = fields.first, !first.isEmpty, let index = keys.lastIndex(of: first), ref.offset.count == 3 else { return nil }
+        let target = bounds(parts[index]).shifted(parts[index].pos ?? .zero)
+        var p = target.center
+        if fields.count == 2 {
+            guard let normal = face(fields[1]) else { return nil }
+            for axis in 0..<3 where normal[axis] != 0 { p[axis] = normal[axis] > 0 ? target.high[axis] : target.low[axis] }
+        }
+        p += SIMD3(Float(ref.offset[0]), Float(ref.offset[1]), Float(ref.offset[2]))
+        return p.x.isFinite && p.y.isFinite && p.z.isFinite ? p : nil
+    }
+
     // Some replies give a strut's start as its centre. Require both a supporting face
     // at that point and the next joint one full length away before moving anything.
     static func repairStrutOrigins(_ parts: inout [StagePartMotion]) {

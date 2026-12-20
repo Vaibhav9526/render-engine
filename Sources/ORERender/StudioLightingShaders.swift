@@ -19,7 +19,7 @@ extension StudioShaders {
         float3 x = (ev + 12.47393) / 16.5;
         float3 curve = (((((15.5 * x - 40.14) * x + 31.96) * x - 6.868) * x + 0.4298) * x + 0.1191) * x - 0.00232;
         float grey = dot(curve, float3(0.2627, 0.6780, 0.0593));
-        float3 look = mix(float3(grey), pow(max(curve, 0.0), float3(1.22)), 1.14);
+        float3 look = mix(float3(grey), pow(max(curve, 0.0), float3(1.29)), 1.19);
         float3 display = toSRGB * pow(max(outset * look, 0.0), float3(2.2));
         return saturate(display);
     }
@@ -73,6 +73,7 @@ extension StudioShaders {
                                    texturecube<half> radiance [[texture(3)]], texturecube<half> irradiance [[texture(4)]],
                                    constant AOFrame& aoFrame [[buffer(3)]]) {
         constexpr sampler linear(filter::linear, mip_filter::linear);
+        if (in.section < 0) discard_fragment();
         float3 view = frame.eye.xyz - in.world;
         float3 v = view * rsqrt(max(dot(view, view), 1e-12));
         float3 n = dot(in.normal, in.normal) > 1e-12 ? normalize(in.normal) : v;
@@ -116,12 +117,25 @@ extension StudioShaders {
         bool opaque = object.color.a >= 1;
         float visibility = opaque ? shadowVisibility(in.world, n, frame, map) : 1;
         float ao = opaque ? resolveAO(in.position.xy, in.world, cameraDepth, occlusion, aoFrame) : 1;
+        // Only the exposed back of a section is hatched. A hollow wall still shows its lit inner surface.
+        bool sectioned = dot(object.cut.xyz, object.cut.xyz) > 0.5;
+        if (sectioned && facing < 0) {
+            float3 plane = in.world + v * (in.section / max(0.001, -dot(v, object.cut.xyz)));
+            float3 right = normalize(cross(object.cut.xyz, float3(0, 1, 0)));
+            float stripe = dot(plane, right + cross(right, object.cut.xyz)) * 34;
+            float aa = max(fwidth(stripe), 0.001);
+            float hatch = smoothstep(0.08 - aa, 0.08 + aa, abs(fract(stripe) - 0.5));
+            float3 face = mix(base, float3(1), 0.28) * mix(0.82, 1.0, ao);
+            return float4(agx(face * mix(0.60, 1.0, hatch)), 1) * object.color.a;
+        }
+        // Less light reaches the back of an open cavity. Keep the rim and the separate contents bright.
+        if (sectioned) ao *= 1 - 0.24 * smoothstep(0.0, 0.55, in.section);
         float coat = object.surface.z;
         float coatRoughness = min(1.0, sqrt(object.surface.w * object.surface.w + variation));
 
         float3 key = directLight(diffuse, f0, n, v, frame.light.xyz, roughness, coat, coatRoughness,
-                                 float3(2.28, 2.19, 2.07))
-                   * mix(0.34, 1.0, visibility) * mix(0.76, 1.0, ao);
+                                 float3(2.55, 2.46, 2.35))
+                   * mix(0.55, 1.0, visibility) * mix(0.70, 1.0, ao);
         float3 rimDirection = orientProbe(float3(-0.676, 0.302, -0.672),
                                           float2(frame.environment.x, -frame.environment.y));
         float3 rim = directLight(diffuse, f0, n, v, rimDirection, roughness, coat, coatRoughness,
@@ -134,12 +148,16 @@ extension StudioShaders {
         float3 coatReflection = float3(radiance.sample(linear, reflection, level(coatRoughness * levels)).rgb);
         float coatWeight = coat * mix(0.04, 1.0, fresnelWeight(ndv));
         float3 bounce = max(-n.y, 0.0) * float3(0.16, 0.13, 0.10);
-        float3 environment = (diffuse * (0.74 * ambient + bounce) + specular) * (1 - coatWeight)
+        float3 environment = (diffuse * (0.72 * mix(0.6, 1.0, visibility) * ambient + bounce) + specular) * (1 - coatWeight)
                            + coat * coatReflection * max(0.0, 0.04 * coatFit.x + coatFit.y);
         environment *= mix(0.12, 1.0, ao);
         float3 sheen = object.effects.x * pow(1 - ndv, 3) * ambient * 0.32;
         float emission = object.effects.z;
         float3 lit = agx(key + rim + environment + sheen + base * emission);
+        // Trace grazing edges with a narrow highlight, scaled to the change in facing per pixel.
+        float edgeWidth = clamp(2.5 * fwidth(facing), 0.04, 0.28);
+        float contour = 1 - smoothstep(0.0, edgeWidth, abs(facing));
+        if (opaque && emission == 0) lit = mix(lit, float3(0.93), 0.68 * contour);
         lit = mix(lit, max(lit * 0.64, base), emission * 0.72);
         float opacity = object.color.a;
         return float4(lit * opacity, opacity);

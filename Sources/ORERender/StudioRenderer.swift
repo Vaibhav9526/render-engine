@@ -60,6 +60,7 @@ private struct StudioObjectUniforms {
     var color: SIMD4<Float>
     var surface: SIMD4<Float>
     var effects: SIMD4<Float>
+    var cut: SIMD4<Float>
 }
 
 final class StudioRenderer {
@@ -86,14 +87,14 @@ final class StudioRenderer {
         ambientOcclusion = try StudioAmbientOcclusion(device: device, library: library)
         room = try StudioRoomLighting(device: device, library: library)
         particles = try StudioParticles(device: device, sampleCount: sampleCount)
-        shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", nil, color: .invalid)
+        shadowPipeline = try Self.pipeline(device, library, "studio_light_depth", "studio_depth_clip", color: .invalid)
         contactPipeline = try Self.pipeline(device, library, "studio_ground", "studio_contact_mask",
                                             color: .r16Float, depth: false)
         groundPipeline = try Self.pipeline(device, library, "studio_quad", "studio_contact",
                                            color: .rgba16Float, blend: true, samples: sampleCount, groundOpacity: true)
         surfacePipeline = try Self.pipeline(device, library, "studio_mesh", "studio_surface",
                                             color: .rgba16Float, blend: true, samples: sampleCount)
-        transparentDepthPipeline = try Self.pipeline(device, library, "studio_mesh", nil, color: .invalid)
+        transparentDepthPipeline = try Self.pipeline(device, library, "studio_mesh", "studio_depth_clip", color: .invalid)
         compositePipeline = try Self.pipeline(device, library, "studio_quad", "studio_composite", depth: false)
 
         let ds = MTLDepthStencilDescriptor()
@@ -126,7 +127,7 @@ final class StudioRenderer {
         c.pixelFormat = color
         c.isBlendingEnabled = blend
         if blend {
-            c.sourceRGBBlendFactor = .one
+            c.sourceRGBBlendFactor = groundOpacity ? .blendAlpha : .one
             c.sourceAlphaBlendFactor = groundOpacity ? .blendAlpha : .one
             c.destinationRGBBlendFactor = .oneMinusSourceAlpha
             c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
@@ -164,14 +165,14 @@ final class StudioRenderer {
         lightEncoder.setRenderPipelineState(shadowPipeline)
         lightEncoder.setDepthStencilState(depthOn)
         Self.setFrame(&uniforms, on: lightEncoder, fragment: false)
-        // Contact shading is confined to the model. Keep the desktop transparent.
-        let shadowless = true
-        for object in frame.objects where object.opaque && !shadowless {
+        let shadowsEnabled = StageRenderer.shadowsEnabled
+        for object in frame.objects where object.opaque && shadowsEnabled {
             Self.draw(object, on: lightEncoder, fragment: false)
         }
         lightEncoder.endEncoding()
 
-        let groundOpacity = shadowless ? 0 : frame.shadow.opacity(eye: frame.eye, forward: frame.forward)
+        let groundOpacity = shadowsEnabled && frame.objects.contains(where: { $0.opaque })
+            ? frame.shadow.opacity(eye: frame.eye, forward: frame.forward) * StageTiming.opacity(at: time) : 0
         if groundOpacity > 0 {
             let contactPass = MTLRenderPassDescriptor()
             contactPass.colorAttachments[0].texture = targets.contact
@@ -286,7 +287,7 @@ final class StudioRenderer {
 
     static func draw(_ object: StudioObject, on encoder: MTLRenderCommandEncoder, fragment: Bool) {
         var u = StudioObjectUniforms(model: object.model, normal: object.normal, color: object.material.color,
-                                     surface: object.material.surface, effects: object.material.effects)
+                                     surface: object.material.surface, effects: object.material.effects, cut: object.cut)
         let size = MemoryLayout<StudioObjectUniforms>.stride
         encoder.setVertexBuffer(object.mesh.vertexBuffer, offset: 0, index: 0)
         encoder.setVertexBytes(&u, length: size, index: 2)

@@ -38,7 +38,9 @@ extension InkRenderer {
         } else if let known = labelLayouts.silhouette {
             silhouette = known
         } else {
-            let settled = 4 + 0.12 * Double(anchors.count + 8)
+            // Measured once the whole model has grown in (parts added in later beats included), so a later label's column is
+            // never placed over a part that arrives after the first labels; the sway repeats, so the framing is the same.
+            let settled = 300 + 0.12 * Double(anchors.count + 8)
             silhouette = stageRenderer.labelSilhouette(at: settled, canvas: size)
                 .map { CGRect(x: rect.minX + $0.minX, y: rect.minY + $0.minY, width: $0.width, height: $0.height) }
             labelLayouts.silhouette = .some(silhouette)

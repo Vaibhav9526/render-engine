@@ -34,6 +34,7 @@ extension StudioShaders {
     }
 
     fragment float studio_distance(Surface in [[stage_in]], constant AOFrame& frame [[buffer(3)]]) {
+        if (in.section < 0) discard_fragment();
         return dot(in.world - frame.eyeRadius.xyz, frame.forwardStrength.xyz);
     }
 

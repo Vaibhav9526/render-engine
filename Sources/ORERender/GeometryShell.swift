@@ -1,7 +1,7 @@
 import simd
 
 enum GeometryShell {
-    static func apply(_ surface: MeshData, clipped: MeshData, plane: GeometryClip.Plane?, thickness: Float)
+    static func apply(_ surface: MeshData, clipped: MeshData, plane: GeometryClip.Plane?, thickness: Float, cutFacing: Bool = false)
         -> (MeshData, [String]) {
         let visible = clipped.bounds
         let extent = (visible.high - visible.low).min()
@@ -35,7 +35,7 @@ enum GeometryShell {
                 directions[id].append(unit)
             }
         }
-        let inner = zip(topology.positions, directions).map { point, normals -> SIMD3<Float> in
+        var inner = zip(topology.positions, directions).map { point, normals -> SIMD3<Float> in
             guard let first = normals.first else { return point }
             if normals.count == 1 { return point - thickness * first }
             // Solve n · offset = t across hard corners. The small diagonal selects the minimum-length miter.
@@ -48,16 +48,27 @@ enum GeometryShell {
             return point - thickness * (system.inverse * sum)
         }
 
+        // At a tight bend the requested offset can fold through the next ring. Keep the opening with a thinner wall.
+        func inverted() -> Bool {
+            for i in stride(from: 0, to: surface.indices.count, by: 3) {
+                let a = Int(surface.indices[i]), b = Int(surface.indices[i + 1]), c = Int(surface.indices[i + 2])
+                let x = inner[topology.vertexIDs[a]], y = inner[topology.vertexIDs[b]], z = inner[topology.vertexIDs[c]]
+                let outward = simd_cross(surface.position(b) - surface.position(a), surface.position(c) - surface.position(a))
+                if simd_dot(outward, simd_cross(y - x, z - x)) <= 0 { return true }
+            }
+            return false
+        }
+        var reductions = 0
+        while inverted() {
+            guard plane != nil || cutFacing, reductions < 5 else { return solid("thick collapsed or inverted the inner wall") }
+            for i in inner.indices { inner[i] = (inner[i] + topology.positions[i]) * 0.5 }
+            reductions += 1
+        }
         var mesh = surface
         let offset = UInt32(surface.vertexCount)
         for i in 0..<surface.vertexCount { _ = mesh.add(inner[topology.vertexIDs[i]], -surface.normal(i)) }
         for i in stride(from: 0, to: surface.indices.count, by: 3) {
-            let a = Int(surface.indices[i]), b = Int(surface.indices[i + 1]), c = Int(surface.indices[i + 2])
-            let x = inner[topology.vertexIDs[a]], y = inner[topology.vertexIDs[b]], z = inner[topology.vertexIDs[c]]
-            let outward = simd_cross(surface.position(b) - surface.position(a), surface.position(c) - surface.position(a))
-            let inwardFace = simd_cross(y - x, z - x)
-            guard simd_dot(outward, inwardFace) > 0 else { return solid("thick collapsed or inverted the inner wall") }
-            mesh.indices += [offset + UInt32(a), offset + UInt32(c), offset + UInt32(b)]
+            mesh.indices += [offset + surface.indices[i], offset + surface.indices[i + 2], offset + surface.indices[i + 1]]
         }
         for edge in topology.boundary {
             let a = topology.positions[edge.from], b = topology.positions[edge.to]

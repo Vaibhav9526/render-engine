@@ -30,7 +30,7 @@ struct StageMaterial {
         "copper": .init(hex: 0xb37f60, roughness: 0.31, metalness: 0.95, coat: 0.13, coatRoughness: 0.22),
         "iron": .init(hex: 0x585d65, roughness: 0.52, metalness: 0.90, coat: 0.05, coatRoughness: 0.33),
         "rubber": .init(hex: 0x34383d, roughness: 0.81, metalness: 0, coat: 0, coatRoughness: 0.5, sheen: 0.55),
-        "flesh": .init(hex: 0xb95550, roughness: 0.88, metalness: 0, coat: 0, coatRoughness: 0.85),
+        "flesh": .init(hex: 0xb95550, roughness: 0.81, metalness: 0, coat: 0, coatRoughness: 0.85),
         "fabric": .init(hex: 0x5a7192, roughness: 0.95, metalness: 0, coat: 0, coatRoughness: 0.92, sheen: 0.16),
         "skin": .init(hex: 0xc49172, roughness: 0.86, metalness: 0, coat: 0, coatRoughness: 0.85),
         "foam": .init(hex: 0xe3ddd0, roughness: 0.98, metalness: 0, coat: 0, coatRoughness: 0.95),
@@ -60,10 +60,10 @@ struct StageMaterial {
         "ink": 0x2c2e33, "black": 0x2c2e33, "white": 0xe8e6e1, "grey": 0x8b8e93, "gray": 0x8b8e93,
         "butter": 0xe0c477, "sun": 0xd6a83c, "yellow": 0xd6a83c, "orange": 0xc9692e,
         "coral": 0xc1604f, "red": 0xa8352d, "sky": 0x8aafcc, "blue": 0x2f5689,
-        "mint": 0x94bca2, "leaf": 0x53794a, "green": 0x53794a,
+        "teal": 0x398d88, "ivory": 0xe8dfc8, "mint": 0x94bca2, "leaf": 0x53794a, "green": 0x53794a,
         "brown": 0x6d4a2f, "tan": 0xb9946f, "cream": 0xe4d9c2,
-        "lilac": 0xa895b9, "violet": 0x6e577f, "peach": 0xdca68a,
-        "purple": 0x6e577f, "pink": 0xb77382
+        "lilac": 0x9e92c0, "violet": 0x5d4d90, "peach": 0xd8a287,
+        "purple": 0x5d4d90, "pink": 0xc7848f
     ]
     private static let glowTones: [String: UInt32] = [
         "red": 0xff4338, "orange": 0xff9a3c, "yellow": 0xffd84d, "sun": 0xffb930,

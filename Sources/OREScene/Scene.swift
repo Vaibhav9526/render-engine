@@ -81,8 +81,20 @@ public struct StagePartMotion: Codable, Equatable {
     public var loop: [StagePartLoop]?
     /// Optional sound hint: a general cue name, or "none" to keep this part silent. Overrides the sound heuristics.
     public var sfx: String?
+    /// "x", "z" or ["x","z"]: the part is also built mirrored across the model's centre plane (x = 0, z = 0), the other side of a pair.
+    public var mirror: [String]?
+    /// "from"/"to" given as an earlier part instead of coordinates: "crankPin", "hub:top" (a face's centre) or
+    /// ["rearHub", 0, 0, 0.34] (plus an offset). The builder turns them into points, so a rod, strut or tube meets its joint exactly.
+    public var fromRef: PartPointRef?
+    public var toRef: PartPointRef?
+    /// "slide":"y" (or "x", "-z", [x,y,z]): the part is a slider that the rods linked to it push along that axis.
+    public var slide: [Double]?
+    /// "meshWith":"gearA": this gear is turned by gearA's teeth. "beltFrom":"pulleyA": turned by a belt or chain from pulleyA.
+    public var meshWith: String?
+    public var beltFrom: String?
 
-    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, attach, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx, step }
+    private enum CodingKeys: String, CodingKey { case kind, id, name, pos, attach, scale, rot, mat, color, pose, parent, spin, delay, bob, shape, loop, sfx, step, mirror }
+    private enum EndpointKeys: String, CodingKey { case from, to, slide, meshWith, beltFrom }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -106,8 +118,52 @@ public struct StagePartMotion: Codable, Equatable {
         bob = try? c.decodeIfPresent(Double.self, forKey: .bob)
         loop = try? c.decodeIfPresent([StagePartLoop].self, forKey: .loop)
         sfx = try? c.decodeIfPresent(String.self, forKey: .sfx)
+        if let one = try? c.decodeIfPresent(String.self, forKey: .mirror) { mirror = [one] }
+        else { mirror = try? c.decodeIfPresent([String].self, forKey: .mirror) }
+        if let ends = try? decoder.container(keyedBy: EndpointKeys.self) {
+            meshWith = try? ends.decodeIfPresent(String.self, forKey: .meshWith)
+            beltFrom = try? ends.decodeIfPresent(String.self, forKey: .beltFrom)
+            fromRef = try? ends.decodeIfPresent(PartPointRef.self, forKey: .from)
+            toRef = try? ends.decodeIfPresent(PartPointRef.self, forKey: .to)
+            if let v = try? ends.decodeIfPresent([Double].self, forKey: .slide), v.count == 3, v.allSatisfy(\.isFinite) { slide = v }
+            else if let s = try? ends.decodeIfPresent(String.self, forKey: .slide) {
+                let t = s.lowercased().trimmingCharacters(in: .whitespaces)
+                let sign: Double = t.hasPrefix("-") ? -1 : 1
+                slide = ["x": [sign, 0, 0], "y": [0, sign, 0], "z": [0, 0, sign]][t.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))]
+            }
+        }
         let flat = try? StageShape(from: decoder)
         shape = ((try? c.decodeIfPresent(StageShape.self, forKey: .shape)) ?? nil) ?? (flat.flatMap { $0.isEmpty ? nil : $0 })
+        if shape == nil, ["ovoid", "blade", "cushion"].contains(kind) {
+            shape = StageShape()
+            shape?.size = [1, 1, kind == "blade" ? 0.15 : 1]
+        }
+    }
+}
+
+/// A point on an earlier part: its name with an optional face ("hub" or "hub:top") and an optional offset in world units.
+/// Decodes from "hub:top" or ["hub:top", dx, dy, dz]; plain coordinates ([x, y, z]) are not a reference and fail to decode here.
+public struct PartPointRef: Codable, Equatable {
+    public var name: String
+    public var offset: [Double]
+
+    public init(name: String, offset: [Double] = [0, 0, 0]) { self.name = name; self.offset = offset }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(), let text = try? single.decode(String.self) {
+            name = text; offset = [0, 0, 0]; return
+        }
+        var list = try decoder.unkeyedContainer()
+        name = try list.decode(String.self)
+        var values: [Double] = []
+        while !list.isAtEnd, values.count < 3, let v = try? list.decode(Double.self), v.isFinite { values.append(v) }
+        offset = values + Array(repeating: 0, count: 3 - values.count)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var list = encoder.unkeyedContainer()
+        try list.encode(name)
+        for v in offset { try list.encode(v) }
     }
 }
 

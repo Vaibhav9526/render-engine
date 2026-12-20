@@ -7,6 +7,12 @@ import simd
 /// Checks for part bounds that come from the real generated meshes (occlusion, label anchors, sheet sizing) and for the camera that
 /// fits the visible extents, with the cutaway sway.
 func framingTests() {
+    let section = agentScene([stageLine(#"{"kind":"cushion","size":[2,2,2],"cutFacing":true,"thick":0.08},{"kind":"sphere","r":0.24},{"kind":"sphere","r":0.1,"pos":[1,1,4]}"#,
+                                        camera: #""camera":{"orbit":0},"#), labelLine([("2","Core")])])
+    let sectionRenderer = try? InkRenderer(scene: section)
+    let visible = sectionRenderer?.labelDebug(at: 8).first { $0.text == "Core" }
+    check("shared camera cut exposes an uncut inner part to the label ray",
+          section.stage?.parts.first?.shape?.cutFacing == true && visible?.occluded == false)
     let assembly = agentScene([
         stageLine(#"{"kind":"box","name":"base","size":[4,1,3],"pos":[2,1,0]}"#),
         stageLine(#"{"kind":"cyl","name":"post","r":0.25,"h":3,"attach":"Base:top"},{"kind":"box","name":"arm","size":[2,1,1],"rot":[0,0,90],"attach":"post:right"},{"kind":"sphere","name":"free","r":1,"attach":"missing:top","pos":[3,4,5]}"#)

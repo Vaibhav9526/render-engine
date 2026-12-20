@@ -9,11 +9,13 @@ final class FakeProvider: AgentProvider {
     var chunks: [String]
     var failure: Error?
     private(set) var asked = 0
+    private(set) var lastPrompt = ""
     private(set) var lastAttachments: [URL] = []
     init(chunks: [String], failure: Error? = nil) { self.chunks = chunks; self.failure = failure }
     func ask(instructions: String, prompt: String, attachments: [URL], effort: String?,
              onText: @escaping (String) -> Void) async throws {
         asked += 1
+        lastPrompt = prompt
         lastAttachments = attachments
         for chunk in chunks { onText(chunk) }
         if let failure { throw failure }
@@ -105,6 +107,12 @@ func providerTests() {
           !PrismRouter.Decision(medium: .model3d).needsPlanning("Show a wheel")
           && PrismRouter.Decision(detail: .simple).needsPlanning("Make a cutaway of the pump")
           && PrismRouter.Decision(detail: .detailed).needsPlanning("Show a gearbox"))
+    let prismInside = Data(##"{"answers":{"depth":{"choice":"learn","probabilities":{"learn":0.9}},"view":{"choice":"inside","probabilities":{"inside":0.8}}}}"##.utf8)
+    check("Prism: teach-or-simple and inside-or-outside; a body-system question opens up even when Prism is unsure",
+          PrismRouter.parse(prismInside) == PrismRouter.Decision(depth: .learn, view: .inside)
+          && PrismRouter.Decision().needsDissect("How does respiration take place?")
+          && !PrismRouter.Decision().needsDissect("Show me a wine glass")
+          && !PrismRouter.Decision(view: .outside).needsDissect("How does respiration take place?"))
     let prismRequest = try? PrismRouter.request(question: "draw a cup", key: "k")
     let prismBody = prismRequest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     let prismQuestions = prismBody?["questions"] as? [String: Any]
@@ -113,6 +121,7 @@ func providerTests() {
           && PrismRouter.parse(prismUnsure) == PrismRouter.Decision() && PrismRouter.parse(Data("x".utf8)) == PrismRouter.Decision()
           && prismRequest?.url?.absoluteString == "https://api.sarvam.ai/v2/systemone" && prismBody?["model"] as? String == "sarvam-prism"
           && prismQuestions?["medium"] != nil && prismQuestions?["detail"] != nil
+          && prismQuestions?["depth"] != nil && prismQuestions?["view"] != nil
           && prismRequest?.value(forHTTPHeaderField: "api-subscription-key") == "k"
           && PrismRouter.directive(.talk).contains("TALK") && PrismRouter.directive(.model3d).contains("3D MODEL"))
     // Sarvam (DeepSeek V4.1 Flash).
@@ -219,16 +228,37 @@ func providerTests() {
     var events: [BeatStreamEvent] = []
     let ok: Bool? = runBlocking {
         do {
-            try await agent.answer("how does a lever work", canvas: CGSize(width: 800, height: 600), screenshots: [], onEvent: { events.append($0) })
+            try await agent.answer("how does a lever work", canvas: CGSize(width: 800, height: 600), plan: .init(medium: .model3d, depth: .learn, view: .outside), onEvent: { events.append($0) })
             return true
         } catch { return false }
     }
     check("CodexAgent streams a fake provider's chunks through the parser",
           ok == true && fake.asked == 1 && events.contains { if case .beatDone = $0 { return true }; return false })
+    check("Prism learning without a cutaway adds only the teaching block",
+          fake.lastPrompt.contains(AgentPrompt.explain) && !fake.lastPrompt.contains(AgentPrompt.dissect))
+    let routed = runBlocking {
+        let canvas = CGSize(width: 800, height: 600)
+        do {
+            try await agent.answer("What is the capital of France?", canvas: canvas, plan: .init(medium: .talk, depth: .simple)) { _ in }
+            guard !fake.lastPrompt.contains("EXPLAIN IT") else { return false }
+            try await agent.answer("Show the inside of a motor", canvas: canvas,
+                                   plan: .init(medium: .model3d, depth: .simple, view: .inside)) { _ in }
+            guard !fake.lastPrompt.contains("EXPLAIN IT"), fake.lastPrompt.contains(AgentPrompt.dissect) else { return false }
+            try await agent.answer("Respiration", canvas: canvas, plan: .init(medium: .model3d, depth: .learn, view: .inside)) { _ in }
+            return fake.lastPrompt.contains(AgentPrompt.explain) && fake.lastPrompt.contains(AgentPrompt.dissect)
+        } catch { return false }
+    }
+    check("Prism controls the five-beat teaching and dissection blocks independently", routed == true)
+    check("inside takes priority over a process diagram but respects explicit media and screen questions",
+          PrismRouter.resolve("How does photosynthesis work?", predicted: .sketch, spatial: false, dissect: true) == .model3d
+          && PrismRouter.resolve("Sketch a cell", predicted: .model3d, spatial: false, dissect: true) == .sketch
+          && PrismRouter.resolve("Explain this heart", predicted: .model3d, spatial: true, dissect: true) == nil
+          && !PrismRouter.Decision(medium: .talk, depth: .simple).needsDissect("How many chambers in a heart?")
+          && PrismRouter.Decision().teaches("Why do lungs expand?"))
     let failing = FakeProvider(chunks: [], failure: CodexServerError.timeout("test"))
     let failAgent = CodexAgent(memory: ConversationMemory(fileURL: nil), provider: failing)
     let threw: Bool? = runBlocking {
-        do { try await failAgent.answer("x", canvas: CGSize(width: 800, height: 600), onEvent: { _ in }); return false } catch { return true }
+        do { try await failAgent.answer("x", canvas: CGSize(width: 800, height: 600), plan: .init(), onEvent: { _ in }); return false } catch { return true }
     }
     check("a failing provider surfaces its error", threw == true)
 
