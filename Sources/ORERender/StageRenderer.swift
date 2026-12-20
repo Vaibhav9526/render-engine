@@ -10,6 +10,9 @@ struct StageError: LocalizedError {
 
 /// A prepared figure. Reuse one renderer across frames to cache meshes, room probes and pass textures.
 public final class StageRenderer {
+    /// Studio-wide switch for cast shadows and the transparent ground receiver.
+    public static let shadowsEnabled = true
+
     private let device: MTLDevice
     public let commandQueue: MTLCommandQueue
     let stage: StudioStage

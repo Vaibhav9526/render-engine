@@ -93,7 +93,7 @@ func geometrySelfTests() -> [(String, Bool)] {
     let ringExtent = ring.bounds.high - ring.bounds.low
     checks.append(("geometry: stretch turns an eight-box ring into an oval matching a stretched tube",
                    repeated.count == 3 && closed(ring)
-                   && ring.vertexCount == 8 * StageGenerators.box(SIMD3(repeating: 0.2), radius: 0).vertexCount
+                   && ring.vertexCount == 8 * StageGenerators.box(SIMD3(repeating: 0.2), radius: 0.04 * 0.2).vertexCount
                    && almost(ringExtent.z, ringExtent.x * 0.5)
                    && simd_distance(ring.bounds.low, tubeBounds.low) < 0.0001
                    && simd_distance(ring.bounds.high, tubeBounds.high) < 0.0001))
@@ -194,6 +194,12 @@ func geometrySelfTests() -> [(String, Bool)] {
     let rings = halfTurn?.loftSections ?? []
     checks.append(("geometry: a half-turn preserves its width midway", rings.count > 2
                    && almost(abs(rings[rings.count / 2][0].z), 1)))
+    let leaf = try? JSONDecoder().decode(StageShape.self, from: Data("""
+    {"rings":[[-1.5,0.06,0.025],[-1.18,0.67,0.12],[-0.45,1.02,0.17],[0.48,0.76,0.13],[1.55,0.012,0.008]],"cutFacing":true,"thick":0.012}
+    """.utf8))
+    let leafWall = StageGenerators.shaped("loft", leaf ?? StageShape())
+    checks.append(("geometry: thin leaf retains its closed inner wall up to the tip",
+                   closed(leafWall) && leafWall.vertexCount > 2 * 60 * 64))
     let ribbed = try? JSONDecoder().decode(StageShape.self, from: Data("""
     {"rings":[[0,1,1],[2,0.5,0.4]],"flutes":24,"relief":0.08}
     """.utf8))
@@ -208,6 +214,40 @@ func geometrySelfTests() -> [(String, Bool)] {
     let loftMesh = StageGenerators.shaped("loft", loft)
     checks.append(("geometry: equal-size loft sections remain a closed part", closed(loftMesh)
                    && almost(loftMesh.bounds.high.y, 1) && almost(loftMesh.bounds.low.y, -1)))
+
+    for kind in ["ovoid", "blade", "cushion", "sweep"] {
+        var form = StageShape()
+        form.size = [1.2, 2, kind == "blade" ? 0.3 : 1]
+        form.bend = 0.14
+        form.points = [[-0.7, -1, 0], [0.4, 0, 0], [0.1, 1, 0]]
+        form.r = 0.18
+        form.top = 0.12
+        let whole = StageGenerators.shaped(kind, form)
+        form.cut = 180
+        form.thick = 0.02
+        let section = StageGenerators.shaped(kind, form)
+        form.cut = nil
+        form.clip = [0, 0, 1, 0]
+        let clipped = StageGenerators.shaped(kind, form)
+        checks.append(("geometry: \(kind) has smooth normals, closed ends and a hollow cut with both plane formats",
+                       closed(whole) && closed(section) && closed(clipped)
+                       && almost(section.bounds.high.z, 0) && almost(clipped.bounds.high.z, 0)
+                       && whole.bounds.low.y <= -0.99 && whole.bounds.high.y >= 0.99
+                       && (0..<whole.vertexCount).allSatisfy { almost(simd_length(whole.normal($0)), 1) }
+                       && (0..<section.vertexCount).contains { section.position($0).z < -0.05 && section.normal($0).z > 0.8 }))
+    }
+
+    let chest = decodeParts(#"""
+    [{"rings":[[-1.6,1.22,0.68],[-1.3,1.48,0.82],[-0.4,1.65,0.94],[0.6,1.58,0.86],[1.12,1.34,0.7],[1.42,0.76,0.5],[1.56,0.45,0.39]],
+      "cut":180,"cutAt":90,"thick":0.045}]
+    """#).first ?? StageShape()
+    let openChest = StageGenerators.shaped("loft", chest)
+    checks.append(("geometry: a tapered loft keeps a sealed rear wall and an open front even at a tight shoulder",
+                   closed(openChest) && almost(openChest.bounds.high.z, 0)
+                   && (0..<openChest.vertexCount).contains { openChest.position($0).z < -0.8 && openChest.normal($0).z > 0.9 }))
+    let gear = StageGenerators.gear(teeth: 16, r: 1, tooth: nil, width: 0.2, hole: 0.25)
+    checks.append(("geometry: rounded tooth rims and axle hole form a closed gear within budget",
+                   closed(gear) && gear.vertexCount <= 3072 && closed(MeshFactory.wedge())))
 
     var oblique = StageShape()
     oblique.size = [2, 2, 2]
@@ -247,5 +287,44 @@ func geometrySelfTests() -> [(String, Bool)] {
         guard let material = try? StageMaterial(part: StagePart(kind: "sphere", mat: $0)) else { return false }
         return material.surface.x >= 0.8 && material.surface.y == 0 && material.surface.z == 0
     }))
+    // Crank-slider: crank radius 0.42, rod 1.48, piston pin starting at its rest height 1.9 above the crank centre. For every crank
+    // angle the solved pin height is the textbook r cos(t) + sqrt(L^2 - r^2 sin^2(t)), and the rod is its own length again.
+    let crankOK = stride(from: Float(0), to: 2 * .pi, by: .pi / 2).allSatisfy { t in
+        let pin = SIMD3<Float>(0.42 * sin(t), 0.42 * cos(t), 0)
+        let start = SIMD3<Float>(0, 1.9, 0)
+        let shift = StudioStage.sliderShift(here: start, there: pin, axis: SIMD3(0, 1, 0), length: 1.48)
+        let solved = start + SIMD3(0, shift, 0)
+        let textbook = 0.42 * cos(t) + (1.48 * 1.48 - 0.42 * 0.42 * sin(t) * sin(t)).squareRoot()
+        return abs(simd_distance(solved, pin) - 1.48) < 1e-4 && abs(solved.y - textbook) < 1e-4
+    }
+    checks.append(("linkage: a piston on a crank keeps its rod's length and sits at the crank-slider height at every angle", crankOK))
+
+    // Gears: a 24-tooth driver turning a 12-tooth gear beside it. The driven gear turns the other way at twice the speed, and each
+    // time a driver tooth crosses the line between the centres the driven gear has a gap there (its nearest tooth is half a step off).
+    let z = SIMD3<Float>(0, 0, 1)
+    let big = StudioWheel(teeth: 24, radius: 1, tooth0: SIMD3(1, 0, 0), axis: z)
+    let small = StudioWheel(teeth: 12, radius: 0.5, tooth0: SIMD3(0, 1, 0), axis: z)
+    let drivenCentre = SIMD3<Float>(1.4, 0, 0)
+    func smallTurn(_ a: Float) -> Float {
+        StudioStage.drivenAngle(driver: big, driverNow: simd_quatf(angle: a, axis: z).act(big.tooth0), driverCentre: .zero,
+                                driven: small, drivenCentre: drivenCentre, axis: z, belt: false)
+    }
+    let stepBig = 2 * Float.pi / 24, stepSmall = 2 * Float.pi / 12
+    func wrap(_ x: Float) -> Float { atan2(sin(x), cos(x)) }
+    let ratioOK = stride(from: Float(0), to: 2 * .pi, by: 0.37).allSatisfy { a in
+        abs(wrap(smallTurn(a + 0.01) - smallTurn(a)) + 0.02) < 1e-3
+    }
+    // Driver tooth k on the contact line (+x): its tooth 0 at -k*step. The driven gear's teeth then sit half a step off -x.
+    let gapOK = (0..<24).allSatisfy { k in
+        let turned = simd_quatf(angle: smallTurn(-Float(k) * stepBig), axis: z).act(small.tooth0)
+        let off = StudioStage.angle(from: SIMD3(-1, 0, 0), to: turned, about: z)
+        let fromTooth = abs(wrap(off - stepSmall * (off / stepSmall).rounded(.down)) - stepSmall / 2)
+        return fromTooth < 1e-3
+    }
+    let belted = StudioStage.drivenAngle(driver: big, driverNow: simd_quatf(angle: 0.3, axis: z).act(big.tooth0), driverCentre: .zero,
+                                         driven: StudioWheel(teeth: 0, radius: 0.5, tooth0: SIMD3(1, 0, 0), axis: z),
+                                         drivenCentre: SIMD3(3, 0, 0), axis: z, belt: true)
+    checks.append(("gears: a meshed gear turns the other way by the tooth ratio with a gap on every driver tooth; a belt keeps the direction",
+                   ratioOK && gapOK && abs(belted - 0.6) < 1e-4))
     return checks
 }

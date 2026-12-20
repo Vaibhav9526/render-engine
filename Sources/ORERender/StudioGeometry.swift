@@ -28,6 +28,7 @@ final class StudioStage {
     let normCenter: SIMD3<Float>
     let normRadius: Float
     private let supports: [Int?]
+    private let sectionCenter: SIMD3<Float>
 
     init(scene raw: StageScene, device: MTLDevice) throws {
         guard (1...128).contains(raw.parts.count) else { throw StageError("A stage needs 1...128 parts") }
@@ -38,7 +39,6 @@ final class StudioStage {
             FileHandle.standardError.write(Data("ore: moved detached parts onto their neighbours: \(seated.moved.joined(separator: ", "))\n".utf8))
         }
         StageSchedule.use(parts: scene.parts)
-        let hasCut = scene.parts.contains { ($0.shape?.cut ?? 0) > 0 }
         let defaultOrbit = StudioPartAnimation.defaultOrbit(for: scene.parts)
         // With no orbit asked for, every model sways slowly around its three-quarter front view (a cutaway around its open side), as
         // the reference holds its model: a full turntable showed flat things edge-on, as a sliver. An authored orbit stays a
@@ -130,7 +130,18 @@ final class StudioStage {
                 partHigh = simd_max(partHigh, world)
                 if cutting { radialSum += world - pos; radialCount += 1 }
             }
-            if cutting, radialCount > 0 {
+            if let shape = source.shape, let plane = shape.clip.flatMap(GeometryClip.Plane.init) {
+                var n = plane.normal
+                if let a = shape.axis, a.count >= 3 {
+                    let axis = SIMD3(a[0], a[1], a[2])
+                    if simd_length(axis) > 1e-6 { n = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(axis)).act(n) }
+                }
+                if let stretch = shape.stretch, stretch.count >= 3, stretch.allSatisfy({ abs($0) > 1e-4 }) {
+                    n /= SIMD3(stretch[0], stretch[1], stretch[2])
+                }
+                let turned = rotation * SIMD4(simd_normalize(n), 0)
+                cutDirections.append(SIMD3(turned.x, turned.y, turned.z))
+            } else if cutting, radialCount > 0 {
                 // The cut side faces away from where the surviving material sits, measured perpendicular to the part's own axis.
                 let axisIn = source.shape?.axis.flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil } ?? SIMD3(0, 1, 0)
                 let turned = rotation * SIMD4(simd_length(axisIn) > 1e-6 ? simd_normalize(axisIn) : SIMD3(0, 1, 0), 0)
@@ -154,8 +165,27 @@ final class StudioStage {
             }
             partIndices[index + 1] = parts.count
             angleBounds.append(sweep)
-            parts.append(StudioPart(mesh: mesh, batches: geometry.batches, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
-                                    pose: pose, parent: parent, animation: animation, loops: loops, units: 1, material: material, id: UInt32(index + 1)))
+            var part = StudioPart(mesh: mesh, batches: geometry.batches, pos: pos, scale: scale, rotation: rotation, low: partLow, high: partHigh,
+                                  pose: pose, parent: parent, animation: animation, loops: loops, units: 1, cutFacing: source.shape?.cutFacing == true, material: material, id: UInt32(index + 1))
+            part.slide = source.slide
+            // Every round part can turn another or be turned: its axle and, for a gear, where tooth 0 points at rest (the generator
+            // centres tooth k at step * (k + 0.35) in its own plane, then stands that plane on the part's axis).
+            let axisIn = source.shape?.axis.flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil } ?? SIMD3(0, 1, 0)
+            let standUp = simd_length(axisIn) > 1e-6 ? simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(axisIn)) : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+            func world(_ v: SIMD3<Float>) -> SIMD3<Float> { let w = rotation * SIMD4(standUp.act(v), 0); return simd_normalize(SIMD3(w.x, w.y, w.z)) }
+            let teeth = source.kind.lowercased() == "gear" ? min(max(source.shape?.teeth ?? 16, 6), 200) : 0
+            let first = teeth > 0 ? 0.35 * 2 * Float.pi / Float(teeth) : 0
+            part.wheel = StudioWheel(teeth: teeth, radius: max(source.shape?.r ?? 1, 1e-3),
+                                     tooth0: world(SIMD3(cos(first), 0, -sin(first))), axis: world(SIMD3(0, 1, 0)))
+            if let d = source.drive, let i = partIndices[d.from] { part.driver = (i, d.kind == "belt") }
+            if let l = source.link, let a = partIndices[l.from], let b = partIndices[l.to] {
+                let span = l.toPoint - l.fromPoint
+                if simd_length(span) > 1e-5 {
+                    part.link = StudioLink(from: a, to: b, fromOffset: l.fromPoint - parts[a].pos, toOffset: l.toPoint - parts[b].pos,
+                                           restDirection: simd_normalize(span), length: simd_length(span))
+                }
+            }
+            parts.append(part)
         }
         let meshPointCount = points.count
         // The room left for motion assumed every moving part sweeps its whole reach (a spinning crankshaft, a flow path), which pushed
@@ -191,36 +221,149 @@ final class StudioStage {
                 abs(part.low.y - normalized[left].high.y) < abs(part.low.y - normalized[right].high.y)
             }
         }
-        var yaw0 = StageFraming.defaultYaw
-        if hasCut, !cutDirections.isEmpty {
+        // Flow dots can start far in front of a thin wall. Keep them out of the shared section bounds.
+        let walls = normalized.filter { $0.cutFacing }
+        let facesViewer = !walls.isEmpty
+        let wallLow = walls.reduce(SIMD3<Float>(repeating: .infinity)) { simd_min($0, $1.low) }
+        let wallHigh = walls.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1.high) }
+        sectionCenter = facesViewer ? (wallLow + wallHigh) / 2 : .zero
+        var yaw0: Float = facesViewer ? 0 : StageFraming.defaultYaw
+        if !cutDirections.isEmpty {
             let side = cutDirections.reduce(SIMD3<Float>.zero, +)
             if simd_length(SIMD2(side.x, side.z)) > 0.35 * Float(cutDirections.count) { yaw0 = atan2(side.x, side.z) }
+        }
+        // A long model (a bicycle, a car, a train, a plane's fuselage) reads from its side, never nose-on: keep it near broadside and
+        // sway it less, so the swing never turns its length toward the viewer.
+        var swayAmplitude = StageFraming.swayAmplitude
+        if !facesViewer, cutDirections.isEmpty, low.x.isFinite {
+            let size = high - low
+            if size.x > 1.6 * size.z { yaw0 = 0.4; swayAmplitude = 15 * .pi / 180 }
+            else if size.z > 1.6 * size.x { yaw0 = .pi / 2 - 0.4; swayAmplitude = 15 * .pi / 180 }
         }
         let fitModel = modelFit && meshPointCount > 0
         // Clicky looks down on flat, wide models (a stadium, a plate, a board) from about 35 degrees and nearly level at tall ones.
         if scene.elevation == nil, low.x.isFinite {
             let size = high - low
             let flat = size.y / max(size.x, size.z, 0.001)
-            elevation = StageFraming.defaultElevation + 18 * min(max((0.5 - flat) / 0.25, 0), 1)
+            // A tilted section exits a thin upright wall before reaching its tips.
+            elevation = facesViewer && wallHigh.z - wallLow.z < 0.35 * (wallHigh.y - wallLow.y) ? 0
+                : StageFraming.defaultElevation + 18 * min(max((0.5 - flat) / 0.25, 0), 1)
         }
         let framing = StageFraming(points: fitModel ? Array(extent.prefix(meshPointCount)) : extent, orbit: orbit, elevation: elevation,
                                    occupancy: scene.fitSheet == true && !fitModel ? 1 / 1.12 : 0.79, yaw0: yaw0,
-                                   sway: swaying ? StageFraming.Sway(amplitude: StageFraming.swayAmplitude, period: StageFraming.swayPeriod) : nil,
+                                   sway: swaying ? StageFraming.Sway(amplitude: swayAmplitude, period: StageFraming.swayPeriod) : nil,
                                    motion: motion, particleExtent: fitModel ? Array(extent.dropFirst(meshPointCount)) : [])
         self.framing = framing
         projectedAspect = framing.projectedAspect()
-        shadow = StudioShadowFrame(ground: floor)
+        let footprint = meshPointCount == 0 ? 0 : max(high.x - low.x, high.z - low.z) / (2 * radius)
+        shadow = StudioShadowFrame(ground: floor, extent: footprint)
         hasTransparency = parts.contains { !$0.opaque }
     }
 
     /// What the person has done with the mouse; read by every frame, including the label anchors, so labels follow the same camera.
     var userView = StageUserView.identity
 
+    /// A linkage moves as one: each slider (a piston) slides along its axis until the rod joining it to a moving part (a crank pin
+    /// on a spinning crankshaft) is exactly its rest length again, carrying the parts that ride on it; then every rod is placed
+    /// between its two joints' current points. A crank-slider: s = -(d.a) + sqrt((d.a)^2 - |d|^2 + L^2), the root nearest rest.
+    /// How far a slider moves along `axis` so the point `here` (on it) is `length` from `there` again: the root of
+    /// |here + s*axis - there| = length nearest zero, or the closest approach when the rod cannot reach.
+    static func sliderShift(here: SIMD3<Float>, there: SIMD3<Float>, axis: SIMD3<Float>, length: Float) -> Float {
+        let d = here - there, b = simd_dot(d, axis)
+        let disc = b * b - (simd_length_squared(d) - length * length)
+        guard disc >= 0 else { return -b }
+        let root = disc.squareRoot()
+        return abs(-b + root) < abs(-b - root) ? -b + root : -b - root
+    }
+
+    /// The signed angle from `a` to `b` about `axis`, both first flattened onto the plane square to it.
+    static func angle(from a: SIMD3<Float>, to b: SIMD3<Float>, about axis: SIMD3<Float>) -> Float {
+        let pa = a - axis * simd_dot(a, axis), pb = b - axis * simd_dot(b, axis)
+        return atan2(simd_dot(simd_cross(pa, pb), axis), simd_dot(pa, pb))
+    }
+
+    /// How far (radians about `axis`) a driven wheel turns from rest. Belt: the driver's turn times its radius over the driven one's,
+    /// the same way. Meshed teeth: the opposite way by the tooth ratio, phased so a gap of the driven gear sits exactly where a tooth
+    /// of the driver crosses the line between their centres.
+    static func drivenAngle(driver: StudioWheel, driverNow: SIMD3<Float>, driverCentre: SIMD3<Float>,
+                            driven: StudioWheel, drivenCentre: SIMD3<Float>, axis: SIMD3<Float>, belt: Bool) -> Float {
+        if belt || driver.teeth == 0 || driven.teeth == 0 {
+            return angle(from: driver.tooth0, to: driverNow, about: axis) * driver.radius / driven.radius
+        }
+        var towards = drivenCentre - driverCentre
+        towards -= axis * simd_dot(towards, axis)
+        guard simd_length(towards) > 1e-6 else { return 0 }
+        towards = simd_normalize(towards)
+        let ratio = Float(driver.teeth) / Float(driven.teeth)
+        let phase = -ratio * angle(from: towards, to: driverNow, about: axis) - Float.pi / Float(driven.teeth)
+        let target = simd_quatf(angle: phase, axis: axis).act(-towards)
+        return angle(from: driven.tooth0, to: target, about: axis)
+    }
+
+    static func solveLinkages(_ parts: [StudioPart], _ transforms: inout [(position: SIMD3<Float>, pose: float4x4)]) {
+        // Gear trains and belts first, in part order, so a chain of wheels (and a crank on the last one) follows its driver.
+        for (b, part) in parts.enumerated() {
+            guard let driver = part.driver, driver.index < b, let wheelA = parts[driver.index].wheel, let wheelB = part.wheel else { continue }
+            let poseA = transforms[driver.index].pose
+            let axisNow = simd_normalize({ let v = poseA * SIMD4(wheelA.axis, 0); return SIMD3(v.x, v.y, v.z) }())
+            let toothNow = { let v = poseA * SIMD4(wheelA.tooth0, 0); return SIMD3(v.x, v.y, v.z) }()
+            let turn = drivenAngle(driver: wheelA, driverNow: toothNow, driverCentre: transforms[driver.index].position,
+                                   driven: wheelB, drivenCentre: transforms[b].position, axis: axisNow, belt: driver.belt)
+            let newPose = float4x4(simd_quatf(angle: turn, axis: axisNow))
+            // Whatever rides on this wheel (a mark, a pin, a smaller gear on its shaft) turns with it about its centre.
+            let change = newPose * transforms[b].pose.inverse
+            let centre = transforms[b].position
+            for k in parts.indices where k != b {
+                var ancestor = parts[k].parent
+                while let i = ancestor, i != b { ancestor = parts[i].parent }
+                guard ancestor == b else { continue }
+                let v = change * SIMD4(transforms[k].position - centre, 0)
+                transforms[k].position = centre + SIMD3(v.x, v.y, v.z)
+                transforms[k].pose = change * transforms[k].pose
+            }
+            transforms[b].pose = newPose
+        }
+        guard parts.contains(where: { $0.link != nil }) else { return }
+        func joint(_ part: Int, _ offset: SIMD3<Float>) -> SIMD3<Float> {
+            let v = transforms[part].pose * SIMD4(offset, 0)
+            return transforms[part].position + SIMD3(v.x, v.y, v.z)
+        }
+        func rides(_ part: Int, on base: Int) -> Bool {
+            var k: Int? = part
+            while let i = k { if i == base { return true }; k = parts[i].parent }
+            return false
+        }
+        for (s, slider) in parts.enumerated() {
+            guard let axis = slider.slide else { continue }
+            // The first rod with one end on this slider (or a part riding it, a piston pin) and the other end elsewhere.
+            for rod in parts {
+                guard let link = rod.link else { continue }
+                let fromHere = rides(link.from, on: s), toHere = rides(link.to, on: s)
+                guard fromHere != toHere else { continue }
+                let here = fromHere ? joint(link.from, link.fromOffset) : joint(link.to, link.toOffset)
+                let there = fromHere ? joint(link.to, link.toOffset) : joint(link.from, link.fromOffset)
+                let shift = sliderShift(here: here, there: there, axis: axis, length: link.length)
+                guard shift.isFinite else { break }
+                for k in parts.indices where rides(k, on: s) { transforms[k].position += axis * shift }
+                break
+            }
+        }
+        for (r, rod) in parts.enumerated() {
+            guard let link = rod.link else { continue }
+            let a = joint(link.from, link.fromOffset), b = joint(link.to, link.toOffset)
+            let span = b - a
+            guard simd_length(span) > 1e-5 else { continue }
+            transforms[r] = ((a + b) / 2, float4x4(simd_quatf(from: link.restDirection, to: simd_normalize(span))))
+        }
+    }
+
     func frame(at time: Float, viewport: StudioViewport, user: StageUserView? = nil) -> StudioFrame {
         let camera = framing.camera(at: time, aspect: Float(viewport.width) / Float(viewport.height), user: user ?? userView)
         let placements = growthPlacements(at: time)
         var objects: [StudioObject] = []
+        let section = SIMD4(camera.forward, -simd_dot(camera.forward, sectionCenter))
         var transforms: [(position: SIMD3<Float>, pose: float4x4)] = []
+        var states: [(growth: Float, loop: PartLoopMotion)] = []
         for (i, part) in parts.enumerated() {
             let placement = placements[i]
             // Repeated copies occupy their final sockets as the row or ring builds.
@@ -244,6 +387,13 @@ final class StudioStage {
                 pos += offset
             }
             transforms.append((pos, pose))
+            states.append((growth, loop))
+        }
+        Self.solveLinkages(parts, &transforms)
+        for (i, part) in parts.enumerated() {
+            let placement = placements[i]
+            let (growth, loop) = states[i]
+            let (pos, pose) = transforms[i]
             guard growth > 0.001, loop.visible, loop.opacity > 0.001 else { continue }
             let scale = part.scale * growth * loop.scale
             let rotation = pose * part.rotation
@@ -252,6 +402,7 @@ final class StudioStage {
             let shown = max(1, Int(ceil(placement.growth * Float(part.batches))))
             let indexCount = part.mesh.indexCount / part.batches * min(shown, part.batches)
             objects.append(StudioObject(mesh: part.mesh, indexCount: indexCount, model: model, normal: normal,
+                                        cut: part.cutFacing ? section : .zero,
                                         material: loop.opacity < 1 ? part.material.withOpacity(loop.opacity) : part.material,
                                         opaque: part.opaque, id: part.id))
         }
@@ -537,6 +688,24 @@ struct StageFraming {
     }
 }
 
+/// A rod's two joints, by studio part index, as offsets from those parts' rest positions, and the rod's rest direction.
+struct StudioLink {
+    let from: Int
+    let to: Int
+    let fromOffset: SIMD3<Float>
+    let toOffset: SIMD3<Float>
+    let restDirection: SIMD3<Float>
+    let length: Float
+}
+
+/// A turning part's wheel: tooth count (0 for a pulley), radius, and at rest the world direction of tooth 0's centre and the axle.
+struct StudioWheel {
+    let teeth: Int
+    let radius: Float
+    let tooth0: SIMD3<Float>
+    let axis: SIMD3<Float>
+}
+
 struct StudioPart {
     let mesh: GPUMesh
     let batches: Int
@@ -550,8 +719,14 @@ struct StudioPart {
     let animation: StudioPartAnimation
     let loops: PartLoops
     let units: Float
+    let cutFacing: Bool
     let material: StageMaterial
     let id: UInt32
+    var slide: SIMD3<Float>? = nil
+    var link: StudioLink? = nil
+    var wheel: StudioWheel? = nil
+    /// The part that turns this one (studio index) and whether by a belt (true) or by meshed teeth (false).
+    var driver: (index: Int, belt: Bool)? = nil
     var opaque: Bool { material.color.w >= 1 && material.effects.y == 0 }
 
     func poseRotation(at time: Float) -> float4x4 {
@@ -570,9 +745,16 @@ struct StudioPart {
     }
 
     func normalized(center: SIMD3<Float>, radius: Float) -> Self {
-        Self(mesh: mesh, batches: batches, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
-             low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, animation: animation, loops: loops, units: radius,
-             material: material, id: id)
+        var part = Self(mesh: mesh, batches: batches, pos: (pos - center) / radius, scale: scale / radius, rotation: rotation,
+                        low: (low - center) / radius, high: (high - center) / radius, pose: pose, parent: parent, animation: animation, loops: loops, units: radius, cutFacing: cutFacing,
+                        material: material, id: id)
+        // The linkage keeps working in the unit space: directions stay, distances shrink with everything else.
+        part.slide = slide
+        part.wheel = wheel.map { StudioWheel(teeth: $0.teeth, radius: $0.radius / radius, tooth0: $0.tooth0, axis: $0.axis) }
+        part.driver = driver
+        part.link = link.map { StudioLink(from: $0.from, to: $0.to, fromOffset: $0.fromOffset / radius, toOffset: $0.toOffset / radius,
+                                          restDirection: $0.restDirection, length: $0.length / radius) }
+        return part
     }
 }
 
@@ -581,6 +763,7 @@ struct StudioObject {
     let indexCount: Int
     let model: float4x4
     let normal: float4x4
+    let cut: SIMD4<Float>
     let material: StageMaterial
     let opaque: Bool
     let id: UInt32
@@ -615,8 +798,8 @@ struct StudioShadowFrame {
         return heightFade * pitchFade
     }
 
-    init(ground height: Float) {
-        ground = SIMD4(0, 0, height, 2.8)
+    init(ground height: Float, extent: Float) {
+        ground = SIMD4(0, 0, height, max(0.01, extent * 1.25))
         let view = Mat.lookAt(eye: Self.light * 4, target: .zero, up: SIMD3(0, 1, 0))
         viewProjection = Mat.scale(SIMD3(1 / 2.9, 1 / 2.9, -1 / depthRange)) * view
     }

@@ -135,7 +135,10 @@ public func stageSelfTests() -> [(String, Bool)] {
             for y in 0..<image.pixelsHigh {
                 for x in 0..<image.pixelsWide {
                     image.getPixel(&pixel, atX: x, y: y)
-                    if pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0 && pixel[3] > 5 { count += 1 }
+                    // The receiver is a cool neutral tint. Only count partially covered pixels in its colour range.
+                    if (8...125).contains(pixel[3]), let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       abs(color.redComponent - 0.227) < 0.035, abs(color.greenComponent - 0.248) < 0.035,
+                       abs(color.blueComponent - 0.281) < 0.035 { count += 1 }
                 }
             }
             return count
@@ -160,8 +163,8 @@ public func stageSelfTests() -> [(String, Bool)] {
         }
         let glassStage = try StageRenderer(scene: glassScene)
         let glassPNG = try glassStage.png(at: 1.3, background: "transparent")
-        checks.append(("no ground shadow under solid or glass parts (shadows are off)",
-                       shadowPixels(full) == 0 && shadowPixels(glassPNG) == 0))
+        checks.append(("only opaque parts cast a tinted contact shadow when enabled",
+                       (shadowPixels(full) > 0) == StageRenderer.shadowsEnabled && shadowPixels(glassPNG) == 0))
         let sphere = try StageRenderer(scene: StageScene(width: 101, height: 99, parts: [
             StagePart(kind: "sphere", mat: "ceramic")
         ]))
