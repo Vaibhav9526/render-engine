@@ -68,6 +68,13 @@ public struct StagePart: Codable, Equatable {
     /// The model's name for the part and its optional sound hint (a cue name or "none"); only the sound score reads them.
     public var name: String?
     public var sfx: String?
+    /// A slider (a piston, a plunger): it moves only along this axis, as far as the rods linked to it need to keep their length.
+    public var slide: SIMD3<Float>?
+    /// A rod between two earlier parts, re-placed every frame between their current points, so a linkage moves as one.
+    public var link: StageLink?
+    /// Turned by an earlier part instead of by a loop of its own: meshed teeth (opposite way, by the tooth ratio) or a belt or chain
+    /// (same way, by the radius ratio).
+    public var drive: StageDrive?
 
     public init(kind: String, pos: SIMD3<Float>? = nil, scale: SIMD3<Float>? = nil,
                 rot: SIMD3<Float>? = nil, mat: String? = nil, color: String? = nil,
@@ -89,6 +96,26 @@ public struct StagePart: Codable, Equatable {
         self.parent = parent
         self.actions = actions
     }
+}
+
+/// The two parts a rod joins (one-based, like `parent`) and the rest-pose world points it meets on each.
+public struct StageLink: Codable, Equatable {
+    public var from: Int
+    public var to: Int
+    public var fromPoint: SIMD3<Float>
+    public var toPoint: SIMD3<Float>
+
+    public init(from: Int, to: Int, fromPoint: SIMD3<Float>, toPoint: SIMD3<Float>) {
+        self.from = from; self.to = to; self.fromPoint = fromPoint; self.toPoint = toPoint
+    }
+}
+
+/// The earlier part (one-based) that turns this one, and how: "mesh" (gear teeth) or "belt" (a belt or chain round both).
+public struct StageDrive: Codable, Equatable {
+    public var from: Int
+    public var kind: String
+
+    public init(from: Int, kind: String) { self.from = from; self.kind = kind }
 }
 
 public struct StagePose: Codable, Equatable {
