@@ -16,7 +16,7 @@ The comparison uses the default assembly parameters and the same camera, time, a
 
 | Technique | Implementation and cost |
 | --- | --- |
-| Contact shadows | The existing 1024² light depth map feeds a ground mask at one-quarter width and height. An eight-tap blocker search sets the width of a 12-tap PCF penumbra and fades distant shadows. A four-sample tent filter reconstructs the mask under the parts. Opaque surfaces use eight PCF taps for direct shadowing. |
+| Contact shadows | The existing 1024² light depth map feeds a ground mask at one-quarter width and height. Twelve depth samples fade with distance above the ground and at the receiver edge. A four-sample tent filter reconstructs the mask under the parts. Opaque surfaces use 12 PCF taps for direct shadowing. Set `StageRenderer.shadowsEnabled` to false to disable both. |
 | Ambient occlusion | The existing depth-derived AO runs at half the output width and height. It uses 12 samples weighted toward nearby creases, a symmetric nine-tap depth-guided blur, and four-tap reconstruction. A depth mismatch fades AO out so contacts do not leave dark fringes on unrelated surfaces. |
 | Environment and specular | Four procedural softboxes and the studio floor feed the existing prefiltered radiance and diffuse probes. The 128² radiance cubemap with seven mips and the 16² diffuse cubemap total about 1 MiB of texel storage. They bake once per renderer. GGX and roughness-dependent mip selection spread highlights, with normal derivatives softening undersampled highlights as the camera moves. |
 | Translucent materials | Solid parts fill the depth buffer first. Translucent parts are sorted back to front from transformed mesh bounds centers with a stable tie break. They blend against the opaque depth buffer with depth writes off. Glass and water use a single visible interface with different Schlick Fresnel bases, rough reflections, and an angle-dependent tint. The sort is limited to part bounds and does not resolve intersecting transparent surfaces per pixel. |
@@ -24,7 +24,13 @@ The comparison uses the default assembly parameters and the same camera, time, a
 | Silhouette antialiasing | Metal resolves four coverage samples per output pixel on supported devices, with two or one as fallbacks. The color and depth samples can stay in tile memory on Apple GPUs. This removes the 2× supersampled color pass and per-part ID outline passes that drew dark lines on each side of a thin part. |
 | Tone and compositing | One AgX curve maps lit surfaces into display-linear color. The model, transparent materials, particles, and antialiased edges resolve in a premultiplied RGBA16F texture, eight bytes per output pixel. The final full-size pass encodes sRGB for the ink compositor or blends a standalone render over its requested backdrop. |
 
-## Live-frame timing
+## Sections and curved parts
+
+Use `"cutFacing":true` on each enclosing wall that should open. The section passes through the centre of the selected walls’ combined bounds, perpendicular to the camera. Separate moving parts do not shift this plane. A small positive `thick` leaves a hollow wall with a striped rim. A solid shows a hatched section. Leave internal parts whole. An explicit local `clip` or angular `cut` takes precedence. Boolean `cut` still requests a 180° opening. On tight folds the shell builder can halve wall thickness up to five times to keep the surface from inverting.
+
+Use `ovoid` for a tapered volume, `blade` for a thin twisting form and `cushion` for a soft rectangular volume. Specify full `size` along X, Y and Z. Bend is lateral displacement, twist is in degrees and taper is relative. A `sweep` follows 3D `points` from radius `r` to `top` with rounded ends.
+
+## Historical live-frame timing
 
 Timing uses the GPU-inclusive throughput from `ore bench-live` at 8 seconds on an Apple M5. Each value is the median of three runs, alternating the release build of the original baseline (`ac60b13`) and the revised renderer with the same fixture. The benchmark submits 90 frames through the ink compositor and waits for the GPU.
 
