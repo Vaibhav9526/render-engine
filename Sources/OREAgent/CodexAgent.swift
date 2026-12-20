@@ -78,8 +78,8 @@ public final class CodexAgent {
 
     public func plan(_ question: String, spatial: Bool) async -> PrismRouter.Decision {
         if SmallTalk.reply(to: question) != nil || MediumGuard.isTalkOnly(question) { return .init(medium: .talk) }
-        var decision = server is SarvamProvider ? await PrismRouter.decide(question: question, key: SarvamKey.resolve()) : PrismRouter.Decision()
-        decision.medium = PrismRouter.resolve(question, predicted: decision.medium, spatial: spatial)
+        var decision = await PrismRouter.decide(question: question, key: SarvamKey.resolve())   // any provider: Prism only needs the Sarvam key
+        decision.medium = PrismRouter.resolve(question, predicted: decision.medium, spatial: spatial, dissect: decision.needsDissect(question))
         return decision
     }
 
@@ -161,7 +161,13 @@ public final class CodexAgent {
             else { decision = await plan(question, spatial: spatialContext != nil) }
             let instructions = decision.medium == .sketch ? AgentPrompt.sketchInstructions(canvas)
                 : AgentPrompt.instructionsWithCatalog(canvas: canvas, profile: profile, question: question)
-            let medium = decision.medium.map(PrismRouter.directive) ?? ""
+            var medium = decision.medium.map(PrismRouter.directive) ?? ""
+            if decision.depth == .simple && decision.medium == .talk {
+                medium += " Give the direct answer in a single short beat."
+            }
+            // Prism decides whether this is something to teach step by step; unsure, the wording decides.
+            let teach = decision.teaches(question)
+            let dissect = decision.needsDissect(question)
             let quickModel = server is SarvamProvider && decision.medium == .model3d && spatialContext == nil
                 && referenceImages.isEmpty && !decision.needsPlanning(question)
             let override = ProcessInfo.processInfo.environment["ORE_CODEX_EFFORT"]
@@ -176,16 +182,16 @@ public final class CodexAgent {
                 // The screen goes along (when screen sharing is on in Settings), as the reference product does: the model sees
                 // what the person is working on and what the drawing will sit over.
                 try await server.ask(instructions: instructions,
-                                     prompt: basePrompt + medium + AgentPrompt.stepTwo(said: [], reference: reference, explain: AgentPrompt.isExplain(question)),
+                                     prompt: basePrompt + medium + AgentPrompt.stepTwo(said: [], reference: reference, explain: teach, dissect: dissect),
                                      attachments: screenshots.map(\.url) + extraImages, effort: override ?? (simple ? "low" : "medium"), onText: onDelta)
             } else {
                 // A what-is question answered with a 3D model is explained like the reference does it (see AgentPrompt.explain). When
                 // Prism is sure it is a 3D question the rule applies outright; unsure, the model still picks the medium ("what is love" talks).
-                let explainRules = AgentPrompt.explain + AgentPrompt.modelling
-                let explain = spatialContext != nil || !AgentPrompt.isExplain(question) || (decision.medium != nil && decision.medium != .model3d) ? ""
+                let explainRules = (teach ? AgentPrompt.explain : "") + (dissect ? AgentPrompt.dissect : "") + AgentPrompt.modelling
+                let explain = spatialContext != nil || (!teach && !dissect) || (decision.medium != nil && decision.medium != .model3d) ? ""
                     : decision.medium == .model3d ? explainRules : "\n\nIF YOU ANSWER WITH A 3D MODEL (a physical thing):" + explainRules
                 // A detailed subject to model gets thinking: without it a "what is" engine came out as eight plain cylinders.
-                let modelling = decision.medium == .model3d || (decision.medium == nil && AgentPrompt.isExplain(question))
+                let modelling = decision.medium == .model3d || (decision.medium == nil && teach)
                 let quickDiagram = decision.medium == .sketch && spatialContext == nil
                     && decision.detail != .detailed && PrismRouter.quickDiagram(question)
                 let fast = decision.medium == .talk || quickDiagram || quickModel || (modelling && decision.detail == .simple && !decision.needsPlanning(question))

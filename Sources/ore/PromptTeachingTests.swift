@@ -7,7 +7,7 @@ import OREScene
 func promptTeachingTests() {
     let canvas = CGSize(width: 1440, height: 900)
     let prompt = AgentPrompt.instructions(canvas: canvas)
-    let kinds = ["box", "cyl", "frustum", "cone", "tube", "sphere", "capsule", "torus", "gear", "spring", "pipe", "arrow", "lathe", "glowring"]
+    let kinds = ["box", "cyl", "frustum", "cone", "tube", "sphere", "capsule", "torus", "gear", "spring", "pipe", "arrow", "lathe", "glowring", "cushion", "ovoid", "blade", "sweep"]
     check("the prompt names every part kind", kinds.allSatisfy { prompt.contains($0) })
     let fields = ["\"bevel\"", "\"top\"", "\"inner\"", "\"dome\"", "\"teeth\"", "\"tooth\"", "\"points\"", "\"profile\"", "\"seg\"", "\"thick\"",
                   "\"around\"", "\"copies\"", "\"cut\"", "\"cutAt\"", "\"axis\"", "\"stretch\"", "\"from\"", "\"to\"", "\"arc\"", "\"open\""]
