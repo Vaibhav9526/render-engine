@@ -119,7 +119,7 @@ private func particleOcclusionChecks() throws {
 private func groundShadowCheck() throws {
     let part = StagePart(kind: "box", scale: SIMD3(1, 1, 1), mat: "matte", color: "#e47b63")
     let renderer = try StageRenderer(scene: StageScene(width: 160, height: 160, orbit: 0, parts: [part]))
-    func blackShadowPixels() throws -> Int {
+    func contactPixels() throws -> Int {
         let png = try renderer.png(at: 2, background: "transparent")
         guard let image = FrameKit.image(png) else { return -1 }
         let width = image.width, height = image.height
@@ -133,13 +133,13 @@ private func groundShadowCheck() throws {
             for i in stride(from: 0, to: bytes.count, by: 4) {
                 let alpha = bytes[i + 3]
                 let brightest = max(bytes[i], bytes[i + 1], bytes[i + 2])
-                if (18...110).contains(alpha), brightest <= 2 { count += 1 }
+                if (8...120).contains(alpha), Int(brightest) * 3 <= Int(alpha) + 2 { count += 1 }
             }
             return count
         }
     }
-    let above = try blackShadowPixels()
+    let above = try contactPixels()
     renderer.userView = StageUserView(pitch: -.pi / 3)
-    let below = try blackShadowPixels()
-    check("no ground shadow from above or below (shadows are off)", above == 0 && below == 0)
+    let below = try contactPixels()
+    check("contact shadow fades below the ground plane", (above > 0) == StageRenderer.shadowsEnabled && below == 0)
 }
